@@ -186,6 +186,15 @@ final class ScriptTests: XCTestCase {
     }
 }
 
+final class ScriptValueTests: XCTestCase {
+    func testWideIdsThatDontFitAreRefusedNotCutShort() {
+        var small = Int64(42), big = Int64(Int32.max) + 1, unsigned = UInt32.max
+        XCTAssertEqual(ScriptValue(NSAppleEventDescriptor(descriptorType: typeSInt64, bytes: &small, length: 8)!), .integer(42))
+        XCTAssertNil(ScriptValue(NSAppleEventDescriptor(descriptorType: typeSInt64, bytes: &big, length: 8)!))
+        XCTAssertNil(ScriptValue(NSAppleEventDescriptor(descriptorType: typeUInt32, bytes: &unsigned, length: 4)!))
+    }
+}
+
 final class ProtectionStatusTests: XCTestCase {
     func testAProtectedBrowserWhoseScansStopIsNotProtected() {
         XCTAssertEqual(BrowserStatus.current(.protected, finished: 100, now: 120, staleAfter: 20), .protected)

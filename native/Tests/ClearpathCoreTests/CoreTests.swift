@@ -172,6 +172,18 @@ final class RuleStoreTests: XCTestCase {
         }
     }
 
+    func test_a_closed_store_refuses_everything_and_never_recreates_its_folder() throws {
+        try store.add("example.org")
+        store.close()
+        try FileManager.default.removeItem(at: directory)
+        XCTAssertThrowsError(try store.policy())
+        XCTAssertThrowsError(try store.add("example.net"))
+        XCTAssertThrowsError(try store.removals())
+        XCTAssertThrowsError(try store.applyDueRemovals(now: start))
+        XCTAssertThrowsError(try store.communityListStatus())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+
     func test_unreadable_removal_requests_keep_every_block() throws {
         try store.add("example.org")
         try store.requestRemoval("example.org", rule: .custom, now: start)

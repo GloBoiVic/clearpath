@@ -33,7 +33,7 @@ The goal is to finish Clearpath and use it, starting with the real-world trial (
 
 **Status.** The menu-bar shield says **Protection is on** only when every open supported browser is being checked and the community list has loaded. Otherwise it names what is missing and how to fix it, such as a browser that needs Automation permission.
 
-**The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock. Adding the site again cancels the request.
+**The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock. Adding one of the user's own sites again cancels its request.
 
 **Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, its login item, its block list and its Automation permissions. No administrator password is needed.
 

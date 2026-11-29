@@ -12,8 +12,8 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
 
 - **Swift tests** build the app and cover:
   - the block list format and domain matching, including international names;
-  - the user's store, in a temporary folder: the empty first list, instant adds, seven-day removals, an unreadable list never being replaced, and no writes through a symbolic link;
-  - the weekly community list against a loopback HTTP fixture: catch-up after missed weeks, and refusing malformed, oversized, older, redirected or implausible lists;
+  - the user's store, in a temporary folder: the empty first list, instant adds and pasted lists, seven-day removals with a controlled clock and across a restart, an unreadable list never being replaced, no writes through a symbolic link, and a closed store never recreating its folder;
+  - the weekly community list against a loopback HTTP fixture: catch-up after missed weeks, downloading again when the block list lost it, and refusing malformed, oversized, older, redirected or implausible lists;
   - tab decisions, including a 150,000-name list;
   - snapshot parsing, the compiled browser scripts and redirect pacing;
   - the stale-status check and the status report;
@@ -111,7 +111,7 @@ Required for changes to browser automation, install, uninstall or permissions (`
    - edit `policy.json` to be invalid, and the shield says the list can't be read, then restore it.
 6. Request removal of `example.net` and check **Blocked sites** shows the date it applies. Re-add it and check the request is gone.
 7. Choose **Leave Clearpath**, type the sentence and wait 60 seconds. Check that:
-   - the app is in the Trash;
+   - the app is in the Trash, and the Clearpath folder stays gone while the "uninstalled" alert is left open for over a minute;
    - `~/Library/Application Support/Clearpath` is gone;
    - Login Items and Automation no longer list Clearpath;
    - `scutil --dns` matches step 1.

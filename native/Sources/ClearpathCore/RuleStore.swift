@@ -40,8 +40,16 @@ public final class RuleStore: @unchecked Sendable {
     var removalsFile: URL { directory.appendingPathComponent("site-removals.json") }
     var communityListFile: URL { directory.appendingPathComponent("community-list.json") }
 
+    private let closedLock = NSLock()
+    private var closed = false
+
     public init(directory: URL) {
         self.directory = directory
+    }
+
+    /// Refuses every later call, so nothing recreates the folder once Leave Clearpath deletes it.
+    public func close() {
+        closedLock.withLock { closed = true }
     }
 
     /// `~/Library/Application Support/Clearpath`.
@@ -243,6 +251,7 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     func prepareDirectory() throws {
+        guard !closedLock.withLock({ closed }) else { throw ClearpathError.refused("Clearpath is being removed.") }
         if !exists(directory) {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -255,6 +264,9 @@ public final class RuleStore: @unchecked Sendable {
         guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid() else {
             throw ClearpathError.failed("Clearpath’s folder at \(directory.path) isn’t a folder you own.")
         }
+        if info.st_mode & 0o077 != 0, chmod(directory.path, 0o700) != 0 {
+            throw ClearpathError.failed("Clearpath can’t make its folder private.")
+        }
     }
 
     /// Serializes writers, including a second copy of the app.
@@ -262,7 +274,7 @@ public final class RuleStore: @unchecked Sendable {
         try prepareDirectory()
         let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         guard fd >= 0 else { throw ClearpathError.failed("Clearpath can’t open its folder.") }
-        defer { close(fd) }
+        defer { Darwin.close(fd) }
         guard flock(fd, LOCK_EX) == 0 else { throw ClearpathError.failed("Clearpath can’t lock its folder.") }
         try operation()
     }
@@ -292,7 +304,7 @@ public final class RuleStore: @unchecked Sendable {
         guard fd >= 0 else { throw ClearpathError.failed("Clearpath can’t save \(url.lastPathComponent).") }
         let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, data.count) }
         let flushed = fsync(fd) == 0
-        close(fd)
+        Darwin.close(fd)
         defer { unlink(temp.path) }
         guard written == data.count, flushed else { throw ClearpathError.failed("Clearpath can’t save \(url.lastPathComponent).") }
         var info = stat()

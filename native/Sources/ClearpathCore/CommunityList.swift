@@ -24,7 +24,8 @@ public struct CommunityListSource: Sendable {
     ]
 
     let url: URL
-    let minimumDomainCount: Int
+    /// Fewer community rules than this in the block list means the list isn't really loaded.
+    public let minimumDomainCount: Int
 
     static func validVersion(_ version: String) -> Bool {
         version.range(of: #"^[0-9]{4}\.[0-9]{4}\.[0-9]{4}\.[0-9]{2}$"#, options: .regularExpression) != nil
@@ -63,22 +64,24 @@ public struct CommunityListSource: Sendable {
 }
 
 extension RuleStore {
-    /// Downloads the community list when a week has passed since the last success, or when it has
-    /// never loaded. A list that is malformed, older, or changes more than a quarter at once is
-    /// refused and the last good list stays. Returns whether the block list changed.
+    /// Downloads the community list when a week has passed since the last success, when it has never
+    /// loaded, or when the block list has lost it (for example a deleted `policy.json`). A list that is
+    /// malformed, older, or changes more than a quarter at once is refused and the last good list
+    /// stays. Returns whether the block list changed.
     @discardableResult
     public func refreshCommunityList(from source: CommunityListSource = .hagezi, now: () -> Date = Date.init) throws -> Bool {
-        guard try communityListStatus()?.isDue(at: now()) != false else { return false }
+        guard try isDue(source, at: now()) else { return false }
         // Download before taking the lock, so adding a block never waits for the network.
         let staged = try source.parse(CommunityListDownload.fetch(source.url))
         var changed = false
         try withLock {
             let checkedAt = now()
             let status = try communityListStatus()
-            guard status?.isDue(at: checkedAt) != false else { return }
             let policy = try lockedPolicy()
+            let missing = policy.adult.count < source.minimumDomainCount
+            guard missing || status?.isDue(at: checkedAt) != false else { return }
             let adult = try source.checkedDomains(staged.domains)
-            if let status {
+            if let status, !missing {
                 guard staged.version >= status.sourceVersion,
                       staged.version != status.sourceVersion || adult == policy.adult else {
                     throw ClearpathError.refused("The community source returned an older or conflicting version.")
@@ -100,6 +103,11 @@ extension RuleStore {
             try write(Self.encoder.encode(updated), to: communityListFile)
         }
         return changed
+    }
+
+    private func isDue(_ source: CommunityListSource, at now: Date) throws -> Bool {
+        guard let status = try communityListStatus(), !status.isDue(at: now) else { return true }
+        return try policy().adult.count < source.minimumDomainCount
     }
 
     /// When the community list last loaded, or nil if it never has.

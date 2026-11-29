@@ -20,6 +20,8 @@ final class ProtectionModel: ObservableObject {
     private var monitor: BrowserMonitor?
     private var policyStamp: [Int]?
     private var blockListReadable = false
+    /// The block list holds the community list, not just a record that it once loaded.
+    private var communityRulesPresent = false
     private var loadingPolicy = false
     /// Until the first load finishes, the menu bar keeps saying it is checking.
     private var loadedOnce = false
@@ -87,7 +89,7 @@ final class ProtectionModel: ObservableObject {
         let next = ProtectionReport(browsers: Browser.supported.map { ($0, current[$0]!) },
                                     blockPageAvailable: blockPage != nil,
                                     blockListReadable: blockListReadable,
-                                    communityListLoaded: communityList != nil,
+                                    communityListLoaded: communityList != nil && communityRulesPresent,
                                     unsupportedRunning: Array(Set(unsupported)))
         guard next != report || current != browsers else { return }
         report = next
@@ -96,7 +98,7 @@ final class ProtectionModel: ObservableObject {
     }
 
     /// Loads the block list into the monitor. An unreadable list keeps the last good one in the
-    /// monitor and reports that nothing new is blocked; it is never replaced.
+    /// monitor and reports that blocking may be out of date or off; the file is never replaced.
     func reloadPolicy() {
         guard let store else {
             blockListReadable = false
@@ -115,7 +117,10 @@ final class ProtectionModel: ObservableObject {
             switch result.0 {
             case .success(let policy):
                 blockListReadable = true
+                communityRulesPresent = policy.adult.count >= CommunityListSource.hagezi.minimumDomainCount
                 monitor?.update(policy: policy)
+                // A list that lost its community rules downloads them again now, not at the weekly date.
+                if !communityRulesPresent { Task { await updateCommunityList() } }
             case .failure:
                 blockListReadable = false
             }

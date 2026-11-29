@@ -65,6 +65,28 @@ final class CommunityListTests: XCTestCase {
         XCTAssertEqual(try store.communityListStatus(), CommunityListStatus(lastSuccess: later, sourceVersion: nextVersion))
     }
 
+    func test_a_block_list_that_lost_the_community_rules_downloads_them_again_before_the_weekly_date() throws {
+        let http = try CommunityHTTP(list(common, version: firstVersion))
+        defer { http.stop() }
+        try store.refreshCommunityList(from: http.source, now: { self.firstCheck })
+        let soon = firstCheck.addingTimeInterval(60)
+        XCTAssertFalse(try store.refreshCommunityList(from: http.source, now: { soon }))
+        XCTAssertEqual(http.requests.count, 1)
+
+        // Deleted: the next read starts an empty list, and the same version is accepted again.
+        try FileManager.default.removeItem(at: store.policyFile)
+        XCTAssertEqual(try store.policy().adult, [])
+        XCTAssertTrue(try store.refreshCommunityList(from: http.source, now: { soon }))
+        XCTAssertEqual(try store.policy().adult.count, common.count)
+
+        // Emptied by hand: the same.
+        let current = try store.policy()
+        try store.withLock { try store.update(current) { $0["adult"] = [String]() } }
+        XCTAssertTrue(try store.refreshCommunityList(from: http.source, now: { soon }))
+        XCTAssertEqual(try store.policy().adult.count, common.count)
+        XCTAssertEqual(http.requests.count, 3)
+    }
+
     func test_invalid_unreachable_and_implausible_updates_leave_the_last_good_list_and_retry_when_due() throws {
         let http = try CommunityHTTP(Data())
         defer { http.stop() }

@@ -65,7 +65,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             openBlockSite: { [unowned self] in show("block-site", "Block a site", BlockSiteView(model: siteBlocks)) },
             openBlockedSites: { [unowned self] in show("blocked-sites", "Blocked sites", BlockedSitesView(model: siteBlocks)) },
             openSetup: { [unowned self] in showSetup() },
-            openUninstall: { [unowned self] in show("uninstall", "Leave Clearpath", UninstallView()) }
+            openUninstall: { [unowned self] in show("uninstall", "Leave Clearpath", UninstallView(store: protection.store)) }
         ))
         let background = NSVisualEffectView()
         background.material = .popover

@@ -56,9 +56,9 @@ Anything else says **Protection is incomplete** and names the problem. It shows 
 | `site-removals.json` | Removal requests and their deadlines |
 | `community-list.json` | When the community list last loaded, and its version |
 
-Every write takes an exclusive lock on the folder, validates the whole edited list, writes beside the target, flushes and renames into place. A crash leaves the previous file, and nothing is written through a symbolic link. The first read creates an empty list. A list that exists but can't be read is reported and never replaced. The app notices edits made outside it and reloads within 2 s.
+Every write takes an exclusive lock on the folder, validates the whole edited list, writes beside the target, flushes and renames into place. A crash leaves the previous file, and nothing is written through a symbolic link. The first read creates an empty list. A list that exists but can't be read is reported and never replaced. A list with fewer community rules than the minimum counts as not loaded: status is incomplete and the community list downloads again at once. Leave Clearpath closes the store before deleting its folder, so nothing recreates it. The app notices edits made outside it and reloads within 2 s.
 
-- **Adding** a block applies at once. Adding a site again cancels a removal request for it that hasn't applied.
+- **Adding** a block applies at once. Adding one of the user's own sites again cancels its removal request if that hasn't applied.
 - **Removing** a block applies seven days after the request, on this Mac's clock. A custom block is deleted; an adult-list rule gets an exception. Up to 32 requests can be pending.
 - **The community list** is HaGeZi's NSFW list, fetched once a week. It is one anonymous HTTPS request with no redirects, cookies, cache or credentials. A list that is malformed, outside its size limits (25,000 to 200,000 names, 4 MB), older than the current one, or that changes more than a quarter at once is refused, and the last good list stays. Reddit, X and Tumblr are left out so the user can choose them. A failed update retries hourly.
 
@@ -85,7 +85,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 - **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core.
 - **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. This is watched during the real-world trial.
 - **Coverage.** Firefox and other browsers can't be checked. Brave's Tor windows are left as they are and their protection is unverified.
-- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` starts an empty list. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction and partner alerts are deferred until after the trial.
+- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction and partner alerts are deferred until after the trial.
 - **Signing.** An ad-hoc signature can change between builds. In the VM, rebuilding didn't ask for permission again.
 
 ## Code map

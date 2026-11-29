@@ -12,7 +12,7 @@ On macOS 15 or later with the Swift toolchain:
 ./build.sh --build-only
 ```
 
-This builds `artifacts/Clearpath.app`, ad-hoc signed. `./build.sh` without the flag also opens it, which installs nothing by itself. Moving it to Applications, opening it at login and allowing Automation are steps you take in its setup window. On Victor's Mac each of those needs his yes first (`AGENTS.md` → Authorization).
+This builds `artifacts/Clearpath.app`, ad-hoc signed, and changes nothing else. `./build.sh` without the flag also opens it. Opening the app starts protection: it creates `~/Library/Application Support/Clearpath`, downloads the community list and asks macOS for Automation permission for any open supported browser. Moving it to Applications and opening it at login are steps in its setup window. On Victor's Mac, opening the app and each of those steps needs his yes first (`AGENTS.md` → Authorization).
 
 ## Use
 

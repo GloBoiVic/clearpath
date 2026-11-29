@@ -121,7 +121,7 @@ public final class BrowserMonitor {
     }
 
     private func tick() {
-        guard !busy, !screensAsleep else { return }
+        guard !screensAsleep else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         var due: [Browser] = []
@@ -132,7 +132,9 @@ public final class BrowserMonitor {
                 lastFinished[browser] = nil
                 continue
             }
+            // Marked before the busy check, so a browser opened during a scan never reads as not open.
             if statuses[browser] == .notRunning || statuses[browser] == .notInstalled { update(browser, .checking) }
+            if busy { continue }
             let interval = browser.bundleIdentifier == front ? frontmostInterval : backgroundInterval
             if let last = lastScan[browser], now - last < interval * 0.9 { continue }
             due.append(browser)
@@ -146,7 +148,10 @@ public final class BrowserMonitor {
             for browser in due { results.append((browser, self.scan(browser))) }
             DispatchQueue.main.async {
                 let finished = ProcessInfo.processInfo.systemUptime
-                for (browser, status) in results {
+                for (browser, result) in results {
+                    // A browser that answers "not running" while macOS still lists it isn't checked.
+                    let running = !NSRunningApplication.runningApplications(withBundleIdentifier: browser.bundleIdentifier).isEmpty
+                    let status: BrowserStatus = result == .notRunning && running ? .checking : result
                     self.lastFinished[browser] = finished
                     self.update(browser, status)
                 }

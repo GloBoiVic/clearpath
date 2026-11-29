@@ -4,6 +4,7 @@ import ServiceManagement
 import SwiftUI
 
 struct UninstallView: View {
+    let store: RuleStore?
     @State private var confirmation = UninstallConfirmation()
     @State private var running = false
     @State private var feedback: String?
@@ -47,7 +48,7 @@ struct UninstallView: View {
         running = true
         feedback = nil
         Task {
-            let problem = await Task.detached(priority: .userInitiated, operation: Uninstaller.run).value
+            let problem = await Task.detached(priority: .userInitiated) { [store] in Uninstaller.run(store: store) }.value
             running = false
             if let problem {
                 feedback = problem
@@ -66,7 +67,8 @@ struct UninstallView: View {
 /// Removes Clearpath for the signed-in user. Nothing here needs an administrator.
 enum Uninstaller {
     /// Returns a sentence for the user when a step failed; later steps don't run.
-    static func run() -> String? {
+    /// `store` is closed before its folder is deleted, so the app's timers can't recreate it.
+    static func run(store: RuleStore?) -> String? {
         guard SetupInstaller.runningFromApplications, let bundleID = Bundle.main.bundleIdentifier else {
             return "Open Clearpath from Applications to uninstall it."
         }
@@ -82,6 +84,7 @@ enum Uninstaller {
         }
         var problems: [String] = []
         if item.status == .enabled { problems.append("Remove Clearpath in System Settings → General → Login Items.") }
+        store?.close()
         if let directory = try? RuleStore.userDirectory(), FileManager.default.fileExists(atPath: directory.path) {
             do { try FileManager.default.removeItem(at: directory) } catch {
                 problems.append("Delete the folder \(directory.path).")

@@ -10,7 +10,7 @@ final class BrowserScript {
 
     init(source: String) throws {
         guard let script = NSAppleScript(source: source) else {
-            throw ScriptFailure(number: -2700, message: "Script could not be created")
+            throw ScriptFailure(number: -2700)
         }
         var error: NSDictionary?
         guard script.compileAndReturnError(&error) else { throw Self.failure(error) }
@@ -37,10 +37,7 @@ final class BrowserScript {
     }
 
     private static func failure(_ error: NSDictionary?) -> ScriptFailure {
-        let number = (error?[NSAppleScript.errorNumber] as? Int) ?? -2700
-        let message = (error?[NSAppleScript.errorBriefMessage] as? String)
-            ?? (error?[NSAppleScript.errorMessage] as? String) ?? "AppleScript error"
-        return ScriptFailure(number: number, message: message)
+        ScriptFailure(number: (error?[NSAppleScript.errorNumber] as? Int) ?? -2700)
     }
 }
 
