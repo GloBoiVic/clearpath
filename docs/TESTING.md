@@ -100,7 +100,7 @@ Required for changes to browser automation, install, uninstall or permissions (`
 
 1. Build the app on the host with `./build.sh --build-only`, copy `artifacts/Clearpath.app` into the lab folder, and record `sw_vers` and the browser versions in the guest. Save `scutil --dns`.
 2. Open the app from the share. Choose **Move to Applications**, and check that Clearpath reopens from Applications and **Open at login** turns on. Check that the community list loads (**Set up protection → Community blocklist**).
-3. Open each browser. Allow the Automation prompt as the plan names it, and check that the row reads **Protected**. In one browser, choose **Don't Allow** instead and check that the shield says protection is incomplete and offers **Open Settings…**. Then turn it on in System Settings → Privacy & Security → Automation.
+3. Open each browser. Allow the Automation prompt as the plan names it, and check that the row reads **Protected**. In one browser, choose **Don't Allow** instead and check that the shield says protection is incomplete and offers **Open Settings…**. To allow it afterwards, turn it on in System Settings → Privacy & Security → Automation, or run `tccutil reset AppleEvents io.clearpath.Clearpath` in the guest and reopen Clearpath to be asked again. On macOS 27.2, System Settings sometimes opens on Login Items instead of Automation when it was already open, or right after a login item was added.
 4. Add `example.org` and `example.net` with **Block a site**. In a normal and a private window of each browser, check each of these:
    - a typed URL, a link click, Back and Forward, a new tab, and a subdomain;
    - a blocked tab in a background window and in a background browser;

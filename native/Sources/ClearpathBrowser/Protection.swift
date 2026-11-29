@@ -16,7 +16,7 @@ public struct ProtectionReport: Equatable, Sendable {
             case .appIncomplete:
                 return "This copy of Clearpath is missing its block page, so nothing is blocked. Install Clearpath again."
             case .blockListUnreadable:
-                return "Clearpath can’t read your block list, so nothing is blocked."
+                return "Clearpath can’t read your block list, so blocking may be out of date or off."
             case .communityListMissing:
                 return "The community blocklist hasn’t loaded yet. Only the sites you added are blocked."
             case .checking(let browser):
