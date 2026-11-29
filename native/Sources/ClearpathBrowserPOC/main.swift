@@ -10,7 +10,8 @@ import Foundation
 //       [--frontmost-interval SECONDS] [--background-interval SECONDS] [--timing-log FILE]
 //
 // --timing-log is for measurements only: it records times, browser, window mode and results,
-// never a URL or domain.
+// never a URL or domain. Times of blocked visits, including in private windows, are still personal
+// data, so it is off unless asked for, and it refuses to overwrite an existing file.
 
 struct Options {
     var policy: String?
@@ -29,7 +30,7 @@ struct Options {
             case "--background-interval": backgroundInterval = iterator.next().flatMap(TimeInterval.init) ?? backgroundInterval
             case "--timing-log": timingLog = iterator.next()
             case "--race": race = iterator.next()
-            case "--race-steps": raceSteps = iterator.next().flatMap(Int.init) ?? raceSteps
+            case "--race-steps": raceSteps = min(5000, max(1, iterator.next().flatMap(Int.init) ?? raceSteps))
             default: break
             }
         }
@@ -39,10 +40,11 @@ struct Options {
 final class TimingLog {
     private let handle: FileHandle
 
+    /// Creates a new file only: an existing file at the path is never overwritten.
     init?(path: String) {
-        guard FileManager.default.createFile(atPath: path, contents: nil),
-              let handle = FileHandle(forWritingAtPath: path) else { return nil }
-        self.handle = handle
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return nil }
+        handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
     func write(_ event: MonitorEvent) {
@@ -141,7 +143,10 @@ app.setActivationPolicy(.accessory)
 var monitor: BrowserMonitor?
 var problem: String?
 var log: TimingLog?
-if let path = options.timingLog { log = TimingLog(path: path) }
+if let path = options.timingLog {
+    log = TimingLog(path: path)
+    if log == nil { FileHandle.standardError.write(Data("timing log not created: the file exists or can't be written\n".utf8)) }
+}
 
 if let blockPage = Bundle.main.url(forResource: "blocked", withExtension: "html") {
     do {

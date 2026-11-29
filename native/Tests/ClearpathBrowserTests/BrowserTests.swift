@@ -51,6 +51,8 @@ final class TabDecisionTests: XCTestCase {
         let d = try decision(adult: ["xn--bcher-kva.test"])
         XCTAssertEqual(d.verdict(for: "https://xn--bcher-kva.test/"), .block)
         XCTAssertEqual(d.verdict(for: "https://www.xn--bcher-kva.test/"), .block)
+        XCTAssertEqual(d.verdict(for: "https://bücher.test/"), .block)
+        XCTAssertEqual(d.verdict(for: "https://www.BÜCHER.test/page"), .block)
     }
 
     /// The full community list is ~100k names; this uses 150k synthetic ones.

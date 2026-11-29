@@ -28,8 +28,9 @@ public struct Browser: Sendable, Hashable {
     }
 
     // Every handler checks `is running` so a script never launches the browser, and bounds each
-    // Apple Event with a timeout. A timeout (-1712) or a denial (-1743) is passed up, never read as
-    // "no tabs". Windows are addressed by id, never by index, because their order changes.
+    // Apple Event with a timeout. Errors are passed up, never read as "no tabs"; the only exception is
+    // a window that closed mid-scan (-1728, -1719). Windows are addressed by id, never by index,
+    // because their order changes.
 
     private static func chromiumScript(_ app: String) -> String {
         """
@@ -51,7 +52,9 @@ public struct Browser: Sendable, Hashable {
                                     set end of rows to {windowId, id of tabRecord, windowMode as text, tabURL as text}
                                 end repeat
                             on error errorMessage number errorNumber
-                                if errorNumber is -1712 or errorNumber is -1743 then error errorMessage number errorNumber
+                                -- Only a window that closed during the scan is skipped. Anything else fails the
+                                -- whole scan, so the browser is never reported protected with unchecked tabs.
+                                if errorNumber is not -1728 and errorNumber is not -1719 then error errorMessage number errorNumber
                             end try
                         end repeat
                     end tell
@@ -114,7 +117,9 @@ public struct Browser: Sendable, Hashable {
                                     set end of rows to {windowId, tabIndex, "unknown", tabURL as text}
                                 end repeat
                             on error errorMessage number errorNumber
-                                if errorNumber is -1712 or errorNumber is -1743 then error errorMessage number errorNumber
+                                -- Only a window that closed during the scan is skipped. Anything else fails the
+                                -- whole scan, so the browser is never reported protected with unchecked tabs.
+                                if errorNumber is not -1728 and errorNumber is not -1719 then error errorMessage number errorNumber
                             end try
                         end repeat
                     end tell
