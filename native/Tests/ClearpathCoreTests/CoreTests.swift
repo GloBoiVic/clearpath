@@ -75,6 +75,35 @@ final class RuleStoreTests: XCTestCase {
         }
     }
 
+    func test_a_pasted_list_adds_every_valid_site_in_one_step() throws {
+        let pasted = """
+        # Synthetic list
+        https://www.example.org/some/page
+        example.net, Example.NET
+        http://sub.example.com:8080 not a domain
+        example.org
+        """
+        let result = try store.addList(pasted)
+        XCTAssertEqual(result.added, ["www.example.org", "example.net", "sub.example.com", "example.org"])
+        XCTAssertEqual(result.invalid, ["not", "a", "domain"])
+        XCTAssertEqual(try store.policy().custom, ["www.example.org", "example.net", "sub.example.com", "example.org"])
+        XCTAssertEqual(try store.addList("example.net\nexample.org").added, ["example.net", "example.org"])
+        XCTAssertEqual(try store.policy().custom.count, 4)
+    }
+
+    func test_blocks_and_pending_removals_survive_a_restart() throws {
+        try store.add("example.org")
+        try store.add("example.net")
+        try store.requestRemoval("example.net", rule: .custom, now: start)
+        // A new store on the same folder stands in for the app quitting and opening again.
+        let restarted = RuleStore(directory: directory)
+        XCTAssertEqual(try restarted.policy().custom, ["example.org", "example.net"])
+        XCTAssertEqual(try restarted.removals().map(\.domain), ["example.net"])
+        XCTAssertFalse(try restarted.applyDueRemovals(now: start.addingTimeInterval(6 * 24 * 60 * 60)))
+        XCTAssertTrue(try RuleStore(directory: directory).applyDueRemovals(now: start.addingTimeInterval(7 * 24 * 60 * 60)))
+        XCTAssertEqual(try RuleStore(directory: directory).policy().custom, ["example.org"])
+    }
+
     func test_an_unreadable_list_is_an_error_and_is_never_replaced() throws {
         try store.add("example.org")
         let garbage = Data("{not json".utf8)

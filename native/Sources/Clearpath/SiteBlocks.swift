@@ -61,18 +61,29 @@ final class SiteBlockModel: ObservableObject {
         guard !busy, !domain.isEmpty, let store else { return false }
         busy = true
         addMessage = nil
-        let result = await Task.detached(priority: .userInitiated) { Result { try store.add(domain) } }.value
+        let result = await Task.detached(priority: .userInitiated) { Result { try store.addList(domain) } }.value
+        var saved = false
         switch result {
-        case .success(let saved):
-            addMessage = "Added \(saved)."
-            onPolicyChange?()
-            await readRules()
-            await readRequests()
+        case .success(let outcome):
+            saved = !outcome.added.isEmpty && outcome.invalid.isEmpty
+            var parts: [String] = []
+            if outcome.added.count == 1 { parts.append("Added \(outcome.added[0]).") }
+            if outcome.added.count > 1 { parts.append("Added \(outcome.added.count) sites.") }
+            if !outcome.invalid.isEmpty {
+                parts.append("Not added, not domains: \(outcome.invalid.prefix(10).joined(separator: ", "))\(outcome.invalid.count > 10 ? "…" : "").")
+            }
+            if outcome.added.isEmpty && outcome.invalid.isEmpty { parts.append("Enter a domain such as example.com.") }
+            addMessage = parts.joined(separator: " ")
+            if !outcome.added.isEmpty {
+                onPolicyChange?()
+                await readRules()
+                await readRequests()
+            }
         case .failure(let error):
             addMessage = (error as? ClearpathError)?.description ?? "Clearpath couldn’t add the site."
         }
         busy = false
-        return (try? result.get()) != nil
+        return saved
     }
 
     func requestRemoval(_ domain: String, rule: RemovalRule) async {
@@ -112,7 +123,8 @@ struct BlockSiteView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Domain", text: $domain, prompt: Text("example.com"))
+                TextField("Domain", text: $domain, prompt: Text("example.com"), axis: .vertical)
+                    .lineLimit(1...8)
                     .focused($domainFocused)
                 Button("Add block") {
                     let input = domain
@@ -124,7 +136,7 @@ struct BlockSiteView: View {
                 .disabled(model.busy || domain.isEmpty)
                 if let message = model.addMessage { Text(message).textSelection(.enabled) }
             } footer: {
-                Text("A block covers the domain and its subdomains.")
+                Text("A block covers the domain and its subdomains. To add a list, paste one site per line.")
             }
             Section("Mixed sites") {
                 shortcut("Reddit", domain: "reddit.com")

@@ -92,22 +92,52 @@ public final class RuleStore: @unchecked Sendable {
     @discardableResult
     public func add(_ input: String) throws -> String {
         let domain = try Self.validDomain(input)
+        try add([domain])
+        return domain
+    }
+
+    /// Adds every site in pasted text: one per line, or separated by spaces or commas. A full web
+    /// address counts as its host. Lines starting with `#` are skipped. Valid sites are added in one
+    /// write; the rest are returned as entered.
+    public func addList(_ text: String) throws -> (added: [String], invalid: [String]) {
+        var domains: [String] = []
+        var invalid: [String] = []
+        for entry in Self.entries(text) {
+            if let domain = try? Self.validDomain(entry) { domains.append(domain) } else { invalid.append(entry) }
+        }
+        try add(domains)
+        return (Array(NSOrderedSet(array: domains)) as! [String], invalid)
+    }
+
+    static func entries(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
+            .flatMap { $0.split(whereSeparator: { $0 == "," || $0.isWhitespace }) }
+            .map { entry in
+                let text = String(entry)
+                guard text.contains("://") else { return text }
+                return URL(string: text)?.host ?? text
+            }
+    }
+
+    private func add(_ domains: [String]) throws {
+        guard !domains.isEmpty else { return }
         try withLock {
             let policy = try lockedPolicy()
             // Adding a site again cancels a request to remove it that hasn't applied yet.
+            let added = Set(domains)
             var requests = try removals()
-            if let index = requests.firstIndex(where: { !$0.applied && $0.rule == .custom && $0.domain == domain }) {
-                requests.remove(at: index)
-                try save(requests)
-            }
-            guard !policy.custom.contains(domain) else { return }
+            let before = requests.count
+            requests.removeAll { !$0.applied && $0.rule == .custom && added.contains($0.domain) }
+            if requests.count != before { try save(requests) }
+            let new = Array(NSOrderedSet(array: domains.filter { !policy.custom.contains($0) })) as! [String]
+            guard !new.isEmpty else { return }
             try update(policy) { document in
                 guard var custom = document["custom"] as? [String] else { throw PolicyError.invalidSchema }
-                custom.append(domain)
+                custom += new
                 document["custom"] = custom
             }
         }
-        return domain
     }
 
     public func requestRemoval(_ input: String, rule: RemovalRule, now: Date) throws {
