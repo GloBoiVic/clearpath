@@ -36,7 +36,7 @@ This starts temporary loopback listeners, queries a selected public resolver for
 
 How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) macOS VM during proof, so the procedures below ([browser setup](#browser-setup-validation-disposable-macos-vm-only), [filter install](#filter-service-install-and-rollback-in-the-vm), [automatic routing](#automatic-routing-in-the-vm), the V1 matrix) share one method instead of each rebuilding it. The **host** is Victor's Mac and the **guest** is the VM. Only `tart` and the host-side helpers run on the host. Nothing here changes the host's DNS, profiles or settings. On Victor's Mac Tart is installed at `~/Applications/tart.app/Contents/MacOS/tart` and is not on `PATH`, so start with `export PATH="$HOME/Applications/tart.app/Contents/MacOS:$PATH"`.
 
-Every Hard stop in `AGENTS.md` still applies. Each run needs Victor's yes in chat for `sudo` in the guest, guest DNS changes, profile install and removal, and public DNS from the VM. An approval covers only the run it names. Allowing a permission dialog in the guest (step 5) is a separate yes.
+`AGENTS.md` → Authorization applies. Each run needs Victor's yes in chat on its plan. That yes covers the run's `sudo` in the guest, the guest permission prompts it names and deleting its clone, and nothing else. Guest browsers may load the test websites the plan names; that is ordinary browsing. A direct DNS experiment is not covered and needs its own yes: querying a DNS server directly, running a resolver, or changing DNS settings in the guest.
 
 ### Helpers
 

@@ -105,7 +105,7 @@ It reads the policy JSON and domain list text files and writes the policy JSON o
 
 ## Money
 
-Free and open source (MIT). No paid Apple Developer Program for now (Victor, 2026-11-21). The partner service and email sending run on free tiers; cost $0 at V1 scale. Creating those accounts is a Hard stop, asked when the work reaches it.
+Free and open source (MIT). No paid Apple Developer Program for now (Victor, 2026-11-21). The partner service and email sending run on free tiers; cost $0 at V1 scale. Creating those accounts needs Victor's approval, asked when the work reaches it.
 
 ## Milestones
 
@@ -135,5 +135,6 @@ Free and open source (MIT). No paid Apple Developer Program for now (Victor, 202
 | Solo removals count seven days on the Mac's clock; documented as a known limit | Victor, 2026-11-26 | A solo install has no partner server to keep time. Moving the clock forward is no weaker than a solo admin uninstalling at once. |
 | Ship Uninstall now for the trial | Victor, 2026-11-25 | “Build 'Uninstall now' as your way out. Everything gets removed: the app, the filter, and the browser settings. The partner-approved uninstall comes later.” |
 | Allow clean uninstall and use the missed-check-in alert | Victor accepted the recommendation, 2026-11-21 | The service sends a specific uninstall email when it receives an event. The 24-hour alert covers a missed event. |
+| Victor-kit 2.0: the merge policy and approvals in `AGENTS.md` replace the Hard stops and merge rule above. Browsing approved test websites in a disposable VM is ordinary browsing; direct DNS experiments need their own approval | Victor, 2026-11-29 | Separate everyday VM testing from DNS infrastructure work |
 
 Approved by Victor on 2026-11-21.
