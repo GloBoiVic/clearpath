@@ -1,80 +1,137 @@
-# Clearpath engineering guide
+# Clearpath
 
-Clearpath is a proof of concept for a local-first macOS filter that blocks adult domains and forces search-engine SafeSearch at the DNS level. This file is how coding agents (Claude Code and Codex) work in this repo; `CLAUDE.md` points here. The rules are strict; the process is light.
+A personal macOS menu-bar app that blocks adult websites on Victor's own Mac, with no spyware. It is moving from DNS filtering to browser automation in Safari, Chrome and Brave, which changes nothing in the Mac's networking (Victor, 2026-11-29).
 
-## Read first
+This project uses Victor-kit (`victor-kit` plugin for Claude Code and Codex). Its skills carry the workflow below; this file holds the project's own rules.
 
-| Doc | For |
-|---|---|
-| `README.md` | What Clearpath is, the layout, how to run it |
-| `docs/BRIEF.md` | What Clearpath is today, what it doesn't do, and the milestones (approved at onboarding) |
-| `docs/DESIGN.md` | The look: tokens, fonts, components, screen map and the approved main screen. UI changes follow it. |
-| `docs/ARCHITECTURE.md` | The technical foundation assessment: options considered, the proposed data path, policy and SafeSearch semantics, limits and the next decision gate |
-| `docs/TESTING.md` | Which tests are safe on this machine, and the disposable-VM procedure for anything that touches a Mac's DNS or browsers |
-| `docs/RESULTS.md` | Observed results of the experiment |
-| `docs/UPSTREAM_AUDIT.md` | The audit of the upstream project distraction-free and why it isn't forked |
+## Project Context
 
-Read only what the task needs. If a doc and the code disagree, the code is the truth: fix the doc in the same PR, or raise it if it changes what something means.
+Read the documentation relevant to your task before making changes.
 
-## How work flows
+<!-- prettier-ignore -->
+| Document | Purpose |
+| --- | --- |
+| `README.md` | Project overview, architecture and setup |
+| `docs/BRIEF.md` | Product requirements, scope and direction |
+| `docs/DESIGN.md` | Tokens, components and screens; UI changes follow it |
+| `docs/ARCHITECTURE.md` | How Clearpath works and why |
+| `docs/TESTING.md` | The disposable-VM procedure for anything that touches a Mac's browsers, permissions or settings |
 
-1. Work starts from a goal or a GitHub issue. The issue is the brief.
-2. Carry it to a PR with the `victor-kit:vk-ship` skill: branch, smallest complete change, proof, a PR from `.github/pull_request_template.md`.
-3. **Review required for:** anything that writes or deletes files outside the repo, talks to the network or an account, handles money or prices, or changes a stored file or data format, and any change to this file, `.claude/settings.json`, `.githooks/` or the PR template. These need a PASS from the `victor-kit:reviewer` agent before the PR is ready. For anything else review is optional; the PR says "Not required". When unsure, review.
-4. **Who merges:** The agent squash-merges with `gh pr merge N --squash --delete-branch --match-head-commit <reviewed sha>` once CI (if any), proof and review pass on the head commit. A PR that touches a Hard stop, `AGENTS.md`, `.claude/`, `.githooks/` or the PR template waits for Victor.
-5. A milestone is a set of GitHub issues under a GitHub milestone, written by the `victor-kit:vk-plan` skill. Each issue names a model tier (top, mid or cheap) and a suggested effort, and gets its own session, which ends when its PR merges. If a goal has to stop partway, hand it over with a `/vk-handoff` brief pasted into a new session. Never a handoff file in the repo.
-6. When real work shows a skill or this file is wrong, missing a step or slower than it needs to be, fix it as `victor-kit:vk-ship` → *Build* → *Improve the skills* says.
+When documentation and implementation disagree, investigate the discrepancy. Correct outdated documentation without silently changing established requirements.
 
-The PR is the record. Don't create planning documents, status files or progress reports. Put out-of-scope problems in a new issue instead of widening the change.
+## Development Workflow
 
-**Decisions.** Make engineering calls yourself (architecture, approach, sequencing) and say what you chose in the PR. Stop and ask Victor only for product behavior, scope, money, security or a Hard stop: say the decision in plain English, your recommendation and its consequence. His chat answer is the approval. The PR is the record: quote his decision in its Decisions section, add the `decision` label, and write the resulting rule into the doc that governs it. A decision that changes no file gets a closed issue labelled `decision`. To see why something was decided: `gh pr list --state merged --label decision --search "<words>"`.
+- Work from an agreed goal or GitHub issue.
+- Use `victor-kit:vk-plan` to plan substantial work.
+- Use `victor-kit:vk-ship` to implement and deliver changes.
+- Keep GitHub issues and pull requests accurate. Put out-of-scope problems in a new issue instead of widening the change.
+- Record consequential decisions in the relevant pull request, with the `decision` label, and in the governing documentation.
+- The goal is to finish Clearpath and use it. The pull request is the record: no planning documents, status files, new milestones or a standing lead role.
+- Partner accountability is frozen until the real-world trial succeeds (Victor, 2026-11-29).
 
-## Hard stops: ask Victor in chat, every time
+## Engineering Standards
 
-An approval covers only the action it names.
-- Merging a PR that touches a Hard stop, `AGENTS.md`, `.claude/`, `.githooks/` or the PR template, and pushing to `main` directly.
-- Creating a GitHub repo, changing its visibility, or adding a remote.
-- Destructive steps: deleting data, deleting a branch with unmerged work, force-pushing, rewriting shared history, discarding changes you didn't make.
-- Reading, using or changing credentials; logging in to or changing any account.
-- Sending anything on Victor's behalf, or spending money.
-- Using Victor's real data or personal records. Use synthetic data in disposable folders.
-- Weakening a rule in this file, `.claude/settings.json`, `.githooks/` or the GitHub ruleset on `main`, even temporarily. That includes `--no-verify` and changing `core.hooksPath`.
-- Changing this Mac's DNS or network settings (including any port-53 listener or relay).
-- Installing a configuration profile, system extension, certificate or browser policy.
-- Running anything with `sudo`.
-- Sending DNS queries to a public DNS server, including `scripts/live_smoke.py`.
-
-## Engineering standards
-
-- Make the smallest complete change. No speculative infrastructure; generalize at the second case.
-- Simplest solution first: does it need to exist? If so, use what the codebase, the standard library or an installed dependency already has before writing new code. Never at the cost of validation, error handling or security.
-- Changes that touch credentials, logins or permissions, outside network calls, outside input, file paths, shell commands, or prompts and agent instructions get a `vk-security` pass before review.
-- A fix starts with a test that fails without it.
-- Tests are named for behavior and use synthetic data in disposable temp folders outside the repo.
-- No new third-party dependency without saying why in the PR.
+- Follow established project architecture and conventions.
+- Implement the smallest complete solution.
+- Prefer clear, maintainable code over unnecessary abstractions.
+- Handle errors explicitly. Do not silently ignore failures.
+- Add dependencies only when justified.
+- Write tests for new or changed behavior.
+- Reproduce defects with a failing test before fixing them where practical.
+- Never weaken tests to make checks pass.
+- Use synthetic data and disposable environments for testing. Tests never send names to an outside DNS server.
+- Never hide a failure by weakening an assertion, changing a contract or replacing a real integration with a mock.
 - Unknown, stale or contradictory state fails closed.
-- Never hide a failure by weakening or deleting an assertion, changing a contract, or replacing a real integration with a mock. Fix the cause or report it.
-- Python code runs on Python 3.9+, the version `README.md` promises; dependencies are pinned in `requirements.txt`.
-- Tests use loopback fixture DNS servers only and never send names to an external DNS server.
+- Update documentation affected by the change.
 
-## Proof
+macOS:
 
-| Command | When | Reviewer may run |
-|---|---|---|
-| `swift test --package-path native --scratch-path artifacts/native-build` | every change | yes |
-| `.venv/bin/python -m unittest discover -s tests -v` (builds and runs the Swift filter live on loopback) | every change | yes |
-| `.venv/bin/python -m clearpath.policy policy.example.json` | every change | yes |
-| `swiftc -typecheck -module-cache-path artifacts/swift-module-cache scripts/check_networkextension.swift` | every change | yes |
-| `swiftc -typecheck -parse-as-library -module-cache-path artifacts/swift-module-cache app/*.swift` | every change | yes |
-| run `clearpath.dns` or `clearpath.policy` on a synthetic policy in a temp folder, with a loopback fixture upstream | any behavior change | yes |
+- Swift with SwiftUI or AppKit and Swift Package Manager. Separate testable logic from interface code.
+- Prefer native controls and platform conventions, request only necessary system permissions, handle denied or unavailable permissions gracefully, and avoid unnecessary background processes and system integrations.
+- Keep a consistent bundle identity and installation behavior, and preserve existing data through tested migrations.
+- Show protection honestly: when the app can't confirm protection, it says it isn't protected.
+- Visited URLs stay in memory for one scan: never stored, logged or sent, and never placed in the block page.
+- Python code runs on Python 3.9+, with dependencies pinned in `requirements.txt`.
 
-Set up once with `python3 -m venv .venv` and `.venv/bin/python -m pip install -r requirements.txt`.
+## Authorization
 
-Prove behavior at the boundary it crosses: real files in temp folders, loopback fixture DNS servers for upstream DNS, the real command line for the tool's interface. If something can't be run, say so in the PR; don't claim it's proven. The Proof workflow runs the Swift tests, the loopback tests (including the live Swift filter), example policy validation on Python 3.9, the Swift SDK type-check and the menu-bar app type-check on macOS for every PR to `main`. The PR's Proof section is the record of what ran.
+Routine engineering work within the approved scope is authorized.
 
-## Agents and skills
+Explicit approval is required for:
 
-This repo uses the `victor-kit` plugin.
-- `victor-kit:vk-ship` skill: carry a goal or issue to a ready PR.
-- `victor-kit:reviewer` agent: independent read-only review against this file, the docs it lists, and Victor's decisions in the PR.
-- The guards enforce this file; they don't redefine it. `.githooks/pre-push` refuses force-pushes, pushes straight to `main` and deleting `main`, from any tool. `.claude/settings.json` makes Claude Code ask before pushing to `main`, deleting a remote branch, or running the host-changing commands in Hard stops (`sudo`, `networksetup`, `scutil`, `profiles`, `systemextensionsctl`, `security add-trusted-cert`, `scripts/live_smoke.py`), and refuses force-pushes, skipping the hook, and deleting repos, releases or anything through `gh api`; it catches the common command forms, not every one. A public repo also has a GitHub ruleset on `main`.
+- Material changes to product scope, behavior or consequential risk.
+- Spending money or making external commitments.
+- Accessing or modifying credentials and protected accounts outside established authorization.
+- Using personal, production or otherwise protected data outside established authorization.
+- Destructive operations on non-disposable resources.
+- Discarding or overwriting another user's or agent's work.
+- Force-pushing or rewriting shared Git history.
+- Creating or publishing repositories, or adding or changing remote destinations.
+- Changing repository visibility or access permissions.
+- Weakening, bypassing or expanding security controls.
+
+Also ask Victor in chat first, every time. An approval covers only the action it names.
+
+- **Victor's own Mac.** Installing, launching or changing anything on it beyond this repository's own build and Verification commands: apps such as Clearpath itself, login items, privacy permissions such as Automation, configuration profiles, system extensions, certificates, browser settings or policies, DNS or network settings, and any command with `sudo`.
+- **Acting for Victor.** Sending anything on his behalf, and logging in to or changing any account.
+- **Victor's real data.** Using his real data or personal records, including his own block list. Use synthetic data.
+- **Disposable VMs.** Each VM run needs an approved plan. The approval covers that run's guest `sudo` and deleting its clone. Allowing a permission dialog in the guest is its own yes, given only by a plan that names that dialog.
+- **Browsing test websites vs DNS experiments.** Inside an approved disposable-VM run, browsers may load the test websites the plan names. That is ordinary browsing, not a DNS experiment (Victor, 2026-11-29). Direct DNS infrastructure experiments always need their own approval:
+  - querying a public or other non-fixture DNS server directly, as `scripts/live_smoke.py` does
+  - running a resolver outside the test suite
+  - changing DNS settings on any machine
+
+  The loopback filter and fixture DNS servers that the Verification checks start are routine tests, not experiments.
+- **Guards.** Changing `.githooks/`, `.claude/settings.json`, the workflows or the GitHub ruleset on `main`, even temporarily. That includes `--no-verify` and changing `core.hooksPath`.
+
+When the state that decides whether something is safe or authorized is unknown or contradictory (unclear ownership of work, a check that can't run, conflicting instructions, an unexpected remote or credential), stop, treat the action as not authorized and report what is unclear.
+
+## Review and Merge
+
+**Independent review required for:**
+- system permissions and entitlements (Automation)
+- signing, installation and uninstall
+- persistent data formats and migrations
+- background processes and login items
+- browser and other system integrations
+- network access, accounts and outside input
+- build and install scripts
+
+Independent review is also required for material changes to governing agent instructions, permission settings, repository safeguards and verification requirements.
+
+Apply security review when required by `victor-kit:vk-security` or project-specific rules.
+
+Changes to authorization boundaries or their enforcement require security review and explicit user approval.
+
+**Merge policy:**
+- **Agents merge** routine PRs with `gh pr merge <n> --squash --delete-branch --match-head-commit <reviewed sha>`, once CI and any required review pass on the head commit.
+- **Victor merges** changes to `AGENTS.md`, `.claude/`, `.githooks/` and `.github/`, and anything that changes what Clearpath installs on, removes from or is permitted to do on a Mac.
+
+Deliver changes through pull requests. Do not merge until applicable verification, review and authorization requirements are satisfied on the final revision.
+
+Agents act on GitHub with the owner's credentials, so GitHub cannot tell who merged. Claude Code allows the agent merge form above without asking, so which PRs Victor merges is enforced by this instruction alone.
+
+## Verification
+
+Run the checks applicable to the change before declaring work complete.
+
+<!-- prettier-ignore -->
+| Command | When required | In CI |
+| --- | --- | --- |
+| `swift test --package-path native --scratch-path artifacts/native-build` | Every change | Yes |
+| `.venv/bin/python -m unittest discover -s tests -v` | Every change | Yes |
+| `.venv/bin/python -m clearpath.policy policy.example.json` | Every change | Yes |
+| `swiftc -typecheck -module-cache-path artifacts/swift-module-cache scripts/check_networkextension.swift` | Every change | Yes |
+| `swiftc -typecheck -parse-as-library -module-cache-path artifacts/swift-module-cache app/*.swift` | Every change | Yes |
+| `gitleaks git --redact` | Every change | Yes (`scan`) |
+| Run `clearpath.dns` or `clearpath.policy` on a synthetic policy in a temp folder, with a loopback fixture upstream | DNS filter or policy behavior changes | No |
+| The running app in light and dark appearance, checked against `docs/DESIGN.md` | Interface changes | No: record the results in the PR |
+| The real app in a disposable macOS VM (`docs/TESTING.md`) | Changes to browser automation, install, uninstall or permissions | No: record the results in the PR |
+
+Set up once with `python3 -m venv .venv` and `.venv/bin/python -m pip install -r requirements.txt`. The DNS-era rows go when the production migration retires that code.
+
+Verify behavior at the affected boundary: real files in temp folders, real browsers in a disposable macOS VM, the real command line and app, and loopback fixture DNS servers for the DNS filter until it is retired.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`. The `scan` job records the tested revision and runs the secret scan. The `check` job runs the five commands above it on macOS, because the repository is public. The rows CI doesn't run are recorded in the PR.
+
+Report failed checks, unverified behavior and known limitations. Do not claim completion without the required evidence.

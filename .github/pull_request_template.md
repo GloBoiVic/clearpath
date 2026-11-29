@@ -1,21 +1,19 @@
-Closes #   (or Part of #)
+## Summary
 
-## What Victor can now do
-
-<!-- Two or three plain sentences: what the project does now that it didn't, and why it matters. -->
+<!-- What changed and why? Link related issues using appropriate GitHub references. -->
 
 ## Decisions
 
-<!-- Victor's decisions made during this work, quoted with the date (and add the `decision` label), then your engineering calls. "None" if none. -->
+<!-- Consequential decisions, their rationale and any required user authorization. Omit if none. -->
 
-## Proof
+## Verification
 
-<!-- The commands AGENTS.md → Proof requires for this change, and their results. Say plainly what you couldn't run. -->
+<!-- Checks performed, results and behavior verified: the CI run and the commit it tested, and local results for checks CI doesn't run. Identify failures or checks that could not run. -->
 
 ## Review
 
-<!-- "Not required", or the victor-kit:reviewer verdict with the reviewed SHA. -->
+<!-- Record required code and security review verdicts, reviewed revisions and evidence. State when review is not required. -->
 
-## Risks or follow-ups
+## Risks and Follow-ups
 
-<!-- Anything not verified, and follow-up issues opened. "None" if none. -->
+<!-- Known limitations, unresolved risks and outstanding work. Omit if none. -->
