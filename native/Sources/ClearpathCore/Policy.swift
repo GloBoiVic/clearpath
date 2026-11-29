@@ -1,17 +1,15 @@
 import Foundation
-import CryptoKit
 import Darwin
 
-public enum PolicyError: Error { case invalidSchema, invalidDomain, duplicateKey, tooLarge, conflict }
+public enum PolicyError: Error { case invalidSchema, invalidDomain, duplicateKey, tooLarge }
 
+/// The block list: the community adult list, the user's own blocks, and exceptions to the adult list.
 public struct Policy: Sendable {
-    private static let sizeLimit = 16 * 1024 * 1024
-    public enum Decision: Equatable, Sendable { case block, safe(String), allow }
+    static let sizeLimit = 16 * 1024 * 1024
+    public enum Decision: Equatable, Sendable { case block, allow }
     public let adult: Set<String>
     public let custom: Set<String>
     public let allow: Set<String>
-    public let safeSearch: [String: String]
-    public let digest: String
     public let data: Data
 
     public init(data: Data) throws {
@@ -26,27 +24,17 @@ public struct Policy: Sendable {
         scanner.whitespace()
         guard scanner.i == bytes.count else { throw PolicyError.invalidSchema }
         guard let dict = object as? [String: Any],
-              Set(dict.keys) == ["adult", "custom", "allow", "safesearch"],
+              Set(dict.keys) == ["adult", "custom", "allow"],
               let adult = dict["adult"] as? [String], let custom = dict["custom"] as? [String],
-              let allow = dict["allow"] as? [String], let safe = dict["safesearch"] as? [String: String]
+              let allow = dict["allow"] as? [String]
         else { throw PolicyError.invalidSchema }
         self.adult = Set(try adult.map(Self.domain))
         self.custom = Set(try custom.map(Self.domain))
         self.allow = Set(try allow.map(Self.domain))
-        var normalized: [String: String] = [:]
-        for (name, target) in safe {
-            let key = try Self.domain(name)
-            guard normalized[key] == nil else { throw PolicyError.duplicateKey }
-            normalized[key] = try Self.domain(target)
-        }
-        let allowed = self.allow
-        guard Set(normalized.keys).isDisjoint(with: Set(normalized.values)),
-              !normalized.keys.contains(where: { Self.matches($0, rules: allowed) })
-        else { throw PolicyError.conflict }
-        safeSearch = normalized
         self.data = data
-        digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
+
+    public static let empty = try! Policy(data: Data(#"{"adult":[],"allow":[],"custom":[]}"#.utf8))
 
     public init(file: URL) throws {
         let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
@@ -95,7 +83,6 @@ public struct Policy: Sendable {
     public func decide(_ input: String) -> Decision {
         guard let name = try? Self.domain(input) else { return .allow }
         if Self.matches(name, rules: custom) { return .block }
-        if let target = safeSearch[name] { return .safe(target) }
         if Self.matches(name, rules: allow) { return .allow }
         return Self.matches(name, rules: adult) ? .block : .allow
     }

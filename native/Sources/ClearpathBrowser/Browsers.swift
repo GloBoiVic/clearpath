@@ -195,3 +195,26 @@ final class BrowserAdapter {
         Int(try script().call("probe").int32Value)
     }
 }
+
+extension Browser {
+    /// Browsers Clearpath can't check. While one runs, Clearpath says protection is incomplete.
+    public static let unsupported: [String: String] = [
+        "org.mozilla.firefox": "Firefox",
+        "org.mozilla.firefoxdeveloperedition": "Firefox Developer Edition",
+        "org.mozilla.nightly": "Firefox Nightly",
+        "org.torproject.torbrowser": "Tor Browser",
+        "com.microsoft.edgemac": "Microsoft Edge",
+        "company.thebrowser.Browser": "Arc",
+        "com.operasoftware.Opera": "Opera",
+        "com.vivaldi.Vivaldi": "Vivaldi",
+        "com.duckduckgo.macos.browser": "DuckDuckGo",
+        "com.kagi.kagimacOS": "Orion",
+        "app.zen-browser.zen": "Zen",
+        "com.apple.SafariTechnologyPreview": "Safari Technology Preview",
+        "com.google.Chrome.beta": "Chrome Beta",
+        "com.google.Chrome.dev": "Chrome Dev",
+        "com.google.Chrome.canary": "Chrome Canary",
+        "com.brave.Browser.beta": "Brave Beta",
+        "com.brave.Browser.nightly": "Brave Nightly",
+    ]
+}

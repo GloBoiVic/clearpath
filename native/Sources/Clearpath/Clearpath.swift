@@ -1,0 +1,108 @@
+import AppKit
+import ClearpathBrowser
+import SwiftUI
+
+struct Panel: View {
+    @ObservedObject var protection: ProtectionModel
+    @ObservedObject var siteBlocks: SiteBlockModel
+    let openBlockSite: () -> Void
+    let openBlockedSites: () -> Void
+    let openSetup: () -> Void
+    let openUninstall: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Clearpath").font(.headline)
+            HStack(spacing: 8) {
+                Image(systemName: protection.report.isOn ? "checkmark.shield" : "exclamationmark.shield")
+                    .foregroundStyle(protection.report.isOn ? Color.green : Color.orange)
+                Text(protection.report.headline)
+            }
+            .font(.system(size: 17, weight: .semibold))
+            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
+                Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
+                BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
+            }
+            row("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable")
+            Divider()
+            Button(action: openBlockSite) {
+                Label("Block a site", systemImage: "plus").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            destination("Blocked sites", icon: "globe", action: openBlockedSites)
+            destination("Set up protection", icon: "gearshape", action: openSetup)
+            if SetupInstaller.runningFromApplications {
+                destination("Leave Clearpath", icon: "rectangle.portrait.and.arrow.right", action: openUninstall)
+            }
+        }
+        .padding(16)
+        .frame(width: 320)
+    }
+
+    /// Problems the browser rows don't already show.
+    private var notes: [String] {
+        protection.report.problems.compactMap { problem in
+            switch problem {
+            case .checking, .needsPermission, .denied: return nil
+            default: return problem.message
+            }
+        }
+    }
+
+    private func row(_ title: String, icon: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon).frame(width: 18).foregroundStyle(.secondary)
+            Text(title)
+            Spacer()
+            Text(value).foregroundStyle(.secondary)
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func destination(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).frame(width: 18).foregroundStyle(.secondary)
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+/// The menu-bar mark: a path through a shield when protection is on, otherwise a shield with "!"
+/// (or "?" while checking). Drawn as a template image so the menu bar tints it.
+func shieldImage(for report: ProtectionReport) -> NSImage {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+        guard let context = NSGraphicsContext.current else { return false }
+        let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
+        if let symbol = NSImage(systemSymbolName: report.isOn ? "shield.fill" : "shield",
+                                accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+            let size = symbol.size
+            symbol.draw(in: NSRect(x: (18 - size.width) / 2, y: (18 - size.height) / 2,
+                                   width: size.width, height: size.height),
+                        from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        if report.isOn {
+            context.compositingOperation = .destinationOut
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 10, y: 3))
+            path.curve(to: NSPoint(x: 10, y: 9), controlPoint: NSPoint(x: 2, y: 6))
+            path.curve(to: NSPoint(x: 7, y: 15), controlPoint: NSPoint(x: 16, y: 11))
+            path.lineWidth = 1.4
+            path.stroke()
+        } else {
+            let mark = NSAttributedString(string: report.isChecking ? "?" : "!", attributes: [
+                .font: NSFont.systemFont(ofSize: 9, weight: .bold), .foregroundColor: NSColor.black,
+            ])
+            let size = mark.size()
+            mark.draw(at: NSPoint(x: (18 - size.width) / 2, y: (18 - size.height) / 2))
+        }
+        return true
+    }
+    image.isTemplate = true
+    return image
+}
