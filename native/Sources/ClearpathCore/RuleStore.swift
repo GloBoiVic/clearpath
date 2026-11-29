@@ -251,13 +251,17 @@ public final class RuleStore: @unchecked Sendable {
     }
 
     func prepareDirectory() throws {
-        guard !closedLock.withLock({ closed }) else { throw ClearpathError.refused("Clearpath is being removed.") }
-        if !exists(directory) {
-            do {
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                        attributes: [.posixPermissions: 0o700])
-            } catch {
-                throw ClearpathError.failed("Clearpath can’t create its folder at \(directory.path).")
+        // The check and the creation share the lock, so a call already past the check when close()
+        // runs can't recreate the folder after Leave Clearpath deletes it.
+        try closedLock.withLock {
+            guard !closed else { throw ClearpathError.refused("Clearpath is being removed.") }
+            if !exists(directory) {
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                            attributes: [.posixPermissions: 0o700])
+                } catch {
+                    throw ClearpathError.failed("Clearpath can’t create its folder at \(directory.path).")
+                }
             }
         }
         var info = stat()

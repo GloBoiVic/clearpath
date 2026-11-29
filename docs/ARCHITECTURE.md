@@ -37,7 +37,7 @@ The menu bar says **Protection is on** only when all of these hold:
 - every running supported browser was scanned successfully;
 - no unsupported browser is running;
 - the block list is readable;
-- the community list has loaded at least once.
+- the community list has loaded, and the block list still holds its rules.
 
 Anything else says **Protection is incomplete** and names the problem. It shows **Checking protection…** until the first scans finish.
 
@@ -60,7 +60,7 @@ Every write takes an exclusive lock on the folder, validates the whole edited li
 
 - **Adding** a block applies at once. Adding one of the user's own sites again cancels its removal request if that hasn't applied.
 - **Removing** a block applies seven days after the request, on this Mac's clock. A custom block is deleted; an adult-list rule gets an exception. Up to 32 requests can be pending.
-- **The community list** is HaGeZi's NSFW list, fetched once a week. It is one anonymous HTTPS request with no redirects, cookies, cache or credentials. A list that is malformed, outside its size limits (25,000 to 200,000 names, 4 MB), older than the current one, or that changes more than a quarter at once is refused, and the last good list stays. Reddit, X and Tumblr are left out so the user can choose them. A failed update retries hourly.
+- **The community list** is HaGeZi's NSFW list, fetched once a week. It is one anonymous HTTPS request with no redirects, cookies, cache or credentials. A list that is malformed, outside its size limits (25,000 to 200,000 names, 4 MB), older than the current one (unless the block list has lost its community rules), or that changes more than a quarter at once is refused, and the last good list stays. Reddit, X and Tumblr are left out so the user can choose them. A failed update retries hourly.
 
 ## Privacy
 

@@ -63,6 +63,14 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertEqual((file[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     }
 
+    func test_a_widened_folder_is_made_private_again() throws {
+        _ = try store.policy()
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        try store.add("example.org")
+        let info = try FileManager.default.attributesOfItem(atPath: directory.path)
+        XCTAssertEqual((info[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+    }
+
     func test_adding_a_block_applies_at_once_and_keeps_one_spelling() throws {
         XCTAssertEqual(try store.add("Example.ORG."), "example.org")
         XCTAssertEqual(try store.add("example.org"), "example.org")
