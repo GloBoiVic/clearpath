@@ -1,6 +1,6 @@
 # Clearpath
 
-A personal macOS menu-bar app that blocks adult websites on Victor's own Mac, with no spyware. It is moving from DNS filtering to browser automation in Safari, Chrome and Brave, which changes nothing in the Mac's networking (Victor, 2026-11-29).
+A personal macOS menu-bar app that blocks adult websites on Victor's own Mac, with no spyware. It blocks through browser automation in Safari, Chrome and Brave, which changes nothing in the Mac's networking (Victor, 2026-11-29).
 
 This project uses Victor-kit (`victor-kit` plugin for Claude Code and Codex). Its skills carry the workflow below; this file holds the project's own rules.
 
@@ -51,7 +51,7 @@ macOS:
 - Keep a consistent bundle identity and installation behavior, and preserve existing data through tested migrations.
 - Show protection honestly: when the app can't confirm protection, it says it isn't protected.
 - Visited URLs stay in memory for one scan: never stored, logged or sent, and never placed in the block page.
-- Python code runs on Python 3.9+, with dependencies pinned in `requirements.txt`.
+- Python code (the frozen partner service) runs on Python 3.9+ with the standard library only.
 
 ## Authorization
 
@@ -77,11 +77,9 @@ Also ask Victor in chat first, every time. An approval covers only the action it
 - **Victor's real data.** Using his real data or personal records, including his own block list. Use synthetic data.
 - **Disposable VMs.** Each VM run needs an approved plan. The approval covers that run's guest `sudo` and deleting its clone. Allowing a permission dialog in the guest is its own yes, given only by a plan that names that dialog.
 - **Browsing test websites vs DNS experiments.** Inside an approved disposable-VM run, browsers may load the test websites the plan names. That is ordinary browsing, not a DNS experiment (Victor, 2026-11-29). Direct DNS infrastructure experiments always need their own approval:
-  - querying a public or other non-fixture DNS server directly, as `scripts/live_smoke.py` does
-  - running a resolver outside the test suite
+  - querying a public or other non-fixture DNS server directly
+  - running a resolver
   - changing DNS settings on any machine
-
-  The loopback filter and fixture DNS servers that the Verification checks start are routine tests, not experiments.
 - **Guards.** Changing `.githooks/`, `.claude/settings.json`, the workflows or the GitHub ruleset on `main`, even temporarily. That includes `--no-verify` and changing `core.hooksPath`.
 
 When the state that decides whether something is safe or authorized is unknown or contradictory (unclear ownership of work, a check that can't run, conflicting instructions, an unexpected remote or credential), stop, treat the action as not authorized and report what is unclear.
@@ -120,18 +118,15 @@ Run the checks applicable to the change before declaring work complete.
 | --- | --- | --- |
 | `swift test --package-path native --scratch-path artifacts/native-build` | Every change | Yes |
 | `.venv/bin/python -m unittest discover -s tests -v` | Every change | Yes |
-| `.venv/bin/python -m clearpath.policy policy.example.json` | Every change | Yes |
-| `swiftc -typecheck -module-cache-path artifacts/swift-module-cache scripts/check_networkextension.swift` | Every change | Yes |
-| `swiftc -typecheck -parse-as-library -module-cache-path artifacts/swift-module-cache app/*.swift` | Every change | Yes |
+| `./build.sh --build-only` | Every change | Yes |
 | `gitleaks git --redact` | Every change | Yes (`scan`) |
-| Run `clearpath.dns` or `clearpath.policy` on a synthetic policy in a temp folder, with a loopback fixture upstream | DNS filter or policy behavior changes | No |
-| The running app in light and dark appearance, checked against `docs/DESIGN.md` | Interface changes | No: record the results in the PR |
-| The real app in a disposable macOS VM (`docs/TESTING.md`) | Changes to browser automation, install, uninstall or permissions | No: record the results in the PR |
+| The running app in light and dark appearance, checked against `docs/DESIGN.md`, in the disposable VM unless Victor approves his Mac | Interface changes | No: record the results in the PR |
+| The real app in a disposable macOS VM (`docs/TESTING.md` → Browser blocking in the VM) | Changes to browser automation, install, uninstall or permissions | No: record the results in the PR |
 
-Set up once with `python3 -m venv .venv` and `.venv/bin/python -m pip install -r requirements.txt`. The DNS-era rows go when the production migration retires that code.
+Set up once with `python3 -m venv .venv`.
 
-Verify behavior at the affected boundary: real files in temp folders, real browsers in a disposable macOS VM, the real command line and app, and loopback fixture DNS servers for the DNS filter until it is retired.
+Verify behavior at the affected boundary: real files in temp folders, real browsers in a disposable macOS VM, and the real app.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`. The `scan` job records the tested revision and runs the secret scan. The `check` job runs the five commands above it on macOS, because the repository is public. The rows CI doesn't run are recorded in the PR.
+CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`. The `scan` job records the tested revision and runs the secret scan. The `check` job runs the first three commands on macOS, because the repository is public. The rows CI doesn't run are recorded in the PR.
 
 Report failed checks, unverified behavior and known limitations. Do not claim completion without the required evidence.

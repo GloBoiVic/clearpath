@@ -4,10 +4,10 @@ import XCTest
 @testable import ClearpathBrowser
 
 final class TabDecisionTests: XCTestCase {
-    private let blockPage = URL(fileURLWithPath: "/tmp/ClearpathBrowserPOC.app/Contents/Resources/blocked.html")
+    private let blockPage = URL(fileURLWithPath: "/tmp/Clearpath.app/Contents/Resources/blocked.html")
 
     private func decision(adult: [String] = ["blocked.test"], custom: [String] = ["mine.test"], allow: [String] = ["ok.blocked.test"]) throws -> TabDecision {
-        let json: [String: Any] = ["adult": adult, "custom": custom, "allow": allow, "safesearch": [String: String]()]
+        let json: [String: Any] = ["adult": adult, "custom": custom, "allow": allow]
         let policy = try Policy(data: JSONSerialization.data(withJSONObject: json))
         return TabDecision(policy: policy, blockPage: blockPage)
     }
@@ -43,8 +43,8 @@ final class TabDecisionTests: XCTestCase {
     func testRecognisesItsOwnBlockPage() throws {
         let d = try decision()
         XCTAssertEqual(d.verdict(for: blockPage.absoluteString), .blockPage)
-        XCTAssertEqual(d.verdict(for: "file:///tmp/ClearpathBrowserPOC.app/Contents/Resources/../Resources/blocked.html"), .blockPage)
-        XCTAssertEqual(d.verdict(for: "https://blocked.test/#/tmp/ClearpathBrowserPOC.app/Contents/Resources/blocked.html"), .block)
+        XCTAssertEqual(d.verdict(for: "file:///tmp/Clearpath.app/Contents/Resources/../Resources/blocked.html"), .blockPage)
+        XCTAssertEqual(d.verdict(for: "https://blocked.test/#/tmp/Clearpath.app/Contents/Resources/blocked.html"), .block)
     }
 
     func testMatchesInternationalNamesInEitherForm() throws {
@@ -58,7 +58,7 @@ final class TabDecisionTests: XCTestCase {
     /// The full community list is ~100k names; this uses 150k synthetic ones.
     func testFullSizeListLoadsAndMatchesQuickly() throws {
         let names = (0..<150_000).map { "n\($0).blocked.test" }
-        let data = try JSONSerialization.data(withJSONObject: ["adult": names, "custom": [String](), "allow": [String](), "safesearch": [String: String]()])
+        let data = try JSONSerialization.data(withJSONObject: ["adult": names, "custom": [String](), "allow": [String]()])
         var started = Date()
         let policy = try Policy(data: data)
         let loadSeconds = Date().timeIntervalSince(started)
@@ -183,5 +183,58 @@ final class ScriptTests: XCTestCase {
             compiled += 1
         }
         if compiled == 0 { throw XCTSkip("no supported browser installed") }
+    }
+}
+
+final class ScriptValueTests: XCTestCase {
+    func testWideIdsThatDontFitAreRefusedNotCutShort() {
+        var small = Int64(42), big = Int64(Int32.max) + 1, unsigned = UInt32.max
+        XCTAssertEqual(ScriptValue(NSAppleEventDescriptor(descriptorType: typeSInt64, bytes: &small, length: 8)!), .integer(42))
+        XCTAssertNil(ScriptValue(NSAppleEventDescriptor(descriptorType: typeSInt64, bytes: &big, length: 8)!))
+        XCTAssertNil(ScriptValue(NSAppleEventDescriptor(descriptorType: typeUInt32, bytes: &unsigned, length: 4)!))
+    }
+}
+
+final class ProtectionStatusTests: XCTestCase {
+    func testAProtectedBrowserWhoseScansStopIsNotProtected() {
+        XCTAssertEqual(BrowserStatus.current(.protected, finished: 100, now: 120, staleAfter: 20), .protected)
+        XCTAssertEqual(BrowserStatus.current(.protected, finished: 100, now: 120.5, staleAfter: 20),
+                       .failing(BrowserStatus.stoppedChecking))
+        XCTAssertEqual(BrowserStatus.current(.protected, finished: nil, now: 1, staleAfter: 20),
+                       .failing(BrowserStatus.stoppedChecking))
+        XCTAssertEqual(BrowserStatus.current(.denied, finished: nil, now: 1_000, staleAfter: 20), .denied)
+    }
+
+    private func report(_ statuses: [BrowserStatus], blockPage: Bool = true, readable: Bool = true, list: Bool = true,
+                        unsupported: [String] = []) -> ProtectionReport {
+        ProtectionReport(browsers: Array(zip(Browser.supported, statuses)), blockPageAvailable: blockPage,
+                         blockListReadable: readable, communityListLoaded: list, unsupportedRunning: unsupported)
+    }
+
+    func testProtectionIsOnOnlyWhenEveryRunningBrowserIsCheckedAndTheListIsLoaded() {
+        let on = report([.protected, .notRunning, .notInstalled])
+        XCTAssertTrue(on.isOn)
+        XCTAssertEqual(on.headline, "Protection is on")
+
+        let starting = report([.checking, .protected, .notRunning])
+        XCTAssertFalse(starting.isOn)
+        XCTAssertTrue(starting.isChecking)
+        XCTAssertEqual(starting.headline, "Checking protection…")
+
+        let cases: [(ProtectionReport, ProtectionReport.Problem)] = [
+            (report([.needsPermission, .notRunning, .notRunning]), .needsPermission(.safari)),
+            (report([.notRunning, .denied, .notRunning]), .denied(.chrome)),
+            (report([.notRunning, .notRunning, .failing("x")]), .notChecking(.brave, "x")),
+            (report([.protected, .notRunning, .notRunning], list: false), .communityListMissing),
+            (report([.protected, .notRunning, .notRunning], readable: false), .blockListUnreadable),
+            (report([.protected, .notRunning, .notRunning], blockPage: false), .appIncomplete),
+            (report([.protected, .notRunning, .notRunning], unsupported: ["Firefox"]), .unsupported("Firefox")),
+        ]
+        for (report, problem) in cases {
+            XCTAssertFalse(report.isOn)
+            XCTAssertFalse(report.isChecking)
+            XCTAssertEqual(report.headline, "Protection is incomplete")
+            XCTAssertEqual(report.problems, [problem])
+        }
     }
 }

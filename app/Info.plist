@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>org.clearpath.design-preview</string>
+<key>CFBundleIdentifier</key><string>io.clearpath.Clearpath</string>
 <key>CFBundleName</key><string>Clearpath</string>
 <key>CFBundleExecutable</key><string>Clearpath</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.2</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSUIElement</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>Clearpath checks the address of each open tab in this browser and sends tabs on blocked sites to its block page. Addresses are never saved or sent anywhere.</string>
 </dict></plist>

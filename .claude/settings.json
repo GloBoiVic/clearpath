@@ -43,9 +43,7 @@
       "Bash(swift build *)",
       "Bash(swift test *)",
       "Bash(.venv/bin/python -m unittest discover -s tests -v)",
-      "Bash(.venv/bin/python -m clearpath.policy policy.example.json)",
-      "Bash(swiftc -typecheck -module-cache-path artifacts/swift-module-cache scripts/check_networkextension.swift)",
-      "Bash(swiftc -typecheck -parse-as-library -module-cache-path artifacts/swift-module-cache app/*.swift)"
+      "Bash(./build.sh --build-only)"
     ],
     "ask": [
       "Bash(gh pr merge)",

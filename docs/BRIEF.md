@@ -1,14 +1,14 @@
 # Clearpath
 
-A free, open-source macOS app that blocks adult and NSFW websites in every browser, with an accountability partner instead of spyware.
+A free, open-source macOS app that blocks adult and NSFW websites in Safari, Chrome and Brave, without spyware.
 
 ## Mission
 
-Adult content is one search away on the open web. Clearpath puts friction between the user and that content, so that at a moment of weakness the site is blocked, and getting around the block can't happen without the user's accountability partner knowing.
+Adult content is one search away on the open web. Clearpath puts friction between the user and that content, so that at a moment of weakness the site is blocked. An accountability partner is the planned counterweight to bypass, and is frozen until the real-world trial succeeds.
 
-**Core rule:** using the Mac with Clearpath feels identical to using it without, except adult and NSFW sites are blocked. Development work, VPNs, local networking and normal browsing must keep working. There is no pause.
+**Core rule:** using the Mac with Clearpath feels identical to using it without, except adult and NSFW sites are blocked. Development work, VPNs, Tailscale, Docker, local networking, private browsing and normal browsing keep working. There is no pause.
 
-**Privacy rule:** no browsing data, screenshots, history, blocked attempts or counts ever leave the Mac. Only status events and approval requests do.
+**Privacy rule:** no browsing data, screenshots, history, blocked attempts or counts are stored or leave the Mac. Tab addresses exist in memory for one check only.
 
 ## Problem and user
 
@@ -16,101 +16,56 @@ Someone who wants reliable, voluntary protection from adult content on their own
 
 ## Replaces
 
-Covenant Eyes and similar paid accountability services, which charge a subscription and send screenshots of the user's screen to their servers. Also Screen Time content limits, and the open-source project distraction-free, which `docs/UPSTREAM_AUDIT.md` audits and decides not to fork.
+Covenant Eyes and similar paid accountability services, which charge a subscription and send screenshots of the user's screen to their servers. Also Screen Time content limits.
 
-## V1
+## The trial build
 
-V1 runs on Victor's Mac only. He keeps his admin account. The diagram is `docs/architecture/clearpath-v1.excalidraw` (open it at excalidraw.com, File > Open).
+The goal is to finish Clearpath and use it, starting with the real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)). It runs on Victor's Mac only, and he keeps his admin account. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**The promise.** Strong, not impossible to bypass. An admin can remove or work around Clearpath; when that happens, the partner is alerted. The partner covers the gap; Clearpath does not fight an anti-tamper arms race.
+**The promise.** Reasonable friction, not a wall. Clearpath doesn't fight an anti-tamper arms race: the user can quit it, turn off its permission or edit its list. When it can't confirm protection, it says so plainly.
 
 **What gets blocked**
-- A community adult blocklist, updated automatically every week, plus sites the user adds.
-- Mixed sites that expose NSFW content (Reddit, X, Tumblr) stay open by default and are one click away from the user's block list.
-- SafeSearch is forced on Google, Bing and DuckDuckGo. YouTube is not forced. Other search engines stay open and are one click away from blocking.
-- A blocked site shows the browser's normal "can't reach this site" error plus a quiet "Blocked by Clearpath" notification. Nothing about the attempt is stored or sent. There is no custom block page, because one would need a trusted certificate installed.
+- A community adult blocklist ([HaGeZi NSFW](https://github.com/hagezi/dns-blocklists)), updated automatically every week, plus sites the user adds. A rule covers the domain and its subdomains.
+- Mixed sites that expose NSFW content (Reddit, X, Tumblr) stay open by default and are one click away from the user's block list, as are other search engines (Brave Search, Startpage).
+- A blocked tab goes to a page bundled with the app that says **Blocked by Clearpath**. The page carries nothing about the blocked address.
 
-**The one-way lock**
-- Adding a block is instant and needs no one. Removing any block (adult list, the user's own sites, mixed sites) needs partner approval. Updates from the blocklist source itself apply automatically; only removals the user starts need approval.
-- Locks start as soon as Clearpath is set up. Until the partner accepts the invite, the user can correct the partner's email or swap the person freely.
-- The partner opens the email link to review the site, then selects Approve or Deny on the confirmation page. No account, signup or password for the partner.
-- A backup partner is strongly recommended at setup. Requests go to both partners at once; either can approve.
-- The first valid confirmed response is final. Approval applies the request and denial stops it. If nobody answers in 7 days, the request goes through and both partners are told. A user with no partner waits the same 7 days.
-- Changing a partner follows the same rule: the other partner or the one being replaced approves, or 7 days pass. The replaced partner is always told.
+**Browsers.** Safari, Chrome and Brave, in normal and private windows. Firefox is out of the current scope. Brave's Tor windows are left as they are, and their protection is unverified. While a browser Clearpath can't check is open, the menu bar says protection is incomplete.
 
-**Alerts to the partner** (email only in V1)
-- Protection went down, or the user pressed "Restore internet" after the filter failed to restart.
-- The Mac's DNS setting was changed away from Clearpath.
-- The blocklist was edited outside the app.
-- Clearpath was uninstalled without approval, or with approval (an informational note, not an alarm).
-- The Mac hasn't checked in for 24 hours. The email says "hasn't checked in", notes the Mac may just be off, and suggests the partner check in with the user.
+**Status.** The menu-bar shield says **Protection is on** only when every open supported browser is being checked and the community list has loaded. Otherwise it names what is missing and how to fix it, such as a browser that needs Automation permission.
 
-**Leaving**
-- Uninstall with approval: request it, then a partner approves or 7 days pass.
-- Uninstall right now: open **Leave Clearpath** from the shield menu, type the sentence the window shows (**I understand I am removing Clearpath** with no partner service configured, **I understand my partner will be notified** with one), wait 60 seconds, and approve the macOS administrator prompt. This works offline. With a configured pairing service, Clearpath saves an uninstall-without-approval event for delivery in #22. An accepted partner who never receives the event still gets the missed-check-in alert after 24 hours.
-- Both uninstall routes use the same cleanup. Clearpath verifies the previous DNS settings before stopping the filter. It removes its background services, support files, login item, browser profile and app. If macOS requires manual profile removal, Clearpath guides the user through Device Management and verifies removal on retry.
+**The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock. Adding one of the user's own sites again cancels its request.
 
-**Failure.** If the filter crashes, internet lookups stop until it restarts on its own, within seconds. If it stays down, the menu bar shows the problem and a "Restore internet" button; using it alerts the partner. A crash never silently leaves the user unprotected, and never leaves them stuck offline.
+**Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, its login item, its block list and its Automation permissions. No administrator password is needed.
 
-**Onboarding** explains what to expect and what the partner is for. A user can skip the partner; onboarding says plainly that without one they can undo Clearpath without anyone knowing. It asks the user to turn off iCloud Private Relay if it is on, since Safari's lookups would skip Clearpath.
+**The app.** A menu-bar app with no Dock icon. It runs as the signed-in user and opens at login. Its panel shows status per browser, pending removals and **Block a site**. It opens windows for setup, the blocked-sites list and Leave Clearpath.
 
-**The app.** A menu-bar app with no Dock icon. The icon shows that protection is on and whether a partner is connected; its panel shows status, "Block a site" and pending requests. It opens windows for setup, the blocked-sites list, partner settings and uninstall. The filter keeps running when the menu-bar app is quit.
+## Deferred
 
-**V1 browsers:** Safari, Chrome, Brave and Firefox.
+- **Partner accountability** (frozen until the trial succeeds): partner approval of removals, alerts, missed check-ins and partner-approved uninstall. The pairing service in `clearpath/` is kept as it was, and the app doesn't connect to it.
+- SafeSearch on Google, Bing and DuckDuckGo.
+- Stronger removal friction.
+- Firefox.
 
-**How far the browser locks go.** Clearpath puts friction between the user and adult sites in normal use, enough time to rethink. It is not a wall against deliberate bypass. The browser locks cover the default and secure-DNS paths of mainstream browsers, and Clearpath doesn't keep widening them. Out of scope: a browser setting deliberately changed to get around Clearpath, VPNs and Tor Browser. Brave's own Tor windows are turned off because Brave offers them by default; its regular private windows stay. Victor, 2026-11-26: "Stop widening the lock... as long as it works on most browsers."
-
-## Not in V1
+## Not in scope
 
 - Distribution to other people, a public website or an installer for others.
-- Apple's DNS proxy system extension; it needs the paid Apple Developer Program. It is the upgrade path later.
-- Discord or text-message alerts.
-- The community for finding a partner. Onboarding recommends asking a trusted friend.
+- Discord or text-message alerts, and a community for finding a partner.
 - YouTube Restricted Mode, and blocking adult content inside mixed sites without blocking the whole site.
 - Any pause or temporary off switch.
-- Blocking encrypted-DNS servers (dropped on 2026-11-26).
+- Changing the Mac's DNS, network settings, proxies or certificates; browser profiles; root services; reading page content.
 
 ## Data
 
-- **On the Mac:** the policy (adult list, the user's blocks, allow exceptions, SafeSearch mappings) as a JSON file. No query log, browsing history, analytics or account.
-- **In the partner service:** partner emails, the pairing, check-ins, status events and approval requests, including the site name in a removal request so the partner knows what they are approving. Never browsing.
-- The network's normal DNS server still sees allowed lookups, as it does without Clearpath.
+- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests and when the community list last loaded, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
+- **Sent:** one anonymous request a week to download the community list. Nothing else.
 
 ## Done when
 
-On Victor's Mac, for a full day of normal use: Safari, Chrome, Brave and Firefox get blocked sites blocked and SafeSearch forced, while development tools, VPNs and local networking work as before. A removal request reaches the partner by email and is applied only after approval or 7 days. Each alert trigger reaches the partner. Uninstall restores the Mac cleanly. All of this is proven in a disposable macOS VM before it touches Victor's Mac.
-
-## What the code does today
-
-1. **Filter DNS on a loopback test port.** `python -m clearpath.dns` (`clearpath/dns.py`) listens on `127.0.0.1:1053`, answers blocked domains with NXDOMAIN, answers configured search hosts with their forced-safe address, and forwards everything else to one upstream DNS server you name. Browsers don't use it automatically.
-2. **Manage the block list.** `python -m clearpath.policy` (`clearpath/policy.py`) validates a policy file and imports a plain domain list into it, replacing the file atomically. The running filter reloads on `kill -HUP`, keeping the old policy if the new one is invalid.
-3. **Install from the setup window (disposable VM only so far).** One macOS administrator prompt authorizes installing the ad-hoc signed app in Applications and setting up DNS. `clearpath-service install` validates the community adult list and bundles it with the default SafeSearch rules before changing DNS. The service records each network service's DNS, starts the filter LaunchDaemon on `127.0.0.1:53` and points system DNS at it. The filter drops to `nobody`. A failed install reports the rollback result. The app reopens from Applications and registers to open at login. Setup guides browser profile installation and can finish locally without a partner. The service refreshes its adult list weekly. `clearpath-service uninstall` restores recorded DNS and removes the jobs and service files. `clearpath-service status` reports the state as JSON.
-4. **Record evidence.** 28 automated tests (`tests/test_filter.py`), an optional live probe against a public DNS server (`scripts/live_smoke.py`), the upstream audit (`scripts/audit_upstream.py`) and a Swift check that the macOS SDK has the DNS Proxy API (`scripts/check_networkextension.swift`). Results are in `docs/RESULTS.md`.
-
-Commands:
-
-- `python -m clearpath.dns --policy FILE --upstream IP [--upstream-port 53] [--port 1053] [--listen 127.0.0.1]`
-- `python -m clearpath.policy FILE [--import-list domains.txt --category NAME]`
-- `python scripts/live_smoke.py --upstream IP [--upstream-port 53]`
-
-It reads the policy JSON and domain list text files and writes the policy JSON on import. Network: a loopback listener on an unprivileged port (it refuses port 53 and non-loopback addresses), plus outbound DNS to the one upstream given. Python 3.9+ with `requirements.txt` (dnslib 0.9.26). Python is the test harness, not the shipping runtime.
-
-## Not done today
-
-- The shield checks the live filter and system DNS. With a VPN as the default resolver it shows **Protection is on through your VPN** when the VPN sends lookups through Clearpath, and warns **Your VPN is bypassing Clearpath** when it doesn't (#76). When the filter stays down, or runs but breaks lookups that the network's own resolver answers (a VPN DNS loop, #73, #74), an administrator can restore the saved DNS settings. The service records a local restore event for partner delivery in #20. A blocked lookup posts a payload-free local notification event. The menu-bar app displays a generic alert if macOS notification permission is granted. The app must be running to show it, while the daemon continues filtering if the app quits. The menu bar can add and show blocks from the installed policy. On a solo install, a removal request applies after seven days on the Mac's clock. Once Partner settings reports a partner service, solo removals stop and open solo requests are cancelled. Partner setup with invitations works with the loopback pairing service and synthetic email sink. An accepted partner changes only through partner approval or seven days. A hosted partner service is pending. System DNS and profile changes are for disposable VM testing.
-- The Swift filtering engine (policy, DNS handling, upstream transport) from the `native-dns-foundation` branch is in `native/`. It runs as `clearpath-filter`, a loopback DNS server, and as the `clearpath-service` LaunchDaemon. Automatic routing uses current network resolver state for forwarded lookups. The VPN and developer-network acceptance results are tracked in [RESULTS.md](RESULTS.md). The DNS proxy extension code stays on the foundation branch as the upgrade path.
-- Browser setup observations are recorded in [RESULTS.md](RESULTS.md). The full V1 acceptance matrix remains tracked in [#25](https://github.com/GloBoiVic/clearpath/issues/25).
-- The example blocklist has three real domains plus test fixtures.
-- No Python linter, formatter or type checker.
+On Victor's Mac, for a full day of normal use, Safari, Chrome and Brave block blocked sites in normal and private windows. Development tools, VPNs, Tailscale and local networking work as before. A removal applies only after seven days, the shield never shows protection that isn't there, and Leave Clearpath removes everything. All of this is proven in a disposable macOS VM before it touches Victor's Mac. The trial also watches for a background browser jumping to the front when a tab is redirected.
 
 ## Money
 
-Free and open source (MIT). No paid Apple Developer Program for now (Victor, 2026-11-21). The partner service and email sending run on free tiers; cost $0 at V1 scale. Creating those accounts needs Victor's approval, asked when the work reaches it.
-
-## Milestones
-
-1. **M1 Baseline:** every recorded check passes on this Mac and runs on every PR. Done.
-2. **V1:** the product above. Planned as GitHub issues by `victor-kit:vk-plan`; the look comes first from `victor-kit:vk-design`.
+Free and open source (MIT). No paid Apple Developer Program for now (Victor, 2026-11-21). Cost is $0.
 
 ## Decisions
 
@@ -138,5 +93,11 @@ Free and open source (MIT). No paid Apple Developer Program for now (Victor, 202
 | Browser automation in Safari, Chrome and Brave becomes the production architecture, subject to the real-world trial. DNS infrastructure, privileged services, browser profiles and redundant implementations are retired once the replacement is integrated and verified. Defer SafeSearch. Firefox out of current scope. Brave's Tor windows unchanged, their protection documented as unverified. Bundled local block page approved. Measured memory and the Safari race limitation accepted for now. The V1 text above is superseded where it conflicts, until the migration PR rewrites this brief | Victor, 2026-11-29 ([#84](https://github.com/GloBoiVic/clearpath/pull/84)) | DNS filtering fought VPNs and took the Mac offline in the trial |
 | Partner accountability development is frozen until the real-world trial succeeds | Victor, 2026-11-29 | Finish Clearpath and start using it |
 | Align with Victor-kit 2.0. Browsing approved test websites in a disposable VM is ordinary browsing; direct DNS infrastructure experiments need their own approval. The approvals and merge policy in `AGENTS.md` replace the Hard stops and merge rule above | Victor, 2026-11-29; the merge policy is proposed in #85 and approved by Victor's merge | Separate everyday VM testing from DNS infrastructure work |
+| Production migration: the app runs browser automation itself as the signed-in user, keeps its block list in a user-owned folder, keeps the seven-day removal wait and downloads the community list itself. The DNS filter, root services, browser profile, SafeSearch mappings and the proof-of-concept tools are removed | Victor approved the scope, 2026-11-29; built in the migration PR | One app with nothing privileged to install or recover |
+| While partner work is frozen, the app has no partner screens. The Python pairing service stays as it was, with its tests | Agent, within the approved scope, 2026-11-29 | The partner screens only worked against a local test service, and their removal path ran through the retired root service |
+| Moving to Applications copies the app as the user, with no administrator prompt. The bundle id becomes `io.clearpath.Clearpath` | Agent, 2026-11-29 | Nothing privileged is left to install. Nothing was installed under the old id outside VMs |
+| A running browser Clearpath can't check, such as Firefox, makes the status incomplete | Agent, 2026-11-29 | Honest status: that browser isn't protected |
+
+Earlier rows describe the DNS design. Where they conflict with the rows from 2026-11-29, the later rows apply.
 
 Approved by Victor on 2026-11-21.

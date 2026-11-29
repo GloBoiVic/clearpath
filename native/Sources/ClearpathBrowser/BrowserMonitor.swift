@@ -1,28 +1,26 @@
 import AppKit
+import ClearpathCore
 import Foundation
 
 public enum BrowserStatus: Equatable, Sendable {
     case notInstalled
     case notRunning
+    /// Running, but not scanned yet.
+    case checking
     /// Automation permission hasn't been asked for yet.
     case needsPermission
     case denied
     case protected
     case failing(String)
-}
 
-/// What the monitor did, for status and timing measurements. It never carries a URL or a domain.
-public struct MonitorEvent: Sendable {
-    public enum Kind: Sendable {
-        case scanned(tabs: Int, milliseconds: Double)
-        case blockedSeen
-        case redirect(RedirectResult, milliseconds: Double)
+    static let stoppedChecking = "Clearpath stopped checking it"
+
+    static func current(_ status: BrowserStatus, finished: TimeInterval?, now: TimeInterval,
+                        staleAfter: TimeInterval) -> BrowserStatus {
+        guard status == .protected else { return status }
+        guard let finished, now - finished <= staleAfter else { return .failing(stoppedChecking) }
+        return status
     }
-
-    public let time: Date
-    public let browser: Browser
-    public let mode: WindowMode
-    public let kind: Kind
 }
 
 /// Watches the supported browsers and sends blocked tabs to the block page.
@@ -30,21 +28,24 @@ public struct MonitorEvent: Sendable {
 /// The frontmost supported browser is scanned when it becomes frontmost and then every
 /// `frontmostInterval`; other running supported browsers every `backgroundInterval`. All Apple Events
 /// go through one worker thread, one at a time. Tab URLs exist only inside one scan.
+///
+/// Use it from the main thread.
 public final class BrowserMonitor {
-    public var frontmostInterval: TimeInterval
-    public var backgroundInterval: TimeInterval
+    public let frontmostInterval: TimeInterval
+    public let backgroundInterval: TimeInterval
     public var onStatus: ((Browser, BrowserStatus) -> Void)?
-    public var onEvent: ((MonitorEvent) -> Void)?
 
-    public private(set) var statuses: [Browser: BrowserStatus] = [:]
+    private(set) var statuses: [Browser: BrowserStatus] = [:]
 
-    private let decision: TabDecision
     private let blockPageAddress: String
     private let browsers: [Browser]
     private let worker = AppleEventWorker()
+    private var decision: TabDecision                       // worker thread only after init
     private var adapters: [Browser: BrowserAdapter] = [:]   // worker thread only
     private var tracker = RedirectTracker()                 // worker thread only
     private var lastScan: [Browser: TimeInterval] = [:]
+    /// When each browser's last scan finished. A protected browser whose scans stop is not protected.
+    private var lastFinished: [Browser: TimeInterval] = [:]
     private var busy = false
     private var screensAsleep = false
     private var timer: Timer?
@@ -58,6 +59,25 @@ public final class BrowserMonitor {
         self.frontmostInterval = frontmostInterval
         self.backgroundInterval = backgroundInterval
         worker.start()
+    }
+
+    /// Replaces the block list. Scans already queued finish with the old one.
+    public func update(policy: Policy) {
+        worker.enqueue { [weak self] in
+            guard let self else { return }
+            self.decision = TabDecision(policy: policy, blockPage: self.decision.blockPage)
+        }
+    }
+
+    /// The browser's status now. A browser shown as protected whose last scan finished longer ago
+    /// than three background intervals plus five seconds (20 seconds by default) is reported as
+    /// failing, so a stuck scan or a stopped timer never leaves a stale "protected".
+    public func status(of browser: Browser) -> BrowserStatus {
+        let status = statuses[browser] ?? .notRunning
+        guard status == .protected, !screensAsleep else { return status }
+        let now = ProcessInfo.processInfo.systemUptime
+        return BrowserStatus.current(status, finished: lastFinished[browser], now: now,
+                                     staleAfter: backgroundInterval * 3 + 5)
     }
 
     /// Call on the main thread.
@@ -77,8 +97,12 @@ public final class BrowserMonitor {
             self?.screensAsleep = true
         })
         observers.append(center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.screensAsleep = false
-            self?.tick()
+            guard let self else { return }
+            self.screensAsleep = false
+            // Scans paused during sleep; give them one interval to resume before calling them stale.
+            let now = ProcessInfo.processInfo.systemUptime
+            for browser in self.lastFinished.keys { self.lastFinished[browser] = now }
+            self.tick()
         })
         timer = Timer.scheduledTimer(withTimeInterval: frontmostInterval, repeats: true) { [weak self] _ in self?.tick() }
         tick()
@@ -97,16 +121,20 @@ public final class BrowserMonitor {
     }
 
     private func tick() {
-        guard !busy, !screensAsleep else { return }
+        guard !screensAsleep else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         var due: [Browser] = []
-        for browser in browsers where statuses[browser] != .notInstalled {
+        for browser in browsers {
             guard !NSRunningApplication.runningApplications(withBundleIdentifier: browser.bundleIdentifier).isEmpty else {
-                update(browser, .notRunning)
+                if statuses[browser] != .notInstalled { update(browser, .notRunning) }
                 lastScan[browser] = nil
+                lastFinished[browser] = nil
                 continue
             }
+            // Marked before the busy check, so a browser opened during a scan never reads as not open.
+            if statuses[browser] == .notRunning || statuses[browser] == .notInstalled { update(browser, .checking) }
+            if busy { continue }
             let interval = browser.bundleIdentifier == front ? frontmostInterval : backgroundInterval
             if let last = lastScan[browser], now - last < interval * 0.9 { continue }
             due.append(browser)
@@ -119,7 +147,14 @@ public final class BrowserMonitor {
             var results: [(Browser, BrowserStatus)] = []
             for browser in due { results.append((browser, self.scan(browser))) }
             DispatchQueue.main.async {
-                for (browser, status) in results { self.update(browser, status) }
+                let finished = ProcessInfo.processInfo.systemUptime
+                for (browser, result) in results {
+                    // A browser that answers "not running" while macOS still lists it isn't checked.
+                    let running = !NSRunningApplication.runningApplications(withBundleIdentifier: browser.bundleIdentifier).isEmpty
+                    let status: BrowserStatus = result == .notRunning && running ? .checking : result
+                    self.lastFinished[browser] = finished
+                    self.update(browser, status)
+                }
                 self.busy = false
             }
         }
@@ -138,21 +173,17 @@ public final class BrowserMonitor {
         let adapter = adapters[browser] ?? BrowserAdapter(browser: browser)
         adapters[browser] = adapter
         do {
-            let started = Date()
             let tabs = try adapter.snapshot()
-            emit(browser, .unknown, .scanned(tabs: tabs.count, milliseconds: Date().timeIntervalSince(started) * 1000))
             var seen = Set<TabKey>()
             for tab in tabs {
                 seen.insert(tab.key)
                 switch decision.verdict(for: tab.url) {
                 case .block:
                     let now = ProcessInfo.processInfo.systemUptime
-                    emit(browser, tab.mode, .blockedSeen)
                     guard tracker.shouldRedirect(tab.key, now: now) else { continue }
                     tracker.recordAttempt(tab.key, now: now)
-                    let redirectStarted = Date()
-                    let result = try adapter.redirect(tab, to: blockPageAddress)
-                    emit(browser, tab.mode, .redirect(result, milliseconds: Date().timeIntervalSince(redirectStarted) * 1000))
+                    // A tab that changed in between is left alone and checked again next scan.
+                    _ = try adapter.redirect(tab, to: blockPageAddress)
                 case .allow, .ignore:
                     tracker.clear(tab.key)
                 case .blockPage:
@@ -165,16 +196,11 @@ public final class BrowserMonitor {
             if failure.isDenied { return .denied }
             if failure.needsConsent { return .needsPermission }
             if failure.isNotRunning { return .notRunning }
-            return .failing(failure.isTimeout ? "\(browser.name) didn’t answer in time" : failure.description)
+            // Only the error number: an AppleScript message can quote a value, such as a tab's address.
+            return .failing(failure.isTimeout ? "\(browser.name) didn’t answer in time" : "AppleScript error \(failure.number)")
         } catch {
-            return .failing(String(describing: error))
+            return .failing("an unexpected error")
         }
-    }
-
-    private func emit(_ browser: Browser, _ mode: WindowMode, _ kind: MonitorEvent.Kind) {
-        guard let onEvent else { return }
-        let event = MonitorEvent(time: Date(), browser: browser, mode: mode, kind: kind)
-        DispatchQueue.main.async { onEvent(event) }
     }
 
     private func update(_ browser: Browser, _ status: BrowserStatus) {

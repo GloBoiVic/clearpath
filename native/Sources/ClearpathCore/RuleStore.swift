@@ -1,0 +1,319 @@
+import Darwin
+import Foundation
+
+public enum ClearpathError: Error, Equatable, CustomStringConvertible {
+    /// Clearpath turned the request down. The text is a sentence for the user.
+    case refused(String)
+    case failed(String)
+
+    public var description: String {
+        switch self {
+        case .refused(let message), .failed(let message): return message
+        }
+    }
+}
+
+public enum RemovalRule: String, Codable, Sendable {
+    case custom, adult
+}
+
+/// A request to remove a block. It applies once its deadline passes on this Mac's clock.
+public struct SiteRemoval: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let domain: String
+    public let rule: RemovalRule
+    public let deadline: Date
+    public internal(set) var applied = false
+}
+
+/// The user's block list and removal requests, kept in a folder only the user can read.
+///
+/// Adding a block applies at once. Removing one waits seven days. Every write validates the whole
+/// list and replaces the file atomically, so a crash leaves the previous list in place.
+public final class RuleStore: @unchecked Sendable {
+    public static let removalDelay: TimeInterval = 7 * 24 * 60 * 60
+    static let pendingLimit = 32
+    static let finishedKept = 50
+
+    public let directory: URL
+    public var policyFile: URL { directory.appendingPathComponent("policy.json") }
+    var removalsFile: URL { directory.appendingPathComponent("site-removals.json") }
+    var communityListFile: URL { directory.appendingPathComponent("community-list.json") }
+
+    private let closedLock = NSLock()
+    private var closed = false
+
+    public init(directory: URL) {
+        self.directory = directory
+    }
+
+    /// Refuses every later call, so nothing recreates the folder once Leave Clearpath deletes it.
+    public func close() {
+        closedLock.withLock { closed = true }
+    }
+
+    /// `~/Library/Application Support/Clearpath`.
+    public static func userDirectory() throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: true)
+            .appendingPathComponent("Clearpath", isDirectory: true)
+    }
+
+    static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }()
+
+    static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+
+    /// The block list. The first read creates an empty one. A list that exists but can't be read
+    /// is an error and is never replaced.
+    public func policy() throws -> Policy {
+        try prepareDirectory()
+        if !exists(policyFile) {
+            try withLock { _ = try lockedPolicy() }
+        }
+        return try readPolicy()
+    }
+
+    /// Call with the lock held.
+    func lockedPolicy() throws -> Policy {
+        if !exists(policyFile) { try write(Policy.empty.data, to: policyFile, exclusive: true) }
+        return try readPolicy()
+    }
+
+    private func readPolicy() throws -> Policy {
+        do {
+            return try Policy(file: policyFile)
+        } catch {
+            throw ClearpathError.failed("Clearpath can’t read your block list.")
+        }
+    }
+
+    /// Adds a custom block and returns the domain as saved.
+    @discardableResult
+    public func add(_ input: String) throws -> String {
+        let domain = try Self.validDomain(input)
+        try add([domain])
+        return domain
+    }
+
+    /// Adds every site in pasted text: one per line, or separated by spaces or commas. A full web
+    /// address counts as its host. Lines starting with `#` are skipped. Valid sites are added in one
+    /// write; the rest are returned as entered.
+    public func addList(_ text: String) throws -> (added: [String], invalid: [String]) {
+        var domains: [String] = []
+        var invalid: [String] = []
+        for entry in Self.entries(text) {
+            if let domain = try? Self.validDomain(entry) { domains.append(domain) } else { invalid.append(entry) }
+        }
+        try add(domains)
+        return (Array(NSOrderedSet(array: domains)) as! [String], invalid)
+    }
+
+    static func entries(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
+            .flatMap { $0.split(whereSeparator: { $0 == "," || $0.isWhitespace }) }
+            .map { entry in
+                let text = String(entry)
+                guard text.contains("://") else { return text }
+                return URL(string: text)?.host ?? text
+            }
+    }
+
+    private func add(_ domains: [String]) throws {
+        guard !domains.isEmpty else { return }
+        try withLock {
+            let policy = try lockedPolicy()
+            // Adding a site again cancels a request to remove it that hasn't applied yet.
+            let added = Set(domains)
+            var requests = try removals()
+            let before = requests.count
+            requests.removeAll { !$0.applied && $0.rule == .custom && added.contains($0.domain) }
+            if requests.count != before { try save(requests) }
+            let new = Array(NSOrderedSet(array: domains.filter { !policy.custom.contains($0) })) as! [String]
+            guard !new.isEmpty else { return }
+            try update(policy) { document in
+                guard var custom = document["custom"] as? [String] else { throw PolicyError.invalidSchema }
+                custom += new
+                document["custom"] = custom
+            }
+        }
+    }
+
+    public func requestRemoval(_ input: String, rule: RemovalRule, now: Date) throws {
+        let domain = try Self.validDomain(input)
+        try withLock {
+            let policy = try lockedPolicy()
+            var requests = try removals()
+            if requests.contains(where: { !$0.applied && $0.rule == rule && $0.domain == domain }) { return }
+            switch rule {
+            case .custom:
+                guard policy.custom.contains(domain) else {
+                    throw ClearpathError.refused("This custom block is no longer active.")
+                }
+            case .adult:
+                guard policy.adult.contains(domain), !Policy.matches(domain, rules: policy.allow) else {
+                    throw ClearpathError.refused("This adult list block is no longer active.")
+                }
+            }
+            guard requests.filter({ !$0.applied }).count < Self.pendingLimit else {
+                throw ClearpathError.refused("The pending request list is full.")
+            }
+            let kept = Set(requests.filter(\.applied).suffix(Self.finishedKept).map(\.id))
+            requests.removeAll { $0.applied && !kept.contains($0.id) }
+            requests.append(SiteRemoval(id: UUID(), domain: domain, rule: rule,
+                                        deadline: now.addingTimeInterval(Self.removalDelay)))
+            try save(requests)
+        }
+    }
+
+    public func removals() throws -> [SiteRemoval] {
+        try prepareDirectory()
+        guard exists(removalsFile) else { return [] }
+        guard let data = try? readFile(removalsFile),
+              let requests = try? Self.decoder.decode([SiteRemoval].self, from: data) else {
+            throw ClearpathError.failed("Clearpath can’t read your removal requests.")
+        }
+        return requests
+    }
+
+    /// Applies every request whose deadline has passed. Returns whether the block list changed.
+    @discardableResult
+    public func applyDueRemovals(now: Date) throws -> Bool {
+        var changed = false
+        try withLock {
+            var requests = try removals()
+            let due = requests.indices.filter { !requests[$0].applied && requests[$0].deadline <= now }
+            guard !due.isEmpty else { return }
+            var policy = try lockedPolicy()
+            for index in due {
+                let request = requests[index]
+                switch request.rule {
+                case .custom where policy.custom.contains(request.domain):
+                    try update(policy) { document in
+                        guard let rules = document["custom"] as? [String] else { throw PolicyError.invalidSchema }
+                        document["custom"] = try rules.filter { try Policy.domain($0) != request.domain }
+                    }
+                    changed = true
+                case .adult where !policy.allow.contains(request.domain):
+                    try update(policy) { document in
+                        guard var rules = document["allow"] as? [String] else { throw PolicyError.invalidSchema }
+                        rules.append(request.domain)
+                        document["allow"] = rules
+                    }
+                    changed = true
+                default:
+                    break
+                }
+                policy = try lockedPolicy()
+                requests[index].applied = true
+            }
+            // The list is written first, so a crash in between only re-applies a removal already made.
+            try save(requests)
+        }
+        return changed
+    }
+
+    // MARK: Files
+
+    static func validDomain(_ input: String) throws -> String {
+        guard input.utf8.count <= 1024, let domain = try? Policy.domain(input) else {
+            throw ClearpathError.refused("Enter a domain such as example.com.")
+        }
+        return domain
+    }
+
+    /// Call with the lock held. Validates the whole edited list before replacing the file.
+    func update(_ policy: Policy, editing: (inout [String: Any]) throws -> Void) throws {
+        guard var document = try JSONSerialization.jsonObject(with: policy.data) as? [String: Any] else {
+            throw PolicyError.invalidSchema
+        }
+        try editing(&document)
+        let data = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys])
+        do {
+            _ = try Policy(data: data)
+        } catch PolicyError.tooLarge {
+            throw ClearpathError.refused("Your block list is too large to add another site.")
+        }
+        try write(data, to: policyFile)
+    }
+
+    private func save(_ requests: [SiteRemoval]) throws {
+        try write(Self.encoder.encode(requests), to: removalsFile)
+    }
+
+    func prepareDirectory() throws {
+        // The check and the creation share the lock, so a call already past the check when close()
+        // runs can't recreate the folder after Leave Clearpath deletes it.
+        try closedLock.withLock {
+            guard !closed else { throw ClearpathError.refused("Clearpath is being removed.") }
+            if !exists(directory) {
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                            attributes: [.posixPermissions: 0o700])
+                } catch {
+                    throw ClearpathError.failed("Clearpath can’t create its folder at \(directory.path).")
+                }
+            }
+        }
+        var info = stat()
+        guard lstat(directory.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == geteuid() else {
+            throw ClearpathError.failed("Clearpath’s folder at \(directory.path) isn’t a folder you own.")
+        }
+        if info.st_mode & 0o077 != 0, chmod(directory.path, 0o700) != 0 {
+            throw ClearpathError.failed("Clearpath can’t make its folder private.")
+        }
+    }
+
+    /// Serializes writers, including a second copy of the app.
+    func withLock(_ operation: () throws -> Void) throws {
+        try prepareDirectory()
+        let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        guard fd >= 0 else { throw ClearpathError.failed("Clearpath can’t open its folder.") }
+        defer { Darwin.close(fd) }
+        guard flock(fd, LOCK_EX) == 0 else { throw ClearpathError.failed("Clearpath can’t lock its folder.") }
+        try operation()
+    }
+
+    func exists(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0
+    }
+
+    func readFile(_ url: URL) throws -> Data {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { throw ClearpathError.failed("Clearpath can’t read \(url.lastPathComponent).") }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= Policy.sizeLimit else {
+            throw ClearpathError.failed("Clearpath can’t read \(url.lastPathComponent).")
+        }
+        return try handle.readToEnd() ?? Data()
+    }
+
+    /// Writes beside the target, flushes, then renames into place (or, when `exclusive`, links into
+    /// place so an existing file is never replaced). Never writes through a symbolic link.
+    func write(_ data: Data, to url: URL, exclusive: Bool = false) throws {
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).\(getpid()).tmp")
+        unlink(temp.path)
+        let fd = open(temp.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw ClearpathError.failed("Clearpath can’t save \(url.lastPathComponent).") }
+        let written = data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, data.count) }
+        let flushed = fsync(fd) == 0
+        Darwin.close(fd)
+        defer { unlink(temp.path) }
+        guard written == data.count, flushed else { throw ClearpathError.failed("Clearpath can’t save \(url.lastPathComponent).") }
+        var info = stat()
+        let replaced = exclusive ? link(temp.path, url.path) == 0
+            : !(lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFLNK) && rename(temp.path, url.path) == 0
+        guard replaced else { throw ClearpathError.failed("Clearpath can’t save \(url.lastPathComponent).") }
+    }
+}

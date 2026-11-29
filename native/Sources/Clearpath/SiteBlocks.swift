@@ -1,0 +1,256 @@
+import ClearpathCore
+import SwiftUI
+
+/// The rules the Blocked sites window lists. Adult rules covered by an exception aren't active.
+struct SiteRules {
+    let custom: [String]
+    let allow: [String]
+    let activeAdult: [String]
+
+    init(_ policy: Policy) {
+        custom = policy.custom.sorted()
+        allow = policy.allow.sorted()
+        activeAdult = policy.adult.filter { !Policy.matches($0, rules: policy.allow) }.sorted()
+    }
+}
+
+extension SiteRemoval {
+    var status: String {
+        applied ? "Removed" : "Applies \(deadline.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+@MainActor
+final class SiteBlockModel: ObservableObject {
+    @Published private(set) var rules: SiteRules?
+    @Published private(set) var listError: String?
+    @Published private(set) var busy = false
+    @Published private(set) var addMessage: String?
+    @Published private(set) var requests: [SiteRemoval]?
+    @Published private(set) var requestError: String?
+    @Published private(set) var removalMessage: String?
+
+    private let store: RuleStore?
+    /// Runs after the block list changes, so protection picks it up at once.
+    var onPolicyChange: (() -> Void)?
+
+    init(store: RuleStore?) {
+        self.store = store
+    }
+
+    var pendingCount: Int? { requests?.filter { !$0.applied }.count }
+
+    func refresh(includeRequests: Bool = false) async {
+        guard !busy else { return }
+        busy = true
+        await readRules()
+        if includeRequests { await readRequests() }
+        busy = false
+    }
+
+    func refreshRequests() async {
+        guard !busy else { return }
+        busy = true
+        let previouslyApplied = Set(requests?.filter(\.applied).map(\.id) ?? [])
+        await readRequests()
+        if rules != nil, previouslyApplied != Set(requests?.filter(\.applied).map(\.id) ?? []) { await readRules() }
+        busy = false
+    }
+
+    func add(_ domain: String) async -> Bool {
+        guard !busy, !domain.isEmpty, let store else { return false }
+        busy = true
+        addMessage = nil
+        let result = await Task.detached(priority: .userInitiated) { Result { try store.addList(domain) } }.value
+        var saved = false
+        switch result {
+        case .success(let outcome):
+            saved = !outcome.added.isEmpty && outcome.invalid.isEmpty
+            var parts: [String] = []
+            if outcome.added.count == 1 { parts.append("Added \(outcome.added[0]).") }
+            if outcome.added.count > 1 { parts.append("Added \(outcome.added.count) sites.") }
+            if !outcome.invalid.isEmpty {
+                parts.append("Not added, not domains: \(outcome.invalid.prefix(10).joined(separator: ", "))\(outcome.invalid.count > 10 ? "…" : "").")
+            }
+            if outcome.added.isEmpty && outcome.invalid.isEmpty { parts.append("Enter a domain such as example.com.") }
+            addMessage = parts.joined(separator: " ")
+            if !outcome.added.isEmpty {
+                onPolicyChange?()
+                await readRules()
+                await readRequests()
+            }
+        case .failure(let error):
+            addMessage = (error as? ClearpathError)?.description ?? "Clearpath couldn’t add the site."
+        }
+        busy = false
+        return saved
+    }
+
+    func requestRemoval(_ domain: String, rule: RemovalRule) async {
+        guard !busy, let store else { return }
+        busy = true
+        removalMessage = nil
+        let result = await Task.detached(priority: .userInitiated) {
+            Result { try store.requestRemoval(domain, rule: rule, now: Date()) }
+        }.value
+        switch result {
+        case .success: removalMessage = "Removal requested for \(domain). It applies in seven days."
+        case .failure(let error):
+            removalMessage = (error as? ClearpathError)?.description ?? "Clearpath couldn’t request this removal."
+        }
+        await readRequests()
+        busy = false
+    }
+
+    private func readRequests() async {
+        guard let store else { requests = nil; requestError = "Removal requests are unavailable."; return }
+        requests = await Task.detached(priority: .userInitiated) { try? store.removals() }.value
+        requestError = requests == nil ? "Clearpath can’t read your removal requests." : nil
+    }
+
+    private func readRules() async {
+        guard let store else { rules = nil; listError = "Clearpath can’t find its folder."; return }
+        rules = await Task.detached(priority: .userInitiated) { (try? store.policy()).map(SiteRules.init) }.value
+        listError = rules == nil ? "Clearpath can’t read your block list." : nil
+    }
+}
+
+struct BlockSiteView: View {
+    @ObservedObject var model: SiteBlockModel
+    @FocusState private var domainFocused: Bool
+    @State private var domain = ""
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Domain", text: $domain, prompt: Text("example.com"), axis: .vertical)
+                    .lineLimit(1...8)
+                    .focused($domainFocused)
+                Button("Add block") {
+                    let input = domain
+                    Task {
+                        if await model.add(input), domain == input { domain = "" }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.busy || domain.isEmpty)
+                if let message = model.addMessage { Text(message).textSelection(.enabled) }
+            } footer: {
+                Text("A block covers the domain and its subdomains. To add a list, paste one site per line.")
+            }
+            Section("Mixed sites") {
+                shortcut("Reddit", domain: "reddit.com")
+                shortcut("X", domain: "x.com")
+                shortcut("Tumblr", domain: "tumblr.com")
+            }
+            Section("Other search engines") {
+                shortcut("Brave Search", domain: "search.brave.com")
+                shortcut("Startpage", domain: "startpage.com")
+            }
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 440, maxWidth: 440, minHeight: 360)
+        .task {
+            domainFocused = true
+            await model.refresh()
+        }
+    }
+
+    private func shortcut(_ name: String, domain: String) -> some View {
+        let added = model.rules?.custom.contains(domain) == true
+        return HStack {
+            VStack(alignment: .leading) {
+                Text(name)
+                Text(domain).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button(added ? "Added" : "Block") { Task { await model.add(domain) } }
+                .accessibilityLabel(added ? "\(name) block added" : "Block \(name)")
+                .disabled(model.busy || added)
+        }
+    }
+}
+
+struct BlockedSitesView: View {
+    @ObservedObject var model: SiteBlockModel
+
+    var body: some View {
+        VStack {
+            if let rules = model.rules {
+                List {
+                    requests
+                    Section("Sites you added") {
+                        if rules.custom.isEmpty { Text("No sites added yet.").foregroundStyle(.secondary) }
+                        domains(rules.custom, rule: .custom)
+                    }
+                    Section("Adult list rules") {
+                        let active = rules.activeAdult
+                        if active.isEmpty { Text("No adult list rules.").foregroundStyle(.secondary) }
+                        domains(active, rule: .adult)
+                    }
+                    if !rules.allow.isEmpty {
+                        Section("Adult list exceptions") {
+                            ForEach(rules.allow, id: \.self) { Text($0).textSelection(.enabled) }
+                        }
+                    }
+                }
+                .listStyle(.inset)
+            } else if let error = model.listError {
+                Text(error).foregroundStyle(.secondary).padding()
+            } else {
+                ProgressView("Loading blocked sites…")
+            }
+            HStack {
+                if let message = model.removalMessage {
+                    Text(message).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                Spacer()
+                Button("Refresh") { Task { await model.refresh(includeRequests: true) } }.disabled(model.busy)
+            }
+            .padding()
+        }
+        .frame(minWidth: 440, maxWidth: 440, minHeight: 320)
+        .task {
+            await model.refresh(includeRequests: true)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { await model.refreshRequests() }
+            }
+        }
+    }
+
+    private var requests: some View {
+        Section("Removal requests") {
+            if let requests = model.requests {
+                if requests.isEmpty { Text("No removal requests.").foregroundStyle(.secondary) }
+                ForEach(requests.reversed()) { request in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(request.domain).textSelection(.enabled)
+                        let rule = request.rule == .custom ? "Custom block" : "Adult list rule"
+                        Text("\(rule) · \(request.status)").foregroundStyle(.secondary)
+                    }
+                }
+            } else if let error = model.requestError {
+                Text(error).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func domains(_ names: [String], rule: RemovalRule) -> some View {
+        let pending = Set(model.requests?.filter { !$0.applied && $0.rule == rule }.map(\.domain) ?? [])
+        return ForEach(names, id: \.self) { domain in
+            HStack {
+                Text(domain).textSelection(.enabled)
+                Spacer()
+                if pending.contains(domain) {
+                    Text("Requested").foregroundStyle(.secondary)
+                } else {
+                    Button("Request removal") { Task { await model.requestRemoval(domain, rule: rule) } }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Request removal of \(domain)")
+                        .disabled(model.busy || model.requests == nil)
+                }
+            }
+        }
+    }
+}

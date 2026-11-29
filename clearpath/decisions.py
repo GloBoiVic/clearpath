@@ -3,6 +3,7 @@
 from contextlib import closing
 from email.message import EmailMessage
 import hashlib
+import ipaddress
 import json
 import re
 import secrets
@@ -14,7 +15,6 @@ import time
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from .policy import domain
 
 
 COPY = json.loads(Path(__file__).with_name("partner-copy.json").read_text(encoding="utf-8"))
@@ -63,6 +63,26 @@ def valid_id(value):
     except ValueError:
         return False
 
+
+def domain(value):
+    """A normalized domain rule, as the app's block list stores it. Raises ValueError otherwise."""
+    if not isinstance(value, str) or value != value.strip():
+        raise ValueError("expected a domain without surrounding whitespace")
+    value = value.removesuffix(".").lower()
+    try:
+        value = value.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise ValueError("invalid IDN") from exc
+    if len(value) > 253 or "." not in value:
+        raise ValueError("expected a qualified domain")
+    if any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x)
+           for x in value.split(".")):
+        raise ValueError("invalid domain label")
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return value
+    raise ValueError("IP literals are not domain rules")
 
 def valid_domain(value):
     try:

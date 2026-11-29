@@ -8,8 +8,15 @@ public enum ScriptValue: Hashable, Sendable, CustomStringConvertible {
 
     init?(_ descriptor: NSAppleEventDescriptor) {
         switch descriptor.descriptorType {
-        case typeSInt32, typeSInt16, typeUInt32, typeSInt64:
+        case typeSInt32, typeSInt16:
             self = .integer(descriptor.int32Value)
+        case typeUInt32, typeSInt64:
+            // A wider id that doesn't fit is refused rather than cut short, which could address another tab.
+            let data = descriptor.data
+            let wide: Int64? = data.count == 8 ? data.withUnsafeBytes { $0.loadUnaligned(as: Int64.self) }
+                : data.count == 4 ? Int64(data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }) : nil
+            guard let wide, let value = Int32(exactly: wide) else { return nil }
+            self = .integer(value)
         default:
             guard let text = descriptor.stringValue else { return nil }
             self = .text(text)
@@ -60,11 +67,11 @@ public enum RedirectResult: String, Sendable {
     case notRunning
 }
 
+/// An AppleScript error, kept as its number only: the message can quote a value such as a tab's address.
 public struct ScriptFailure: Error, Sendable, CustomStringConvertible {
     public let number: Int
-    public let message: String
 
-    public var description: String { "\(message) (\(number))" }
+    public var description: String { "AppleScript error \(number)" }
 
     /// errAEEventNotPermitted: the user said no in Automation settings.
     public var isDenied: Bool { number == -1743 }
@@ -79,7 +86,7 @@ enum Snapshot {
     /// Rows are `{windowId, tabKey, mode, url}` lists built by the browser scripts.
     static func parse(_ descriptor: NSAppleEventDescriptor, browser: String) throws -> [TabState] {
         guard descriptor.descriptorType == typeAEList else {
-            throw ScriptFailure(number: -1700, message: "Unexpected snapshot shape")
+            throw ScriptFailure(number: -1700)
         }
         var tabs: [TabState] = []
         tabs.reserveCapacity(descriptor.numberOfItems)
@@ -89,7 +96,7 @@ enum Snapshot {
             guard let row = descriptor.atIndex(index), row.numberOfItems == 4,
                   let windowItem = row.atIndex(1), let window = ScriptValue(windowItem),
                   let tabItem = row.atIndex(2), let tab = ScriptValue(tabItem)
-            else { throw ScriptFailure(number: -1700, message: "Unexpected snapshot row") }
+            else { throw ScriptFailure(number: -1700) }
             let mode = WindowMode(rawValue: row.atIndex(3)?.stringValue ?? "") ?? .unknown
             let url = row.atIndex(4)?.stringValue ?? ""
             tabs.append(TabState(key: TabKey(browser: browser, window: window, tab: tab), mode: mode, url: url))

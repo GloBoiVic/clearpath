@@ -64,16 +64,10 @@ jobs:
         with:
           python-version: '3.9'
       - name: Set up the virtual environment
-        run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install -r requirements.txt
-      - name: Swift tests
+        run: python3 -m venv .venv
+      - name: Swift tests (builds the app)
         run: swift test --package-path native --scratch-path artifacts/native-build
-      - name: Python tests (builds and runs the Swift filter on loopback)
+      - name: Python tests (partner service and VM helpers)
         run: .venv/bin/python -m unittest discover -s tests -v
-      - name: Validate the example policy
-        run: .venv/bin/python -m clearpath.policy policy.example.json
-      - name: Type-check the Network Extension API
-        run: swiftc -typecheck -module-cache-path artifacts/swift-module-cache scripts/check_networkextension.swift
-      - name: Type-check the menu-bar app
-        run: swiftc -typecheck -parse-as-library -module-cache-path artifacts/swift-module-cache app/*.swift
+      - name: Build the app bundle
+        run: ./build.sh --build-only
