@@ -53,7 +53,7 @@ public struct ProtectionReport: Equatable, Sendable {
 
     /// - Parameters:
     ///   - blockPageAvailable: the app bundle has its block page; without it nothing can be redirected.
-    ///   - blockListReadable: the block list loaded; when false, nothing is blocked.
+    ///   - blockListReadable: the block list loaded; when false, blocking may be out of date or off.
     ///   - communityListLoaded: the community list has loaded at least once.
     ///   - unsupportedRunning: names of running browsers Clearpath can't check.
     public init(browsers: [(Browser, BrowserStatus)], blockPageAvailable: Bool, blockListReadable: Bool,
