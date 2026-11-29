@@ -37,7 +37,6 @@
       "Bash(gh label create *)",
       "Bash(gh run view *)",
       "Bash(gh run list *)",
-      "Bash(gh api repos/{owner}/{repo}/milestones *)",
       "Bash(gitleaks git --redact)",
       "Bash(gitleaks git --redact --no-banner)",
       "Bash(gh pr merge * --squash --delete-branch --match-head-commit *)",
@@ -96,7 +95,8 @@
       "Bash(tccutil *)",
       "Bash(defaults write *)",
       "Bash(open *.mobileconfig*)",
-      "Bash(*live_smoke.py*)"
+      "Bash(*live_smoke.py*)",
+      "Bash(gh repo create*)"
     ],
     "deny": [
       "Bash(git push --force*)",
