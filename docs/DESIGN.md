@@ -94,9 +94,9 @@ Use native grouped sections for **Clearpath**, **Browsers** and **Community bloc
 
 **Leave Clearpath** explains what uninstall removes and shows the exact confirmation sentence, **I understand I am removing Clearpath**, above the text input. Show the 60-second countdown when the sentence matches and reset it when the text changes. Enable **Uninstall now** when the countdown finishes. Show progress and any step the user must finish by hand in the window. Confirm completion before quitting.
 
-## Frozen: partner screens
+## Parked: partner screens
 
-Partner accountability is frozen until the real-world trial succeeds (Victor, 2026-11-29), and the app has no partner screens. When it resumes, the approved design is the one below, with the copy in `clearpath/partner-copy.json`.
+Partner accountability is parked until Victor restarts it, and the app has no partner screens. When it resumes ([#88](https://github.com/GloBoiVic/clearpath/issues/88)), the approved design is the one below, with the copy in `clearpath/partner-copy.json`.
 
 - **Setup → Partners** repeats the Partner settings rows for each role, then **A backup partner is strongly recommended.** and the solo warning: **Without a partner, nobody is told when you remove a block or undo Clearpath. You can undo Clearpath without anyone knowing.** With no invited or accepted partner, **Finish setup** stays disabled until the user checks **I understand I can undo Clearpath without anyone knowing**.
 - **Partner settings** has grouped sections for **Primary partner** and **Backup partner**, with a labeled email input and an invitation status. Use **Send invitation** for an empty slot and **Replace invitation** for an unaccepted invite. Accepted slots show their status and address, a **New partner email** input, **Request change**, and **Changing an accepted partner needs approval from the other partner or the one being replaced, or 7 days with no answer. The replaced partner is told.** A pending request shows **Change requested**; a denied one shows **Change denied**.

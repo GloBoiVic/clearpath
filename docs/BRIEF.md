@@ -4,7 +4,7 @@ A free, open-source macOS app that blocks adult and NSFW websites in Safari, Chr
 
 ## Mission
 
-Adult content is one search away on the open web. Clearpath puts friction between the user and that content, so that at a moment of weakness the site is blocked. An accountability partner is the planned counterweight to bypass, and is frozen until the real-world trial succeeds.
+Adult content is one search away on the open web. Clearpath puts friction between the user and that content, so that at a moment of weakness the site is blocked. An accountability partner is the planned counterweight to bypass, and is parked until Victor restarts it.
 
 **Core rule:** using the Mac with Clearpath feels identical to using it without, except adult and NSFW sites are blocked. Development work, VPNs, Tailscale, Docker, local networking, private browsing and normal browsing keep working. There is no pause.
 
@@ -20,7 +20,7 @@ Covenant Eyes and similar paid accountability services, which charge a subscript
 
 ## The trial build
 
-The goal is to finish Clearpath and use it, starting with the real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)). It runs on Victor's Mac only, and he keeps his admin account. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md).
+The goal is to finish Clearpath and use it. The real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)) passed on 2026-12-01, and Clearpath stays installed. It runs on Victor's Mac only, and he keeps his admin account. How it works is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **The promise.** Reasonable friction, not a wall. Clearpath doesn't fight an anti-tamper arms race: the user can quit it, turn off its permission or edit its list. When it can't confirm protection, it says so plainly.
 
@@ -41,7 +41,7 @@ The goal is to finish Clearpath and use it, starting with the real-world trial (
 
 ## Deferred
 
-- **Partner accountability** (frozen until the trial succeeds): partner approval of removals, alerts, missed check-ins and partner-approved uninstall. The pairing service in `clearpath/` is kept as it was, and the app doesn't connect to it.
+- **Partner accountability** (parked until Victor restarts it; starts with [#88](https://github.com/GloBoiVic/clearpath/issues/88)): partner approval of removals, alerts, missed check-ins and partner-approved uninstall. The pairing service in `clearpath/` is kept as it was, and the app doesn't connect to it.
 - SafeSearch on Google, Bing and DuckDuckGo.
 - Stronger removal friction.
 - Firefox.
@@ -61,7 +61,7 @@ The goal is to finish Clearpath and use it, starting with the real-world trial (
 
 ## Done when
 
-On Victor's Mac, for a full day of normal use, Safari, Chrome and Brave block blocked sites in normal and private windows. Development tools, VPNs, Tailscale and local networking work as before. A removal applies only after seven days, the shield never shows protection that isn't there, and Leave Clearpath removes everything. All of this is proven in a disposable macOS VM before it touches Victor's Mac. The trial also watches for a background browser jumping to the front when a tab is redirected.
+On Victor's Mac, for a full day of normal use, Safari, Chrome and Brave block blocked sites in normal and private windows. Development tools, VPNs, Tailscale and local networking work as before. A removal applies only after seven days, the shield never shows protection that isn't there, and Leave Clearpath removes everything. All of this is proven in a disposable macOS VM before it touches Victor's Mac. The trial also watched for a background browser jumping to the front when a tab is redirected.
 
 ## Money
 
@@ -97,7 +97,9 @@ Free and open source (MIT). No paid Apple Developer Program for now (Victor, 202
 | While partner work is frozen, the app has no partner screens. The Python pairing service stays as it was, with its tests | Agent, within the approved scope, 2026-11-29 | The partner screens only worked against a local test service, and their removal path ran through the retired root service |
 | Moving to Applications copies the app as the user, with no administrator prompt. The bundle id becomes `io.clearpath.Clearpath` | Agent, 2026-11-29 | Nothing privileged is left to install. Nothing was installed under the old id outside VMs |
 | A running browser Clearpath can't check, such as Firefox, makes the status incomplete | Agent, 2026-11-29 | Honest status: that browser isn't protected |
+| The real-world trial passed: two days of normal use with blocking in Safari, Chrome and Brave, and Tailscale working as before. Clearpath stays installed. Partner accountability stays parked until Victor restarts it | Victor, 2026-12-01 ([#54](https://github.com/GloBoiVic/clearpath/issues/54)) | Victor judged the trial passed: no problems with Clearpath beyond his own import (#87) |
+| Pasted page addresses that become whole-site blocks stay a known issue, worked on if it surfaces again | Victor, 2026-12-01 ([#87](https://github.com/GloBoiVic/clearpath/issues/87)) | The one case was his own import |
 
-Earlier rows describe the DNS design. Where they conflict with the rows from 2026-11-29, the later rows apply.
+Earlier rows describe the DNS design. Where they conflict with the rows from 2026-11-29, the later rows apply. The row from 2026-12-01 replaces the freeze in the 2026-11-29 rows: partner work is parked until Victor restarts it.
 
 Approved by Victor on 2026-11-21.
