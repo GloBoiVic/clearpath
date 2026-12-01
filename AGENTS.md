@@ -27,7 +27,7 @@ When documentation and implementation disagree, investigate the discrepancy. Cor
 - Keep GitHub issues and pull requests accurate. Put out-of-scope problems in a new issue instead of widening the change.
 - Record consequential decisions in the relevant pull request, with the `decision` label, and in the governing documentation.
 - The goal is to finish Clearpath and use it. The pull request is the record: no planning documents, status files, new milestones or a standing lead role.
-- Partner accountability is frozen until the real-world trial succeeds (Victor, 2026-11-29).
+- The real-world trial passed and Clearpath stays installed on Victor's Mac (#54, 2026-12-01). Partner accountability is parked until Victor restarts it; the work starts with #88.
 
 ## Engineering Standards
 
@@ -51,7 +51,7 @@ macOS:
 - Keep a consistent bundle identity and installation behavior, and preserve existing data through tested migrations.
 - Show protection honestly: when the app can't confirm protection, it says it isn't protected.
 - Visited URLs stay in memory for one scan: never stored, logged or sent, and never placed in the block page.
-- Python code (the frozen partner service) runs on Python 3.9+ with the standard library only.
+- Python code (the parked partner service) runs on Python 3.9+ with the standard library only.
 
 ## Authorization
 

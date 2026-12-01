@@ -34,9 +34,9 @@ swift test --package-path native --scratch-path artifacts/native-build
 
 `AGENTS.md` → Verification lists the checks each change needs. Anything that touches browsers, permissions, install or uninstall is checked in a disposable macOS VM first ([docs/TESTING.md](docs/TESTING.md)), never on a real Mac.
 
-## Partner service (frozen)
+## Partner service (parked)
 
-`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins, with synthetic email written to local files. Partner work is frozen until the real-world trial succeeds (Victor, 2026-11-29), and the app doesn't connect to it. Its tests still run with the Python suite.
+`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins, with synthetic email written to local files. Partner work is parked until Victor restarts it, and the app doesn't connect to it yet ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). Its tests still run with the Python suite.
 
 ## Contributing
 

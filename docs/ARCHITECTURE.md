@@ -82,10 +82,11 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 
 - **A blocked page can show briefly before the redirect.** Median time to the block page was 0.77 s in Safari, 0.69 s in Chrome and 0.51 s in Brave for the frontmost browser. It can take up to about 5 s in a background browser.
 - **Safari's tab race.** Safari addresses tabs by position. In 1,000 randomized steps, 5 same-tab navigations raced the redirect. Chrome and Brave had none.
-- **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core.
-- **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. This is watched during the real-world trial.
+- **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core. On Victor's Mac in the trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)), about 47 MB and 0.5% of one core on average once the list had loaded, with a peak of about 180 MB while loading it.
+- **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. Victor saw no case of it in the two-day trial, though he wasn't opening blocked sites in the background.
 - **Coverage.** Firefox and other browsers can't be checked. Brave's Tor windows are left as they are and their protection is unverified.
-- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction and partner alerts are deferred until after the trial.
+- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction and partner alerts are deferred; partner alerts start with [#88](https://github.com/GloBoiVic/clearpath/issues/88).
+- **Pasted addresses.** **Block a site** keeps only the host of a pasted address, so an address that points to one page blocks the whole site. Kept as a known issue ([#87](https://github.com/GloBoiVic/clearpath/issues/87)).
 - **Signing.** An ad-hoc signature can change between builds. In the VM, rebuilding didn't ask for permission again.
 
 ## Code map
@@ -96,7 +97,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 | `native/Sources/ClearpathBrowser` | Browser scripts, tab decisions, the monitor and the status report |
 | `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup and Leave Clearpath |
 | `app/` | Bundle resources: `Info.plist`, icon and block page |
-| `clearpath/` | The partner pairing service in Python, frozen until the trial succeeds |
+| `clearpath/` | The partner pairing service in Python, parked until Victor restarts partner work |
 | `scripts/vm/` | Helpers for driving a disposable VM |
 
 The adapter and registry shape in `Browsers.swift` follows [AppJail](https://github.com/devsemih/appjail) (MIT, Semih Aslan). Digital Habits' `dh-blocker` has no license, so only its ideas were used, not its code.
