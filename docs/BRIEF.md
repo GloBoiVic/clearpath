@@ -61,7 +61,7 @@ The goal is to finish Clearpath and use it. The real-world trial ([#54](https://
 
 ## Done when
 
-On Victor's Mac, for a full day of normal use, Safari, Chrome and Brave block blocked sites in normal and private windows. Development tools, VPNs, Tailscale and local networking work as before. A removal applies only after seven days, the shield never shows protection that isn't there, and Leave Clearpath removes everything. All of this is proven in a disposable macOS VM before it touches Victor's Mac. The trial also watches for a background browser jumping to the front when a tab is redirected.
+On Victor's Mac, for a full day of normal use, Safari, Chrome and Brave block blocked sites in normal and private windows. Development tools, VPNs, Tailscale and local networking work as before. A removal applies only after seven days, the shield never shows protection that isn't there, and Leave Clearpath removes everything. All of this is proven in a disposable macOS VM before it touches Victor's Mac. The trial also watched for a background browser jumping to the front when a tab is redirected.
 
 ## Money
 
@@ -97,9 +97,9 @@ Free and open source (MIT). No paid Apple Developer Program for now (Victor, 202
 | While partner work is frozen, the app has no partner screens. The Python pairing service stays as it was, with its tests | Agent, within the approved scope, 2026-11-29 | The partner screens only worked against a local test service, and their removal path ran through the retired root service |
 | Moving to Applications copies the app as the user, with no administrator prompt. The bundle id becomes `io.clearpath.Clearpath` | Agent, 2026-11-29 | Nothing privileged is left to install. Nothing was installed under the old id outside VMs |
 | A running browser Clearpath can't check, such as Firefox, makes the status incomplete | Agent, 2026-11-29 | Honest status: that browser isn't protected |
-| The real-world trial passed: two days of normal use with blocking in Safari, Chrome and Brave, and Tailscale working as before. Clearpath stays installed. Partner accountability stays parked until Victor restarts it | Victor, 2026-12-01 ([#54](https://github.com/GloBoiVic/clearpath/issues/54)) | The trial met Done when |
-| Pasted page addresses that become whole-site blocks stay a known issue, worked on only if it happens again | Victor, 2026-12-01 ([#87](https://github.com/GloBoiVic/clearpath/issues/87)) | The one case was his own import |
+| The real-world trial passed: two days of normal use with blocking in Safari, Chrome and Brave, and Tailscale working as before. Clearpath stays installed. Partner accountability stays parked until Victor restarts it | Victor, 2026-12-01 ([#54](https://github.com/GloBoiVic/clearpath/issues/54)) | Victor judged the trial passed: no problems with Clearpath beyond his own import (#87) |
+| Pasted page addresses that become whole-site blocks stay a known issue, worked on if it surfaces again | Victor, 2026-12-01 ([#87](https://github.com/GloBoiVic/clearpath/issues/87)) | The one case was his own import |
 
-Earlier rows describe the DNS design. Where they conflict with the rows from 2026-11-29, the later rows apply.
+Earlier rows describe the DNS design. Where they conflict with the rows from 2026-11-29, the later rows apply. The row from 2026-12-01 replaces the freeze in the 2026-11-29 rows: partner work is parked until Victor restarts it.
 
 Approved by Victor on 2026-11-21.
