@@ -315,7 +315,7 @@ extension RuleStore {
     /// isn't private to this user or isn't valid is an error and is never replaced.
     public func partnerPairing(allowLoopbackHTTP: Bool = false) throws -> PartnerPairing? {
         try prepareDirectory()
-        guard exists(pairingFile) else { return nil }
+        guard paired() else { return nil }
         let unreadable = ClearpathError.failed("Clearpath can’t read its pairing with the partner service.")
         let fd = open(pairingFile.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { throw unreadable }
