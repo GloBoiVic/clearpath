@@ -76,6 +76,23 @@ Tab addresses exist only in memory for one scan. They are never stored, logged, 
 2. deletes the Clearpath folder and preferences;
 3. resets its Automation permissions with `tccutil reset AppleEvents io.clearpath.Clearpath`.
 
+## Partner email
+
+The pairing service writes each email as an `.eml` file in the `mail/` outbox of its state directory: an invitation at the top level, and a removal request, decision or alert as a folder per batch. Without SMTP settings that is all it does, which is how the tests and local runs work.
+
+With `--smtp-config <file>`, a background thread also sends the outbox over SMTP. The file is JSON:
+
+```json
+{"host": "smtp.gmail.com", "port": 587, "security": "starttls",
+ "username": "<account>@gmail.com", "password": "<app password>", "from": "<account>@gmail.com"}
+```
+
+- **The file.** It must be a regular file, not a link, owned by the service user and closed to everyone else (mode `600`). Otherwise, or when a value is missing, unknown or invalid, the service doesn't start, and the error never quotes the file.
+- **Security.** `starttls` upgrades port 587 before logging in, and `tls` starts encrypted, usually on port 465. The certificate and host name are checked against the system's trusted roots. A server that doesn't offer STARTTLS never receives the login. The password exists only in the file and in memory: never on the command line, in logs or in errors. A failure logs one fixed sentence, such as *Email delivery failed: the mail server refused the login. Retrying in 60 seconds.*, and never the server's reply.
+- **Delivery.** Each message is sent from the configured address as *Clearpath*, to its one recipient, and its file is removed only after the server accepts it. A refused message stays and is tried on the next pass. A failed connection or login retries after a minute, doubling to an hour. Gmail's limit of 500 messages a day shows up as a refusal and retries the same way.
+- **Duplicates.** Delivery is at least once. A crash after the server accepts a message and before its file is removed sends the file again: the same text and the same single-use link, so the partner sees a repeated email and nothing else changes. An empty batch folder stays for seven days, so a batch whose database transaction failed after the folder was written is not written and sent again.
+- **Addresses.** A partner address is a plain `local@domain`: an unquoted local part of up to 64 characters, and a domain with at least two labels, stored in lower case, with international names in their ASCII form. Addresses with spaces, quotes, IP literals or a display name are refused.
+
 ## Known limits
 
 Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 158 ([#84](https://github.com/GloBoiVic/clearpath/pull/84)). Items that mention the trial come from a daily-use Mac in the real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)):
@@ -97,7 +114,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 | `native/Sources/ClearpathBrowser` | Browser scripts, tab decisions, the monitor and the status report |
 | `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup and Leave Clearpath |
 | `app/` | Bundle resources: `Info.plist`, icon and block page |
-| `clearpath/` | The partner pairing service in Python, not yet connected to the app |
+| `clearpath/` | The partner pairing service in Python, not yet connected to the app. `mail.py` holds partner addresses and SMTP delivery |
 | `scripts/vm/` | Helpers for driving a disposable VM |
 
 The adapter and registry shape in `Browsers.swift` follows [AppJail](https://github.com/devsemih/appjail) (MIT, Semih Aslan). Digital Habits' `dh-blocker` has no license, so only its ideas were used, not its code.

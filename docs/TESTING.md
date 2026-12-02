@@ -18,7 +18,7 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - snapshot parsing, the compiled browser scripts and redirect pacing;
   - the stale-status check and the status report;
   - panel placement and the uninstall confirmation.
-- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, and the VM helpers (see [Helpers](#helpers)).
+- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, and the VM helpers (see [Helpers](#helpers)). SMTP delivery is tested against a loopback SMTP fixture whose throwaway certificate authority the `openssl` command makes for each run: delivery over STARTTLS and TLS, retry after a failure, a refused login, a server without STARTTLS, an untrusted certificate and no secrets in output. No test contacts a real mail server.
 - **`./build.sh --build-only`** builds and signs the app bundle. It changes nothing on the Mac.
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.
