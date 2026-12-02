@@ -1,6 +1,6 @@
 # Architecture
 
-Clearpath is one menu-bar app that runs as the signed-in user. It reads the address of every open tab in Safari, Chrome and Brave through Apple Events and sends a tab on a blocked site to a page bundled with the app. It changes nothing in the Mac's networking: no DNS, proxy, VPN, certificate, profile, root daemon or system extension (Victor, 2026-11-29, [#84](https://github.com/GloBoiVic/clearpath/pull/84)).
+Clearpath is one menu-bar app that runs as the signed-in user. It reads the address of every open tab in Safari, Chrome and Brave through Apple Events and sends a tab on a blocked site to a page bundled with the app. It changes nothing in the Mac's networking: no DNS, proxy, VPN, certificate, profile, root daemon or system extension ([#84](https://github.com/GloBoiVic/clearpath/pull/84)).
 
 ~~~mermaid
 flowchart LR
@@ -78,14 +78,14 @@ Tab addresses exist only in memory for one scan. They are never stored, logged, 
 
 ## Known limits
 
-Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 158 ([#84](https://github.com/GloBoiVic/clearpath/pull/84)), and accepted by Victor on 2026-11-29. Items marked with the trial come from Victor's Mac ([#54](https://github.com/GloBoiVic/clearpath/issues/54), 2026-12-01):
+Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 158 ([#84](https://github.com/GloBoiVic/clearpath/pull/84)). Items that mention the trial come from a daily-use Mac in the real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)):
 
 - **A blocked page can show briefly before the redirect.** Median time to the block page was 0.77 s in Safari, 0.69 s in Chrome and 0.51 s in Brave for the frontmost browser. It can take up to about 5 s in a background browser.
 - **Safari's tab race.** Safari addresses tabs by position. In 1,000 randomized steps, 5 same-tab navigations raced the redirect. Chrome and Brave had none.
-- **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core. On Victor's Mac in the trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)), about 47 MB and 0.5% of one core on average once the list had loaded, with a peak of about 180 MB at install.
-- **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. Victor reported no problems in the two-day trial, but he wasn't opening blocked sites, so the trial didn't really exercise this.
+- **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core. On the trial Mac, about 47 MB and 0.5% of one core on average once the list had loaded, with a peak of about 180 MB at install.
+- **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. The two-day trial reported no problems, but no blocked sites were opened there, so it didn't really exercise this.
 - **Coverage.** Firefox and other browsers can't be checked. Brave's Tor windows are left as they are and their protection is unverified.
-- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction and partner alerts are deferred; partner alerts start with [#88](https://github.com/GloBoiVic/clearpath/issues/88).
+- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction is deferred. Partner alerts are in development ([#92](https://github.com/GloBoiVic/clearpath/issues/92)).
 - **Pasted addresses.** **Block a site** keeps only the host of a pasted address, so an address that points to one page blocks the whole site. Kept as a known issue ([#87](https://github.com/GloBoiVic/clearpath/issues/87)).
 - **Signing.** An ad-hoc signature can change between builds. In the VM, rebuilding didn't ask for permission again.
 
@@ -97,11 +97,11 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 | `native/Sources/ClearpathBrowser` | Browser scripts, tab decisions, the monitor and the status report |
 | `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup and Leave Clearpath |
 | `app/` | Bundle resources: `Info.plist`, icon and block page |
-| `clearpath/` | The partner pairing service in Python, parked until Victor restarts partner work |
+| `clearpath/` | The partner pairing service in Python, not yet connected to the app |
 | `scripts/vm/` | Helpers for driving a disposable VM |
 
 The adapter and registry shape in `Browsers.swift` follows [AppJail](https://github.com/devsemih/appjail) (MIT, Semih Aslan). Digital Habits' `dh-blocker` has no license, so only its ideas were used, not its code.
 
 ## History
 
-Clearpath first filtered DNS through a root LaunchDaemon on `127.0.0.1:53` with a browser configuration profile. In the real-world trial it looped with Tailscale MagicDNS and took the Mac offline ([#73](https://github.com/GloBoiVic/clearpath/issues/73), [#74](https://github.com/GloBoiVic/clearpath/issues/74)). Installing with a VPN already on rolled back ([#81](https://github.com/GloBoiVic/clearpath/issues/81)). Browser automation replaced it on 2026-11-29, and the DNS code was removed. It remains in Git history.
+Clearpath first filtered DNS through a root LaunchDaemon on `127.0.0.1:53` with a browser configuration profile. In the real-world trial it looped with Tailscale MagicDNS and took the Mac offline ([#73](https://github.com/GloBoiVic/clearpath/issues/73), [#74](https://github.com/GloBoiVic/clearpath/issues/74)). Installing with a VPN already on rolled back ([#81](https://github.com/GloBoiVic/clearpath/issues/81)). Browser automation replaced it ([#86](https://github.com/GloBoiVic/clearpath/pull/86)), and the DNS code was removed. It remains in Git history.
