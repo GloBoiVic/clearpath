@@ -32,7 +32,7 @@ mv /usr/share/keyrings/tailscale-archive-keyring.gpg.new /usr/share/keyrings/tai
 echo "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian trixie main" \
     > /etc/apt/sources.list.d/tailscale.list
 apt-get update -q
-apt-get install -y -q --no-install-recommends ca-certificates curl python3 tailscale unattended-upgrades
+apt-get install -y -q --no-install-recommends ca-certificates curl needrestart python3 tailscale unattended-upgrades
 
 # Tailscale must be connected, since the public address comes from it.
 dns_name=$(tailscale status --json 2>/dev/null | python3 -I -c '
@@ -80,6 +80,8 @@ echo "CLEARPATH_PUBLIC_ORIGIN=$origin" > "$CONFIG/clearpath.env"
 chmod 0644 "$CONFIG/clearpath.env"
 
 install -m 0644 "$release/deploy/52clearpath-upgrades" /etc/apt/apt.conf.d/52clearpath-upgrades
+install -d -m 0755 /etc/needrestart/conf.d
+install -m 0644 "$release/deploy/needrestart.conf" /etc/needrestart/conf.d/clearpath.conf
 install -m 0644 "$release/deploy/clearpath.service" /etc/systemd/system/clearpath.service
 install -m 0644 "$release/deploy/clearpath-backup.service" /etc/systemd/system/clearpath-backup.service
 install -m 0644 "$release/deploy/clearpath-backup.timer" /etc/systemd/system/clearpath-backup.timer

@@ -27,8 +27,11 @@ from clearpath.mail import ConfigError, address, load_config
 GMAIL = {"host": "smtp.gmail.com", "port": 587, "security": "starttls"}
 TOP_LEVEL = {"owner-key", "pairing.sqlite3", "mail"}
 REQUIRED = {"owner-key", "pairing.sqlite3"}
+# A rollback journal a stop left behind. settle rolls back a hot one and deletes it, and SQLite
+# ignores one that is left after that, so a backup leaves it out.
+JOURNAL = "pairing.sqlite3-journal"
 # Far larger than any real state folder: partner records and a week of mail are a few hundred KB.
-LARGEST_ARCHIVE = 256 * 1024 * 1024
+LARGEST_ARCHIVE = 64 * 1024 * 1024
 
 
 class Refused(Exception):
@@ -76,21 +79,35 @@ def smtp_config(path, stream):
 
 
 def new_owner_key(state):
-    """Replace the owner key in a stopped service's state folder. The old key stops working."""
+    """Replace the owner key in a stopped service's state folder. The old key stops working.
+
+    Run as the service user, so nothing here acts as root inside the folder that user controls.
+    """
     key = Path(state) / "owner-key"
-    info = key.lstat()
-    if not stat.S_ISREG(info.st_mode):
+    if not stat.S_ISREG(key.lstat().st_mode):
         raise Refused("The state folder has no owner key to replace.")
     write_private(key, secrets.token_urlsafe(32).encode("ascii"))
-    os.chown(key, info.st_uid, info.st_gid)
+
+
+def settle(state):
+    """Open the database as the service would, so SQLite rolls back a transaction a stop cut short.
+
+    Run as the service user while the service is stopped, before archive.
+    """
+    database = (Path(state) / "pairing.sqlite3").absolute().as_uri() + "?mode=rw"
+    with closing(sqlite3.connect(database, uri=True)) as db:
+        db.execute("SELECT count(*) FROM sqlite_master").fetchone()
 
 
 def archive(state, destination):
     """Write the state folder of a stopped service to a private .tar.gz at destination."""
     state = Path(state)
-    names = {entry.name for entry in state.iterdir()}
+    names = {entry.name for entry in state.iterdir()} - {JOURNAL}
     if not REQUIRED <= names:
         raise Refused("The state folder has no owner key or database to back up.")
+    # Back up only what restore accepts, so a backup that couldn't be restored fails now, not later.
+    if not names <= TOP_LEVEL:
+        raise Refused("The state folder holds an unexpected file, so no backup was made.")
     descriptor, temporary = tempfile.mkstemp(prefix=".tmp-", dir=Path(destination).parent)
     try:
         os.fchmod(descriptor, 0o600)
@@ -100,7 +117,11 @@ def archive(state, destination):
                 directories.sort()
                 for name in sorted(directories) + sorted(files):
                     path = Path(root, name)
+                    if path.parent == state and name == JOURNAL:
+                        continue
                     info = path.lstat()
+                    if not safe_name(path.relative_to(state).as_posix()):
+                        raise Refused("The state folder holds an unexpected file, so no backup was made.")
                     if not (stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
                         raise Refused("The state folder holds something other than files and folders.")
                     member = tar.gettarinfo(str(path), arcname=path.relative_to(state).as_posix())
@@ -148,6 +169,8 @@ def restore(source, state, uid, gid):
                            if "/" not in member.name)
                 or not REQUIRED <= {member.name for member in members if member.isfile()}):
             raise Refused("That file isn't a Clearpath backup.")
+        if sum(member.size for member in members) > LARGEST_ARCHIVE:
+            raise Refused("That file is too large to be a Clearpath backup.")
         key = tar.extractfile("owner-key").read(64).decode("ascii", "replace")
         if not TOKEN.fullmatch(key):
             raise Refused("The backup's owner key isn't valid.")
@@ -166,21 +189,24 @@ def restore(source, state, uid, gid):
                         stream.write(tar.extractfile(member).read())
                     # The outbox sends oldest first by modification time.
                     os.utime(path, (member.mtime, member.mtime))
-            for root, directories, files in os.walk(state):
-                for name in directories + files:
-                    os.chown(os.path.join(root, name), uid, gid)
-            os.chown(state, uid, gid)
-            # Last, deepest first, since adding a file changes its folder's time.
-            for path, mtime in sorted(folders, key=lambda item: -len(item[0].parts)):
-                os.utime(path, (mtime, mtime))
             database = (state / "pairing.sqlite3").absolute().as_uri() + "?mode=ro"
             try:
                 with closing(sqlite3.connect(database, uri=True)) as db:
                     healthy = db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+                    # The tables the service reads first, as Pairing does when it starts.
+                    db.execute("SELECT role, email, revision FROM invites LIMIT 0").fetchall()
             except sqlite3.Error:
                 healthy = False
             if not healthy:
                 raise Refused("The backup's database is damaged.")
+            # Last, deepest first, since adding a file changes its folder's time.
+            for path, mtime in sorted(folders, key=lambda item: -len(item[0].parts)):
+                os.utime(path, (mtime, mtime))
+            # The folder stays root's until everything in it is checked and in place.
+            for root, directories, files in os.walk(state):
+                for name in directories + files:
+                    os.chown(os.path.join(root, name), uid, gid)
+            os.chown(state, uid, gid)
         except BaseException:
             remove_tree(state)
             raise
@@ -195,8 +221,11 @@ def remove_tree(path):
     os.rmdir(path)
 
 
-def test_email(state, recipient, uid, gid):
-    """Queue one plain test message in the outbox. The running service sends it like any other."""
+def test_email(state, recipient):
+    """Queue one plain test message in the outbox. The running service sends it like any other.
+
+    Run as the service user, so the file is the service's own and root never acts in its folder.
+    """
     if address(recipient) != recipient:
         raise Refused("That isn't an email address the service would send to.")
     message = EmailMessage()
@@ -210,7 +239,6 @@ def test_email(state, recipient, uid, gid):
     descriptor = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "wb") as stream:
         stream.write(bytes(message))
-    os.chown(draft, uid, gid)
     os.replace(draft, outbox / (name + ".eml"))
 
 
@@ -247,8 +275,8 @@ def main():
     command = commands.add_parser("test-email")
     command.add_argument("state", type=Path)
     command.add_argument("recipient")
-    command.add_argument("--uid", type=int, required=True)
-    command.add_argument("--gid", type=int, required=True)
+    command = commands.add_parser("settle")
+    command.add_argument("state", type=Path)
     command = commands.add_parser("mail-status")
     command.add_argument("state", type=Path)
     command.add_argument("origin")
@@ -265,7 +293,9 @@ def main():
         elif args.command == "restore":
             restore(args.source, args.state, args.uid, args.gid)
         elif args.command == "test-email":
-            test_email(args.state, args.recipient, args.uid, args.gid)
+            test_email(args.state, args.recipient)
+        elif args.command == "settle":
+            settle(args.state)
         else:
             print(mail_status(args.state, args.origin, args.port))
     except Refused as reason:

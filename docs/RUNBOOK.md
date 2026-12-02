@@ -6,7 +6,7 @@ How to run the deployed partner service day to day. [DEPLOY.md](DEPLOY.md) sets 
 
 | Piece | Where | Notes |
 | --- | --- | --- |
-| VM | Google Cloud project `clearpath`, `e2-micro` in `us-central1`, Debian 13, 30 GB standard disk | Always Free. No external IPv4 address, which would cost about $3.65 a month. A free external IPv6 address. |
+| VM | Google Cloud project `clearpath`, `e2-micro` in `us-central1`, Debian 13, 30 GB standard disk | Always Free. No external IPv4 address, which would cost about $3.65 a month. A free external IPv6 address. No service account. |
 | Network | VPC `clearpath-net`, one firewall rule: SSH from Google's IAP range `35.235.240.0/20` | Nothing on the internet can open a connection to the VM. |
 | Public address | `https://clearpath.<tailnet>.ts.net` through Tailscale Funnel | TLS ends in `tailscaled` on the VM with a Let's Encrypt certificate it renews itself. Funnel's relays pass encrypted traffic they can't read. Reachable over IPv4 and IPv6 without Tailscale. |
 | Tailnet | Its own tailnet, signed in with the Clearpath Gmail account, holding only the VM | Kept apart from any other Tailscale devices you own. Don't add other devices to it. `tailscaled` uploads no logs to Tailscale. |
@@ -15,7 +15,7 @@ How to run the deployed partner service day to day. [DEPLOY.md](DEPLOY.md) sets 
 | State | `/var/lib/clearpath`: `owner-key`, `pairing.sqlite3`, `mail/` (the outbox) | Private to the `clearpath` user. |
 | Settings | `/etc/clearpath/clearpath.env` (public address), `/etc/clearpath/smtp.json` (Gmail login) | `smtp.json` is readable only by the service user. The service can't change either file. |
 | Backups | `/var/backups/clearpath`, daily at 03:00–03:30 UTC, 14 kept | Root only. Keep a monthly copy off the server ([Back up](#back-up)). |
-| Updates | Debian security and stable updates and Tailscale updates install daily | A kernel or library update that needs it reboots the VM at 04:00 UTC. The service and Funnel start again on their own. |
+| Updates | Debian security and stable updates and Tailscale updates install daily | `needrestart` restarts services using an updated library. An update that needs a reboot, such as a new kernel, reboots the VM at 04:00 UTC. The service and Funnel start again on their own. |
 | Email | Gmail SMTP, `smtp.gmail.com:587` with STARTTLS, an app password | Gmail allows 500 messages a day. |
 
 `sudo clearpath-admin` is the one command for the service. `sudo clearpath-admin status` shows whether it runs, whether email is going out, which release runs, the latest backup and the Funnel setup.
@@ -26,7 +26,7 @@ Follow [DEPLOY.md](DEPLOY.md), Parts 1 and 2.
 
 ## Update
 
-1. Copy the full commit SHA of the version you want, usually the top commit at `github.com/GloBoiVic/clearpath/commits/main`.
+1. Copy the full commit SHA of the version you want: always a commit listed at `github.com/GloBoiVic/clearpath/commits/main`. GitHub also serves commits from other people's forks under this repository's address, so a SHA from anywhere else could be code nobody reviewed.
 2. In the SSH window:
 
    ```bash
@@ -53,7 +53,7 @@ The service logs only fixed sentences, such as *Email delivery failed: the mail 
 
 ## Back up
 
-The server makes a backup every night and keeps 14. Each backup stops the service for about a second, so the database and the outbox are copied together.
+The server makes a backup every night and keeps 14. Each backup stops the service for about a second, so the database and the outbox are copied together. A service you stopped on purpose stays stopped. If the state folder holds anything unexpected, the backup stops with a message rather than making a copy that couldn't be restored.
 
 **Make one now:** `sudo clearpath-admin backup` prints the new file's path.
 
@@ -79,14 +79,14 @@ sudo clearpath-admin restore /var/backups/clearpath/clearpath-<time>.tar.gz
 
 The restore checks the file first: only the owner key, the database and the outbox, a valid key and an undamaged database. Anything else stops it with nothing changed. The state it replaces is kept beside it in `/var/lib/clearpath.before-restore-<time>`. Delete that folder once you're happy, since it holds an owner key too.
 
-What a restore brings back: the owner key, so the paired Mac keeps working; partners and their status; open requests and their seven-day windows; and any email that was waiting. Email already sent after the backup may be sent again, and changes made after it are lost.
+What a restore brings back: the owner key the backup holds; partners and their status; open requests and their seven-day windows; and any email that was waiting. Email already sent after the backup may be sent again, and changes made after it are lost. A backup made before an owner key rotation brings back the old key, and the paired Mac then can't reach the service until it pairs again.
 
 ## Rebuild on a new VM
 
 If the VM or its disk is lost:
 
 1. At `login.tailscale.com/admin/machines`, remove the old `clearpath` machine, so the new one can take the same name.
-2. Follow [DEPLOY.md](DEPLOY.md) steps 7 to 11 to create the VM and connect it to the same tailnet with `--hostname=clearpath`.
+2. Follow [DEPLOY.md](DEPLOY.md) steps 7 to 11 to create the VM and connect it with `--hostname=clearpath`. In step 10, sign in to the existing Clearpath tailnet rather than creating one: open the login link signed in as the Clearpath Gmail account.
 3. Run `tailscale status` and check the address is exactly the old one. If it reads `clearpath-1`, rename the machine to `clearpath` in the admin console and run `sudo tailscale up --hostname=clearpath --accept-dns=false` again.
 4. Install (DEPLOY.md step 19), restore your latest off-server backup ([Restore](#restore)), then enter the Gmail details (step 20).
 
@@ -108,7 +108,7 @@ Rotate it if the pairing code or a backup may have been seen by someone else.
 3. On the Mac, quit Clearpath and delete `~/Library/Application Support/Clearpath/pairing.json`. The app can't pair again while that file exists.
 4. Reopen Clearpath and pair with the new code: `sudo clearpath-admin pairing-code` ([DEPLOY.md](DEPLOY.md#part-3-pair-your-mac), Part 3).
 
-Partners, their status and open partner changes stay as they were.
+Partners, their status and open partner changes stay as they were. Every backup made before the rotation, on the server and off it, still holds the old key: make a new off-server copy now and delete the older ones you keep.
 
 ## Rotate the Gmail app password
 
@@ -129,7 +129,7 @@ If email stops (`Email: failing`, or the app's partner screens say email isn't g
 
 ## Costs
 
-The `Clearpath $1` budget emails you when anything costs money. The free tier covers one `e2-micro`, 30 GB of standard disk and 1 GB of outbound traffic a month from these US regions. Things that would cost money: adding an external IPv4 address, a balanced or SSD disk, snapshots, a second VM, or a region other than `us-central1`, `us-west1` or `us-east1`. [DEPLOY.md](DEPLOY.md#part-5-check-the-first-bill-is-0), Part 5, shows how to read the bill.
+The `Clearpath $1` budget emails you when anything costs money, usually within a day of the charge. The free tier covers one `e2-micro`, 30 GB of standard disk and 1 GB of outbound traffic a month from these US regions. Things that would cost money: adding an external IPv4 address, a balanced or SSD disk, snapshots, a second VM, or a region other than `us-central1`, `us-west1` or `us-east1`. [DEPLOY.md](DEPLOY.md#part-5-check-the-first-bill-is-0), Part 5, shows how to read the bill.
 
 ## Tear down
 

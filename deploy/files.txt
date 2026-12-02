@@ -14,5 +14,6 @@ deploy/clearpath-backup.timer
 deploy/clearpath.service
 deploy/files.txt
 deploy/install.sh
+deploy/needrestart.conf
 deploy/ops.py
 deploy/tailscaled.conf

@@ -14,6 +14,8 @@ KEEP_BACKUPS=14
 die() { echo "clearpath-admin: $*" >&2; exit 1; }
 
 ops() { (cd "$CODE" && /usr/bin/python3 -B -E -s -m deploy.ops "$@"); }
+# Anything that writes inside the service's own folder runs as the service, never as root.
+ops_as_service() { (cd "$CODE" && runuser -u clearpath -- /usr/bin/python3 -B -E -s -m deploy.ops "$@"); }
 
 origin() {
     local line
@@ -22,9 +24,7 @@ origin() {
     echo "${line#CLEARPATH_PUBLIC_ORIGIN=}"
 }
 
-mail_status() {
-    (cd "$CODE" && runuser -u clearpath -- /usr/bin/python3 -B -E -s -m deploy.ops mail-status "$STATE" "$(origin)")
-}
+mail_status() { ops_as_service mail-status "$STATE" "$(origin)"; }
 
 start() {
     [[ -f $CONFIG/smtp.json ]] || die "Email isn't set up yet. Run: sudo clearpath-admin smtp"
@@ -63,11 +63,18 @@ backup() {
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
     destination=$BACKUPS/clearpath-$stamp.tar.gz
     # A stopped service gives a consistent copy of the database and the outbox together.
-    systemctl stop clearpath.service
-    trap 'systemctl start clearpath.service' EXIT
+    # A service someone stopped on purpose stays stopped afterwards.
+    if systemctl is-active --quiet clearpath.service; then
+        systemctl stop clearpath.service
+        trap 'systemctl start clearpath.service' EXIT
+    fi
+    # Roll back any transaction the stop cut short, as the service would when it next starts.
+    ops_as_service settle "$STATE"
     ops archive "$STATE" "$destination"
-    systemctl start clearpath.service
-    trap - EXIT
+    if [[ -n $(trap -p EXIT) ]]; then
+        systemctl start clearpath.service
+        trap - EXIT
+    fi
     find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f -printf '%T@ %p\n' |
         sort -rn | tail -n +$((KEEP_BACKUPS + 1)) | cut -d' ' -f2- | xargs -r rm -f --
     echo "$destination"
@@ -84,9 +91,14 @@ restore() {
         systemctl start clearpath.service || true
         die "Nothing was changed."
     }
-    if [[ -e $STATE ]]; then mv "$STATE" "$aside"; fi
-    mv "$STATE.restoring" "$STATE"
-    echo "Restored. The previous state is kept at $aside"
+    if [[ -e $STATE ]]; then
+        mv "$STATE" "$aside"
+        mv "$STATE.restoring" "$STATE"
+        echo "Restored. The previous state is kept at $aside"
+    else
+        mv "$STATE.restoring" "$STATE"
+        echo "Restored."
+    fi
     if [[ -f $CONFIG/smtp.json ]]; then start; else echo "Next: sudo clearpath-admin smtp"; fi
 }
 
@@ -99,16 +111,17 @@ rotate_owner_key() {
     backup >/dev/null
     systemctl stop clearpath.service
     trap 'systemctl start clearpath.service' EXIT
-    ops new-owner-key "$STATE"
+    ops_as_service new-owner-key "$STATE"
     trap - EXIT
     start
     echo "The owner key changed. Print the new pairing code with: sudo clearpath-admin pairing-code"
+    echo "Backups made before now hold the old key: make a new off-server copy (docs/RUNBOOK.md, Back up)."
 }
 
 test_email() {
     local recipient=${1:-} status
     [[ -n $recipient ]] || die "Usage: sudo clearpath-admin test-email <an address you own>"
-    ops test-email "$STATE" "$recipient" --uid "$(id -u clearpath)" --gid "$(id -g clearpath)"
+    ops_as_service test-email "$STATE" "$recipient"
     echo "Queued. It usually leaves within a minute."
     for _ in $(seq 12); do
         sleep 5

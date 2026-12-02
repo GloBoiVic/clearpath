@@ -17,9 +17,9 @@ You need your Mac, a phone for Google's 2-Step Verification, and a payment card 
 This account sends Clearpath's email and owns the Clearpath tailnet, which keeps the server apart from any Tailscale devices you already have.
 
 1. In a private browser window, go to `accounts.google.com/signup` and create a new Google account, for example `clearpath.<something>@gmail.com`. Use a password you keep in your password manager.
-2. Go to `myaccount.google.com/security`, open **2-Step Verification** and turn it on with your phone.
+2. Go to `myaccount.google.com/security` and turn on **2-Step Verification**. Use a passkey or a security key as the second step, not a text message, and add your main email address under **Recovery email**.
 
-You should see **2-Step Verification: On** on the Security page. Don't create an app password yet; that comes in Part 2.
+You should see **2-Step Verification: On** on the Security page. This account controls the server's public address through Tailscale, so protect it as well as your main account. Don't create an app password yet; that comes in Part 2.
 
 ### 2. Create the Google Cloud account
 
@@ -99,10 +99,13 @@ You should see this one rule for `clearpath-net`. That address range is Google's
    - Leave **Allow HTTP traffic** and **Allow HTTPS traffic** unticked.
    - Click **Done**.
 6. **Observability:** untick **Install Ops Agent**.
-7. Leave everything else as it is. The monthly estimate on the right (around $7) doesn't subtract the free tier, so ignore it.
-8. Click **Create**.
+7. **Security** → **Identity and API access** → **Service accounts**: choose **No service account**. Nothing on the VM needs Google Cloud access, so there's no credential for anyone to take from it.
+8. Leave everything else as it is. The monthly estimate on the right (around $7) doesn't subtract the free tier, so ignore it.
+9. Click **Create**.
 
 You should see `clearpath` with a green tick after a minute. Its **External IP** column shows an IPv6 address or nothing, never an IPv4 address.
+
+If you created the VM before this guide asked for **No service account**, fix it now: click `clearpath` → **Stop**, wait for it to stop, click **Edit**, choose **No service account** under **Identity and API access**, click **Save**, then **Start**.
 
 ### 8. Open a terminal on the VM
 
@@ -243,7 +246,7 @@ If the page says app passwords aren't available, check that 2-Step Verification 
 ### 18. Pick the version to install
 
 1. Go to `github.com/GloBoiVic/clearpath/commits/main`.
-2. Next to the top commit, click the copy icon. That copies its full 40-character commit SHA.
+2. Next to the top commit, click the copy icon. That copies its full 40-character commit SHA. Always take it from this page: a commit from anywhere else might not be one you've reviewed.
 
 Every install and update names the exact commit it installs, so the server only ever runs code you chose.
 
@@ -334,7 +337,7 @@ Pair only once Parts 1 and 2 have passed. Pairing is permanent: Clearpath never 
    sudo clearpath-admin pairing-code
    ```
 
-2. It prints one line: your address, `#` and the owner key. Select and copy it.
+2. It prints a warning, then one line: your address, `#` and the owner key. Select and copy that line.
 3. In Clearpath on your Mac, open **Partners**, paste the code and click **Connect**.
 4. Clear the line from the SSH window: run `clear`, then close the window.
 
@@ -368,4 +371,4 @@ After the first full calendar month:
 2. On the right: **Time range** = last month, **Projects** = `clearpath`, **Group by** = SKU. Untick **Promotions and others** under **Credits**, so the free-trial credit doesn't hide anything.
 3. Look at **Cost** for the month.
 
-You should see $0.00, or only lines whose cost is cancelled by a free-tier line. Look in particular for **External IP** charges (there should be none, since the VM has no IPv4 address), **Balanced PD** (there should be none), and network egress beyond 1 GB. Send a screenshot of the report if you're unsure. The `Clearpath $1` budget also emails you the moment anything costs more than 50 cents.
+You should see $0.00, or only lines whose cost is cancelled by a free-tier line. Look in particular for **External IP** charges (there should be none, since the VM has no IPv4 address), **Balanced PD** (there should be none), and network egress beyond 1 GB. Send a screenshot of the report if you're unsure. The `Clearpath $1` budget also emails you when spending passes 50 cents, usually within a day.

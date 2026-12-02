@@ -148,6 +148,30 @@ class StateArchiveTests(TemporaryState):
         with sqlite3.connect(restored / "pairing.sqlite3") as db:
             self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
+    def test_archive_refuses_what_restore_would_refuse(self):
+        state = self.make_state()
+        for leftover in (state / "pairing.sqlite3-wal", state / "other"):
+            with self.subTest(leftover.name):
+                leftover.write_bytes(b"x")
+                with self.assertRaises(ops.Refused):
+                    ops.archive(state, self.root / "backup.tar.gz")
+                self.assertFalse((self.root / "backup.tar.gz").exists())
+                leftover.unlink()
+
+    def test_settle_then_archive_leaves_out_a_journal_a_stop_left(self):
+        state = self.make_state()
+        records = (state / "pairing.sqlite3").read_bytes()
+        # What a process killed mid-transaction leaves: a journal whose header was never synced.
+        (state / "pairing.sqlite3-journal").write_bytes(bytes(512))
+        result = run_ops("settle", str(state))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((state / "pairing.sqlite3").read_bytes(), records)
+        backup = self.root / "backup.tar.gz"
+        ops.archive(state, backup)
+        with tarfile.open(backup) as tar:
+            self.assertNotIn("pairing.sqlite3-journal", tar.getnames())
+        ops.restore(backup, self.root / "restored", os.getuid(), os.getgid())
+
     def test_archive_refuses_a_link_in_the_state_folder(self):
         state = self.make_state()
         (state / "mail" / "elsewhere").symlink_to(self.root)
@@ -200,14 +224,30 @@ class StateArchiveTests(TemporaryState):
                 self.assertFalse(target.exists())
         self.assertFalse((self.root.parent / "escape").exists())
 
-    def test_restore_refuses_a_damaged_database_and_leaves_nothing(self):
+    def test_restore_refuses_a_damaged_or_empty_database_and_leaves_nothing(self):
+        empty = self.root / "empty.sqlite3"
+        sqlite3.connect(empty).close()
+        for database in (b"SQLite format 3\0" + b"\xff" * 200, empty.read_bytes()):
+            def add(tar):
+                self.add_file(tar, "owner-key", b"A" * 43)
+                self.add_file(tar, "pairing.sqlite3", database)
+            target = self.root / "restored"
+            with self.assertRaises(ops.Refused):
+                ops.restore(self.bad_archive(add), target, os.getuid(), os.getgid())
+            self.assertFalse(target.exists())
+
+    def test_restore_refuses_an_archive_that_unpacks_too_large(self):
         def add(tar):
             self.add_file(tar, "owner-key", b"A" * 43)
-            self.add_file(tar, "pairing.sqlite3", b"SQLite format 3\0" + b"\xff" * 200)
-        target = self.root / "restored"
+            self.add_file(tar, "pairing.sqlite3", b"")
+            member = tarfile.TarInfo("mail/huge.eml")
+            member.size = ops.LARGEST_ARCHIVE
+            tar.addfile(member, io.BytesIO(bytes(ops.LARGEST_ARCHIVE)))
+        source = self.bad_archive(add)
+        self.assertLess(source.stat().st_size, ops.LARGEST_ARCHIVE)
         with self.assertRaises(ops.Refused):
-            ops.restore(self.bad_archive(add), target, os.getuid(), os.getgid())
-        self.assertFalse(target.exists())
+            ops.restore(source, self.root / "restored", os.getuid(), os.getgid())
+        self.assertFalse((self.root / "restored").exists())
 
     def test_restore_refuses_an_existing_folder_and_a_non_archive(self):
         state = self.make_state()
@@ -238,14 +278,15 @@ class TestEmailTests(TemporaryState):
     def test_queues_one_message_the_sender_would_send_and_its_gate_allows(self):
         state = self.root / "state"
         pairing = Pairing(state)
-        result = run_ops("test-email", str(state), "owner@example.test",
-                         "--uid", str(os.getuid()), "--gid", str(os.getgid()))
+        result = run_ops("test-email", str(state), "owner@example.test")
         self.assertEqual(result.returncode, 0, result.stderr)
         queued = mail.queued(state / "mail")
         self.assertEqual(len(queued), 1)
         path = queued[0][1]
         self.assertRegex(path.name, r"^test-[0-9a-f]{16}\.eml$")
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        # Written by whoever runs it (the service user on the server), never handed over by chown.
+        self.assertEqual(path.stat().st_uid, os.getuid())
         config = mail.Config("smtp.example.test", 587, "starttls", "sender@example.test", "sender@example.test", "x")
         message, recipient = mail.Sender(config, state / "mail").envelope(path)
         self.assertEqual(recipient, "owner@example.test")
@@ -258,7 +299,7 @@ class TestEmailTests(TemporaryState):
         Pairing(state)
         for recipient in ("not an address", "Name <owner@example.test>", "owner@localhost"):
             with self.assertRaises(ops.Refused):
-                ops.test_email(state, recipient, os.getuid(), os.getgid())
+                ops.test_email(state, recipient)
         self.assertEqual(list((state / "mail").iterdir()), [])
 
 
