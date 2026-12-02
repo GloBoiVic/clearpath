@@ -141,27 +141,162 @@ final class PartnerRemovalTests: XCTestCase {
         XCTAssertEqual(try request("example.org"), removal)
     }
 
-    func test_an_id_the_service_holds_for_another_site_keeps_the_block() async throws {
+    /// Gives the store one adult-list rule, `adult.example`.
+    private func addAdultRule() throws {
+        _ = try store.policy()
+        try store.withLock { try store.update(try store.lockedPolicy()) { $0["adult"] = ["adult.example"] } }
+    }
+
+    /// Saves an open request that the service confirmed but doesn't hold.
+    private func saveUnknownRequest(_ domain: String, rule: RemovalRule) throws -> UUID {
+        let id = UUID()
+        try Data(#"[{"applied":false,"domain":"\#(domain)","id":"\#(id.uuidString)","outcome":"pending","rule":"\#(rule.rawValue)","submitted":true}]"#.utf8)
+            .write(to: store.removalsFile)
+        return id
+    }
+
+    /// Makes the service hold a request with this id, as if it had received it.
+    private func serviceReceives(_ id: UUID, domain: String) throws {
+        XCTAssertEqual(try service.ownerRequest("POST", "/requests/site-removal",
+                                                json: #"{"id":"\#(id.uuidString.lowercased())","domain":"\#(domain)"}"#), 200)
+    }
+
+    func test_an_id_the_service_holds_for_another_site_can_be_closed_and_keeps_the_block() async throws {
+        try await pairWithAcceptedPartner()
+        try addAdultRule()
+        let removal = try store.requestRemoval("adult.example", rule: .adult, now: Date())
+        // The service already holds this id for another site: contradictory, so nothing applies.
+        try serviceReceives(removal.id, domain: "example.net")
+        await model.refresh(includeRequests: true)
+        var stuck = try request("adult.example")
+        XCTAssertEqual(stuck.problem, .disputed)
+        XCTAssertFalse(stuck.submitted)
+        XCTAssertEqual(stuck.outcome, .pending)
+        XCTAssertTrue(stuck.closable)
+        XCTAssertEqual(stuck.status, "The partner service has this request for another site")
+        XCTAssertEqual(model.pendingCount, 1)
+        XCTAssertTrue(try blocked("www.adult.example"))
+        // Request removal keeps returning the stuck request until it is closed.
+        XCTAssertEqual(try store.requestRemoval("adult.example", rule: .adult, now: Date()).id, removal.id)
+
+        await model.closeRequest(stuck)
+        stuck = try request("adult.example")
+        XCTAssertEqual(stuck.outcome, .closed)
+        XCTAssertTrue(stuck.finished)
+        XCTAssertFalse(stuck.applied)
+        XCTAssertFalse(stuck.closable)
+        XCTAssertEqual(stuck.status, "Closed, still blocked")
+        XCTAssertEqual(model.removalMessage,
+                       "Closed the request for adult.example. It stays blocked, and you can request removal again.")
+        XCTAssertEqual(model.pendingCount, 0)
+        XCTAssertEqual(try store.policy().allow, [])
+        XCTAssertTrue(try blocked("www.adult.example"))
+        // A closed request is never asked about or applied again.
+        await assertReconcile(changed: false)
+        XCTAssertEqual(try request("adult.example"), stuck)
+
+        // A new request gets a new id, which the service takes.
+        await model.requestRemoval("adult.example", rule: .adult)
+        let again = try request("adult.example")
+        XCTAssertNotEqual(again.id, removal.id)
+        XCTAssertTrue(again.submitted)
+        XCTAssertNil(again.problem)
+        XCTAssertEqual(again.status, "Waiting for a partner")
+    }
+
+    func test_a_request_the_service_doesnt_know_can_be_closed_and_keeps_the_block() async throws {
         try await pairWithAcceptedPartner()
         try store.add("example.org")
-        let removal = try store.requestRemoval("example.org", rule: .custom, now: Date())
-        // The service already holds this id for another site: contradictory, so nothing changes.
-        XCTAssertEqual(try service.ownerRequest("POST", "/requests/site-removal",
-                                                json: #"{"id":"\#(removal.id.uuidString.lowercased())","domain":"example.net"}"#), 200)
+        let id = try saveUnknownRequest("example.org", rule: .custom)
+        await model.refresh(includeRequests: true)
+        let stuck = try request("example.org")
+        XCTAssertEqual(stuck.problem, .unknown)
+        XCTAssertEqual(stuck.outcome, .pending)
+        XCTAssertEqual(stuck.status, "The partner service doesn’t have this request")
+        XCTAssertTrue(stuck.closable)
+        XCTAssertTrue(try blocked("example.org"))
+
+        await model.closeRequest(stuck)
+        XCTAssertEqual(try request("example.org").outcome, .closed)
+        XCTAssertTrue(try blocked("example.org"))
+        // A later answer for the same id changes nothing: the request is closed on this Mac.
+        try serviceReceives(id, domain: "example.org")
+        XCTAssertEqual(try service.decide(id, role: .primary, approve: true), 200)
         await assertReconcile(changed: false)
-        XCTAssertEqual(try request("example.org"), removal)
+        XCTAssertEqual(try request("example.org").outcome, .closed)
         XCTAssertTrue(try blocked("example.org"))
     }
 
-    func test_a_request_the_service_doesnt_know_stays_open() async throws {
+    func test_only_a_request_the_service_cant_resolve_can_be_closed() async throws {
         try await pairWithAcceptedPartner()
         try store.add("example.org")
-        let id = UUID()
-        try Data(#"[{"applied":false,"domain":"example.org","id":"\#(id.uuidString)","outcome":"pending","rule":"custom","submitted":true}]"#.utf8)
-            .write(to: store.removalsFile)
+        await model.requestRemoval("example.org", rule: .custom)
+        let waiting = try request("example.org")
+        XCTAssertEqual(waiting.status, "Waiting for a partner")
+        XCTAssertFalse(waiting.closable)
+        XCTAssertThrowsError(try store.closeRemoval(waiting.id))
+        await model.closeRequest(waiting)
+        XCTAssertEqual(model.removalMessage, "This request can’t be closed.")
+        XCTAssertEqual(try request("example.org"), waiting)
+        XCTAssertThrowsError(try store.closeRemoval(UUID()))
+    }
+
+    func test_a_request_the_service_knows_again_goes_back_to_waiting() async throws {
+        try await pairWithAcceptedPartner()
+        try store.add("example.org")
+        let id = try saveUnknownRequest("example.org", rule: .custom)
         await assertReconcile(changed: false)
-        XCTAssertEqual(try request("example.org").outcome, .pending)
-        XCTAssertTrue(try blocked("example.org"))
+        XCTAssertEqual(try request("example.org").problem, .unknown)
+
+        try serviceReceives(id, domain: "example.org")
+        await model.refresh(includeRequests: true)
+        let removal = try request("example.org")
+        XCTAssertNil(removal.problem)
+        XCTAssertFalse(removal.closable)
+        XCTAssertEqual(removal.status, "Waiting for a partner")
+        XCTAssertEqual(try service.decide(id, role: .primary, approve: true), 200)
+        await assertReconcile(changed: true)
+        XCTAssertFalse(try blocked("example.org"))
+    }
+
+    func test_asking_about_a_request_that_keeps_failing_backs_off() async throws {
+        try await pairWithAcceptedPartner()
+        try store.add("example.org")
+        let id = try saveUnknownRequest("example.org", rule: .custom)
+        func reconcile(at now: TimeInterval, ignoringBackoff: Bool = false) async {
+            _ = await store.reconcilePartnerRemovals(allowLoopbackHTTP: true, now: now, ignoringBackoff: ignoringBackoff)
+        }
+        // Failures at 0 and 60: the next ask waits a minute, then two.
+        await reconcile(at: 0)
+        await reconcile(at: 60)
+        XCTAssertEqual(try request("example.org").problem, .unknown)
+        try serviceReceives(id, domain: "example.org")
+        await reconcile(at: 179)
+        XCTAssertEqual(try request("example.org").problem, .unknown, "asked before its wait ended")
+        await reconcile(at: 180)
+        XCTAssertNil(try request("example.org").problem)
+
+        // Opening or refreshing Blocked sites asks at once.
+        let other = try saveUnknownRequest("example.org", rule: .custom)
+        await reconcile(at: 1000)
+        try serviceReceives(other, domain: "example.org")
+        await reconcile(at: 1001)
+        XCTAssertEqual(try request("example.org").problem, .unknown)
+        await reconcile(at: 1002, ignoringBackoff: true)
+        XCTAssertNil(try request("example.org").problem)
+    }
+
+    func test_a_request_that_was_answered_is_asked_about_every_time() async throws {
+        try await pairWithAcceptedPartner()
+        try store.add("example.org")
+        await model.requestRemoval("example.org", rule: .custom)
+        let removal = try request("example.org")
+        for now in [0.0, 1, 2] {
+            _ = await store.reconcilePartnerRemovals(allowLoopbackHTTP: true, now: now)
+        }
+        XCTAssertEqual(try service.decide(removal.id, role: .primary, approve: false), 200)
+        _ = await store.reconcilePartnerRemovals(allowLoopbackHTTP: true, now: 3)
+        XCTAssertEqual(try request("example.org").outcome, .denied)
     }
 
     func test_a_wrong_owner_key_is_refused_and_changes_nothing() async throws {
@@ -276,6 +411,17 @@ final class SiteRemovalFileTests: XCTestCase {
             // An unknown outcome and a domain that isn't normalized.
             #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"maybe","rule":"custom","submitted":true}"#,
             #"{"applied":false,"deadline":"2026-01-01T00:00:00Z","domain":"Example.org","id":"\#(id)","rule":"custom"}"#,
+            // Closed without a problem, closed and applied, and closed on this Mac's clock.
+            #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"closed","rule":"custom","submitted":true}"#,
+            #"{"applied":true,"domain":"example.org","id":"\#(id)","outcome":"closed","problem":"unknown","rule":"custom","submitted":true}"#,
+            #"{"applied":false,"deadline":"2026-01-01T00:00:00Z","domain":"example.org","id":"\#(id)","outcome":"closed","problem":"unknown","rule":"custom"}"#,
+            // A problem on a decided request, on a request waiting on this Mac's clock, and an unknown problem.
+            #"{"applied":true,"domain":"example.org","id":"\#(id)","outcome":"approved","problem":"unknown","rule":"custom","submitted":true}"#,
+            #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"denied","problem":"disputed","rule":"custom","submitted":true}"#,
+            #"{"applied":false,"deadline":"2026-01-01T00:00:00Z","domain":"example.org","id":"\#(id)","problem":"unknown","rule":"custom"}"#,
+            #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"pending","problem":"gone","rule":"custom","submitted":true}"#,
+            // An unknown request the service never confirmed: only a confirmed request can be unknown.
+            #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"pending","problem":"unknown","rule":"custom"}"#,
         ]
         for entry in entries {
             try write(entry)
@@ -283,6 +429,62 @@ final class SiteRemovalFileTests: XCTestCase {
             XCTAssertThrowsError(try store.applyDueRemovals(now: Date()), entry)
             XCTAssertEqual(try store.policy().decide("example.org"), .block, entry)
         }
+    }
+
+    func test_requests_saved_before_problems_read_and_new_fields_survive_a_save() throws {
+        let open = UUID(), closed = UUID()
+        try write(#"{"applied":false,"domain":"example.org","id":"\#(open.uuidString)","outcome":"pending","rule":"custom","submitted":true}"#
+                  + #",{"applied":false,"domain":"example.org","id":"\#(closed.uuidString)","outcome":"closed","problem":"disputed","rule":"custom"}"#)
+        var requests = try store.removals()
+        XCTAssertNil(requests[0].problem)
+        XCTAssertFalse(requests[0].closable)
+        XCTAssertEqual(requests[1].outcome, .closed)
+        XCTAssertEqual(requests[1].problem, .disputed)
+        XCTAssertTrue(requests[1].finished)
+        requests[0].problem = .unknown
+        try store.save(requests)
+        XCTAssertEqual(try store.removals(), requests)
+        XCTAssertTrue(try store.removals()[0].closable)
+        XCTAssertEqual(try store.policy().decide("example.org"), .block)
+    }
+
+    func test_closing_a_stuck_request_frees_its_pending_place() throws {
+        try Data("{}".utf8).write(to: store.pairingFile)
+        let domains = (0..<RuleStore.pendingLimit).map { "site\($0).example" }
+        _ = try store.addList(domains.joined(separator: "\n"))
+        try store.add("extra.example")
+        for domain in domains { try store.requestRemoval(domain, rule: .custom, now: Date()) }
+        XCTAssertThrowsError(try store.requestRemoval("extra.example", rule: .custom, now: Date())) {
+            XCTAssertEqual($0 as? ClearpathError, .refused("The pending request list is full."))
+        }
+        let stuck = try XCTUnwrap(store.removals().first)
+        // Never confirmed, so it can't be unknown to the service, only disputed.
+        try store.recordPartnerProblem(stuck.id, .unknown)
+        XCTAssertNil(try store.removals().first?.problem)
+        try store.recordPartnerProblem(stuck.id, .disputed)
+        try store.closeRemoval(stuck.id)
+        XCTAssertEqual(try store.removals().filter { !$0.finished }.count, RuleStore.pendingLimit - 1)
+        XCTAssertNoThrow(try store.requestRemoval("extra.example", rule: .custom, now: Date()))
+        XCTAssertEqual(try store.policy().decide(stuck.domain), .block)
+    }
+
+    func test_backoff_waits_a_minute_doubling_to_an_hour() {
+        XCTAssertEqual([1, 2, 3, 6, 7, 100].map(RemovalBackoff.wait(after:)), [60, 120, 240, 1920, 3600, 3600])
+        let backoff = RemovalBackoff(), id = UUID()
+        XCTAssertTrue(backoff.due(id, now: 0))
+        backoff.failed(id, now: 0)
+        XCTAssertFalse(backoff.due(id, now: 59))
+        XCTAssertTrue(backoff.due(id, now: 60))
+        backoff.failed(id, now: 60)
+        XCTAssertFalse(backoff.due(id, now: 179))
+        backoff.answered(id)
+        XCTAssertTrue(backoff.due(id, now: 61))
+        backoff.failed(id, now: 0)
+        backoff.keep([])
+        XCTAssertTrue(backoff.due(id, now: 1))
+        let before = RemovalBackoff.now
+        XCTAssertGreaterThan(before, 0)
+        XCTAssertGreaterThanOrEqual(RemovalBackoff.now, before)
     }
 
     func test_only_an_answer_about_this_exact_request_counts() throws {
@@ -294,8 +496,8 @@ final class SiteRemovalFileTests: XCTestCase {
         XCTAssertEqual(try outcome(#"{"id":"\#(id)","domain":"example.org","outcome":"timed_out"}"#), .timedOut)
         for reply in [
             #"{"id":"\#(UUID().uuidString.lowercased())","domain":"example.org","outcome":"approved"}"#,
-            #"{"id":"\#(id)","domain":"example.net","outcome":"approved"}"#,
             #"{"id":"\#(id)","domain":"example.org","outcome":"cancelled"}"#,
+            #"{"id":"\#(id)","domain":"example.org","outcome":"closed"}"#,
             #"{"id":"\#(id)","domain":"example.org","outcome":"yes"}"#,
             #"{"id":"\#(id)","domain":"example.org"}"#,
             #"[]"#, "",
@@ -303,6 +505,10 @@ final class SiteRemovalFileTests: XCTestCase {
             XCTAssertThrowsError(try outcome(reply), reply) {
                 XCTAssertEqual($0 as? PartnerServiceError, .unavailable)
             }
+        }
+        // The same id for another site is the service holding it for that site.
+        XCTAssertThrowsError(try outcome(#"{"id":"\#(id)","domain":"example.net","outcome":"approved"}"#)) {
+            XCTAssertEqual($0 as? PartnerServiceError, .conflict)
         }
     }
 }

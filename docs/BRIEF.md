@@ -52,6 +52,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - The service decides every removal request, whether or not a partner has accepted. With no accepted partner, nobody is emailed and the request applies after seven days on the service's clock.
   - **Blocked sites** shows a request as waiting for a partner, denied with the block kept, or removed.
   - When the service can't be reached, refuses the pairing or answers unexpectedly, the request stays open and the block stays. The app never applies a removal on its own clock while paired.
+  - When the service doesn't have a request, or has its id for another site, **Blocked sites** says so and the user can close the request. Closing keeps the block and frees the request's place, so removal can be requested again.
   - Requests made before pairing are cancelled when the app pairs, and can be made again.
   - Adding one of the user's own sites again cancels its request on the Mac only. A partner who answers later changes nothing.
 - **Changing partners.**
@@ -91,7 +92,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 ## Data
 
 - **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
-- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
+- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, backing off to once an hour while the service's answers about it keep failing, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
 
 ## Done when
 
