@@ -9,10 +9,8 @@ Type=simple
 User=clearpath
 Group=clearpath
 EnvironmentFile=/etc/clearpath/clearpath.env
-# systemd hands the service a private copy of the root-only SMTP file, owned by the service user.
-LoadCredential=smtp.json:/etc/clearpath/smtp.json
 WorkingDirectory=/opt/clearpath/current
-ExecStart=/usr/bin/python3 -B -E -s -m clearpath.partners --state-dir /var/lib/clearpath --port 8765 --public-origin ${CLEARPATH_PUBLIC_ORIGIN} --smtp-config %d/smtp.json
+ExecStart=/usr/bin/python3 -B -E -s -m clearpath.partners --state-dir /var/lib/clearpath --port 8765 --public-origin ${CLEARPATH_PUBLIC_ORIGIN} --smtp-config /etc/clearpath/smtp.json
 StateDirectory=clearpath
 StateDirectoryMode=0700
 UMask=0077
@@ -21,6 +19,7 @@ RestartSec=10
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=
+# Everything but the state folder is read-only to the service, its SMTP file included.
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

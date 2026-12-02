@@ -74,7 +74,8 @@ class FileListTests(unittest.TestCase):
         for option in options:
             self.assertIn(option, help_text)
         self.assertIn("User=clearpath", unit)
-        self.assertIn("LoadCredential=smtp.json:/etc/clearpath/smtp.json", unit)
+        self.assertIn("--smtp-config /etc/clearpath/smtp.json", start)
+        self.assertIn("ProtectSystem=strict", unit)
 
 
 class SmtpConfigTests(TemporaryState):

@@ -46,11 +46,14 @@ smtp() {
     read -rp "Clearpath Gmail address: " sender
     read -rsp "App password (hidden as you type): " password
     echo
-    install -d -m 0750 -o root -g root "$CONFIG"
+    id clearpath >/dev/null 2>&1 || die "Run the installer first."
+    install -d -m 0750 -o root -g clearpath "$CONFIG"
     printf '%s\n%s\n' "$sender" "$password" | ops smtp-config "$CONFIG/smtp.json" ||
         die "Nothing was saved."
     password=
-    echo "Saved. Only root can read it."
+    # The service only reads a configuration owned by its own user and closed to everyone else.
+    chown clearpath:clearpath "$CONFIG/smtp.json"
+    echo "Saved. Only the service can read it."
     if [[ -f /etc/systemd/system/clearpath.service ]]; then start; fi
 }
 

@@ -196,13 +196,13 @@ def remove_tree(path):
 
 def mail_status(state, origin, port=8765):
     """Ask the running service how its email is doing: sending, failing or off."""
-    key = (Path(state) / "owner-key").read_text(encoding="ascii")
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/mail",
-        headers={"Host": origin.split("://", 1)[1], "Authorization": "Bearer " + key},
-    )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
+        key = (Path(state) / "owner-key").read_text(encoding="ascii")
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/mail",
+            headers={"Host": origin.split("://", 1)[1], "Authorization": "Bearer " + key},
+        )
         with opener.open(request, timeout=5) as response:
             return json.loads(response.read(1024)).get("status", "unknown")
     except (OSError, ValueError, urllib.error.URLError):

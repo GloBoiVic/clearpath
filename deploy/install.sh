@@ -71,7 +71,7 @@ echo "Setting up the service…"
 if ! id clearpath >/dev/null 2>&1; then
     useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin clearpath
 fi
-install -d -m 0750 -o root -g root "$CONFIG"
+install -d -m 0750 -o root -g clearpath "$CONFIG"
 # The paired Mac trusts one address for good, so a different one stops here.
 if [[ -f $CONFIG/clearpath.env ]] && ! grep -qxF "CLEARPATH_PUBLIC_ORIGIN=$origin" "$CONFIG/clearpath.env"; then
     die "The public address is now $origin, which isn't the one recorded in $CONFIG/clearpath.env. See docs/RUNBOOK.md, Public address."
