@@ -3,6 +3,9 @@
 Description=Clearpath partner service
 Wants=network-online.target
 After=network-online.target
+# The admin commands stop and start the service in quick succession. A crash loop is still
+# paced by RestartSec.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

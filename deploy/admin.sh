@@ -57,27 +57,31 @@ smtp() {
     if [[ -f /etc/systemd/system/clearpath.service ]]; then start; fi
 }
 
-backup() {
-    local stamp destination
+# Copy the state of the stopped service to a new backup and print its path.
+archive_stopped() {
+    local destination
     install -d -m 0700 -o root -g root "$BACKUPS"
-    stamp=$(date -u +%Y%m%dT%H%M%SZ)
-    destination=$BACKUPS/clearpath-$stamp.tar.gz
+    destination=$BACKUPS/clearpath-$(date -u +%Y%m%dT%H%M%SZ).tar.gz
+    # Roll back any transaction the stop cut short, as the service would when it next starts.
+    ops_as_service settle "$STATE"
+    ops archive "$STATE" "$destination"
+    find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f -printf '%T@ %p\n' |
+        sort -rn | tail -n +$((KEEP_BACKUPS + 1)) | cut -d' ' -f2- | xargs -r rm -f --
+    echo "$destination"
+}
+
+backup() {
     # A stopped service gives a consistent copy of the database and the outbox together.
     # A service someone stopped on purpose stays stopped afterwards.
     if systemctl is-active --quiet clearpath.service; then
         systemctl stop clearpath.service
         trap 'systemctl start clearpath.service' EXIT
-    fi
-    # Roll back any transaction the stop cut short, as the service would when it next starts.
-    ops_as_service settle "$STATE"
-    ops archive "$STATE" "$destination"
-    if [[ -n $(trap -p EXIT) ]]; then
+        archive_stopped
         systemctl start clearpath.service
         trap - EXIT
+    else
+        archive_stopped
     fi
-    find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f -printf '%T@ %p\n' |
-        sort -rn | tail -n +$((KEEP_BACKUPS + 1)) | cut -d' ' -f2- | xargs -r rm -f --
-    echo "$destination"
 }
 
 restore() {
@@ -108,9 +112,9 @@ rotate_owner_key() {
     echo "which needs pairing.json deleted on the Mac first (docs/RUNBOOK.md, Rotate the owner key)."
     read -rp "Type rotate to continue: " answer
     [[ $answer == rotate ]] || die "Nothing was changed."
-    backup >/dev/null
     systemctl stop clearpath.service
     trap 'systemctl start clearpath.service' EXIT
+    archive_stopped >/dev/null
     ops_as_service new-owner-key "$STATE"
     trap - EXIT
     start
