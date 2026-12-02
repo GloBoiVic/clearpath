@@ -212,8 +212,7 @@ public final class RuleStore: @unchecked Sendable {
         try withLock {
             let policy = try lockedPolicy()
             var requests = try removals()
-            // A pairing that exists, even one that can't be read, means the partner service decides.
-            let paired = exists(pairingFile)
+            let paired = paired()
             let retired = paired && Self.retireLocalRemovals(&requests)
             if let open = requests.first(where: { !$0.finished && $0.rule == rule && $0.domain == domain }) {
                 if retired { try save(requests) }
@@ -262,7 +261,7 @@ public final class RuleStore: @unchecked Sendable {
         var changed = false
         try withLock {
             var requests = try removals()
-            if exists(pairingFile) {
+            if paired() {
                 if Self.retireLocalRemovals(&requests) { try save(requests) }
                 return
             }
@@ -290,7 +289,7 @@ public final class RuleStore: @unchecked Sendable {
         var changed = false
         try withLock {
             var requests = try removals()
-            guard exists(pairingFile),
+            guard paired(),
                   let index = requests.firstIndex(where: { $0.id == id && $0.partnerDecides && !$0.finished }) else { return }
             let before = requests[index]
             requests[index].submitted = true
@@ -302,6 +301,13 @@ public final class RuleStore: @unchecked Sendable {
             if requests[index] != before { try save(requests) }
         }
         return changed
+    }
+
+    /// A pairing that exists, even one that can't be read, means the partner service decides. Only
+    /// a pairing that is certainly absent leaves removals on this Mac's clock.
+    func paired() -> Bool {
+        var info = stat()
+        return lstat(pairingFile.path, &info) == 0 || errno != ENOENT
     }
 
     /// Call with the lock held. Cancels open requests that were waiting on this Mac's clock.

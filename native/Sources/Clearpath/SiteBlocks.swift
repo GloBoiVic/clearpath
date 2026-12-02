@@ -64,6 +64,8 @@ final class SiteBlockModel: ObservableObject {
         busy = true
         await readRules()
         if includeRequests {
+            // The last request's note may be out of date, such as one saying it isn't sent yet.
+            removalMessage = nil
             await readRequests()
             if await reconcile() {
                 onPolicyChange?()
@@ -123,7 +125,10 @@ final class SiteBlockModel: ObservableObject {
         case .success(var request):
             if request.partnerDecides, !request.submitted {
                 if await reconcile() { onPolicyChange?(); await readRules() }
-                request = (try? store.removals().first { $0.id == request.id }) ?? request
+                let id = request.id
+                request = await Task.detached(priority: .userInitiated) {
+                    try? store.removals().first { $0.id == id }
+                }.value ?? request
             }
             removalMessage = request.requestedMessage
         case .failure(let error):

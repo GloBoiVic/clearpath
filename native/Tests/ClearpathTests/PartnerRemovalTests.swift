@@ -141,7 +141,7 @@ final class PartnerRemovalTests: XCTestCase {
         XCTAssertEqual(try request("example.org"), removal)
     }
 
-    func test_a_refused_owner_key_or_a_conflicting_id_keeps_the_block() async throws {
+    func test_an_id_the_service_holds_for_another_site_keeps_the_block() async throws {
         try await pairWithAcceptedPartner()
         try store.add("example.org")
         let removal = try store.requestRemoval("example.org", rule: .custom, now: Date())
