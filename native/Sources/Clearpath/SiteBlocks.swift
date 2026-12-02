@@ -20,7 +20,13 @@ extension SiteRemoval {
         switch outcome {
         case .denied: return "Denied, still blocked"
         case .cancelled: return "Cancelled when you paired"
+        case .closed: return "Closed, still blocked"
         case .pending, .approved, .timedOut: break
+        }
+        switch problem {
+        case .unknown: return "The partner service doesn’t have this request"
+        case .disputed: return "The partner service has this request for another site"
+        case nil: break
         }
         if let deadline { return "Applies \(deadline.formatted(date: .abbreviated, time: .shortened))" }
         return submitted ? "Waiting for a partner" : "Waiting to reach the partner service"
@@ -67,7 +73,7 @@ final class SiteBlockModel: ObservableObject {
             // The last request's note may be out of date, such as one saying it isn't sent yet.
             removalMessage = nil
             await readRequests()
-            if await reconcile() {
+            if await reconcile(ignoringBackoff: true) {
                 onPolicyChange?()
                 await readRules()
             }
@@ -138,12 +144,30 @@ final class SiteBlockModel: ObservableObject {
         busy = false
     }
 
-    /// Returns whether the block list changed.
-    private func reconcile() async -> Bool {
+    /// Closes a request the partner service can't resolve. Its block stays.
+    func closeRequest(_ request: SiteRemoval) async {
+        guard !busy, let store else { return }
+        busy = true
+        removalMessage = nil
+        let id = request.id
+        let result = await Task.detached(priority: .userInitiated) { Result { try store.closeRemoval(id) } }.value
+        switch result {
+        case .success:
+            removalMessage = "Closed the request for \(request.domain). It stays blocked, and you can request removal again."
+        case .failure(let error):
+            removalMessage = (error as? ClearpathError)?.description ?? "Clearpath couldn’t close this request."
+        }
+        await readRequests()
+        busy = false
+    }
+
+    /// Returns whether the block list changed. The user asked, so `ignoringBackoff` asks about every
+    /// open request now.
+    private func reconcile(ignoringBackoff: Bool = false) async -> Bool {
         guard let store else { return false }
         let allowLoopbackHTTP = allowLoopbackHTTP
         return await Task.detached(priority: .userInitiated) {
-            await store.reconcilePartnerRemovals(allowLoopbackHTTP: allowLoopbackHTTP)
+            await store.reconcilePartnerRemovals(allowLoopbackHTTP: allowLoopbackHTTP, ignoringBackoff: ignoringBackoff)
         }.value
     }
 
@@ -269,10 +293,19 @@ struct BlockedSitesView: View {
             if let requests = model.requests {
                 if requests.isEmpty { Text("No removal requests.").foregroundStyle(.secondary) }
                 ForEach(requests.reversed()) { request in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(request.domain).textSelection(.enabled)
-                        let rule = request.rule == .custom ? "Custom block" : "Adult list rule"
-                        Text("\(rule) · \(request.status)").foregroundStyle(.secondary)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(request.domain).textSelection(.enabled)
+                            let rule = request.rule == .custom ? "Custom block" : "Adult list rule"
+                            Text("\(rule) · \(request.status)").foregroundStyle(.secondary)
+                        }
+                        if request.closable {
+                            Spacer()
+                            Button("Close request") { Task { await model.closeRequest(request) } }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Close the request for \(request.domain)")
+                                .disabled(model.busy)
+                        }
                     }
                 }
             } else if let error = model.requestError {

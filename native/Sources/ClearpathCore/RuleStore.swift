@@ -23,6 +23,19 @@ public enum RemovalOutcome: String, Codable, Sendable {
     /// A request made before pairing, stopped when the app paired: once paired, only the partner
     /// service decides.
     case cancelled
+    /// A request the partner service couldn't resolve, closed by the user. Nothing applied.
+    case closed
+
+    /// An answer the partner service can give about a request.
+    var fromService: Bool { self != .cancelled && self != .closed }
+}
+
+/// Why the partner service can't resolve a request it decides.
+public enum RemovalProblem: String, Codable, Sendable {
+    /// The service has no request with this id (404), for example because its state was reset.
+    case unknown
+    /// The service holds this id for another site (409).
+    case disputed
 }
 
 /// A request to remove a block.
@@ -40,6 +53,8 @@ public struct SiteRemoval: Codable, Equatable, Identifiable, Sendable {
     public internal(set) var submitted = false
     public internal(set) var outcome = RemovalOutcome.pending
     public internal(set) var applied = false
+    /// The partner service's last answer says it can't resolve this request. Its next outcome clears it.
+    public internal(set) var problem: RemovalProblem?
 
     init(id: UUID, domain: String, rule: RemovalRule, deadline: Date?) {
         self.id = id
@@ -50,10 +65,12 @@ public struct SiteRemoval: Codable, Equatable, Identifiable, Sendable {
 
     public var partnerDecides: Bool { deadline == nil }
     /// Nothing more happens to it.
-    public var finished: Bool { applied || outcome == .denied || outcome == .cancelled }
+    public var finished: Bool { applied || outcome == .denied || outcome == .cancelled || outcome == .closed }
+    /// The user can close it: the service can't resolve it, so it would otherwise stay open.
+    public var closable: Bool { partnerDecides && !finished && problem != nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, domain, rule, deadline, submitted, outcome, applied
+        case id, domain, rule, deadline, submitted, outcome, applied, problem
     }
 
     /// Reads requests saved before partner removals too. A combination the app never writes is
@@ -67,11 +84,14 @@ public struct SiteRemoval: Codable, Equatable, Identifiable, Sendable {
         submitted = try values.decodeIfPresent(Bool.self, forKey: .submitted) ?? false
         outcome = try values.decodeIfPresent(RemovalOutcome.self, forKey: .outcome) ?? .pending
         applied = try values.decode(Bool.self, forKey: .applied)
+        problem = try values.decodeIfPresent(RemovalProblem.self, forKey: .problem)
+        // Only an open request can have a problem, and only one with a problem can be closed.
         let consistent = (try? Policy.domain(domain)) == domain
             && (partnerDecides
                 ? outcome != .cancelled && (applied == (outcome == .approved || outcome == .timedOut))
-                    && (submitted || outcome == .pending)
-                : !submitted && (outcome == .pending || (outcome == .cancelled && !applied)))
+                    && (submitted || outcome == .pending || outcome == .closed)
+                    && (problem == nil ? outcome != .closed : outcome == .pending || outcome == .closed)
+                : !submitted && problem == nil && (outcome == .pending || (outcome == .cancelled && !applied)))
         guard consistent else {
             throw DecodingError.dataCorruptedError(forKey: .outcome, in: values, debugDescription: "Inconsistent request")
         }
@@ -86,6 +106,7 @@ public final class RuleStore: @unchecked Sendable {
     public static let removalDelay: TimeInterval = 7 * 24 * 60 * 60
     static let pendingLimit = 32
     static let finishedKept = 50
+    let removalBackoff = RemovalBackoff()
 
     public let directory: URL
     public var policyFile: URL { directory.appendingPathComponent("policy.json") }
@@ -285,7 +306,7 @@ public final class RuleStore: @unchecked Sendable {
     /// Returns whether the block list changed.
     @discardableResult
     func recordPartnerOutcome(_ id: UUID, _ outcome: RemovalOutcome) throws -> Bool {
-        guard outcome != .cancelled else { return false }
+        guard outcome.fromService else { return false }
         var changed = false
         try withLock {
             var requests = try removals()
@@ -294,6 +315,7 @@ public final class RuleStore: @unchecked Sendable {
             let before = requests[index]
             requests[index].submitted = true
             requests[index].outcome = outcome
+            requests[index].problem = nil
             if outcome == .approved || outcome == .timedOut {
                 changed = try apply(requests[index])
                 requests[index].applied = true
@@ -301,6 +323,30 @@ public final class RuleStore: @unchecked Sendable {
             if requests[index] != before { try save(requests) }
         }
         return changed
+    }
+
+    /// Records that the partner service can't resolve an open request it decides. Nothing applies.
+    func recordPartnerProblem(_ id: UUID, _ problem: RemovalProblem) throws {
+        try withLock {
+            var requests = try removals()
+            guard let index = requests.firstIndex(where: { $0.id == id && $0.partnerDecides && !$0.finished }),
+                  requests[index].problem != problem else { return }
+            requests[index].problem = problem
+            try save(requests)
+        }
+    }
+
+    /// Closes a request the partner service can't resolve. Its block stays, nothing is sent, and its
+    /// place among the pending requests is freed, so the user can request removal again.
+    public func closeRemoval(_ id: UUID) throws {
+        try withLock {
+            var requests = try removals()
+            guard let index = requests.firstIndex(where: { $0.id == id }), requests[index].closable else {
+                throw ClearpathError.refused("This request can’t be closed.")
+            }
+            requests[index].outcome = .closed
+            try save(requests)
+        }
     }
 
     /// A pairing that exists, even one that can't be read, means the partner service decides. Only
