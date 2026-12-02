@@ -5,15 +5,23 @@ import SwiftUI
 
 struct UninstallView: View {
     let store: RuleStore?
+    /// For tests and the VM-check build only, as in `PartnerModel`.
+    let allowLoopbackHTTP: Bool
+    let stopCheckIns: @MainActor () async -> Void
     @State private var confirmation = UninstallConfirmation()
     @State private var running = false
     @State private var feedback: String?
+    /// A pairing exists, or can't be ruled out, so the partner service will be told.
+    @State private var paired = false
     private let clock = ContinuousClock()
 
     var body: some View {
         Form {
             Section("Uninstall now") {
                 Text("Clearpath will stop opening at login, delete your block list and removal requests, reset its Automation permissions and move the app to the Trash.")
+                if paired {
+                    Text(Uninstaller.pairedLine)
+                }
                 Text("Type this sentence to start the 60-second countdown.")
                 Text(confirmation.sentence).fontWeight(.semibold)
                 TextField("Confirmation sentence", text: Binding(
@@ -41,6 +49,13 @@ struct UninstallView: View {
         }
         .formStyle(.grouped)
         .frame(width: 520)
+        .task {
+            guard let store else { return }
+            let allowLoopbackHTTP = allowLoopbackHTTP
+            paired = await Task.detached(priority: .userInitiated) {
+                Uninstaller.paired(Result { try store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP) })
+            }.value
+        }
     }
 
     private func uninstall() {
@@ -48,15 +63,19 @@ struct UninstallView: View {
         running = true
         feedback = nil
         Task {
-            let problem = await Task.detached(priority: .userInitiated) { [store] in Uninstaller.run(store: store) }.value
+            let (problem, notice) = await Task.detached(priority: .userInitiated) { [store, allowLoopbackHTTP, stopCheckIns] in
+                await Uninstaller.run(store: store, allowLoopbackHTTP: allowLoopbackHTTP, stopCheckIns: stopCheckIns)
+            }.value
             running = false
+            let partners = notice.flatMap(Uninstaller.partnerLine)
             if let problem {
-                feedback = problem
+                feedback = [problem, partners].compactMap { $0 }.joined(separator: " ")
                 return
             }
             let alert = NSAlert()
             alert.messageText = "Clearpath was uninstalled"
-            alert.informativeText = "The app is in the Trash. Nothing else of Clearpath is left on this Mac."
+            alert.informativeText = ["The app is in the Trash. Nothing else of Clearpath is left on this Mac.", partners]
+                .compactMap { $0 }.joined(separator: " ")
             alert.addButton(withTitle: "Done")
             alert.runModal()
             NSApp.terminate(nil)
@@ -66,25 +85,59 @@ struct UninstallView: View {
 
 /// Removes Clearpath for the signed-in user. Nothing here needs an administrator.
 enum Uninstaller {
-    /// Returns a sentence for the user when a step failed; later steps don't run.
-    /// `store` is closed before its folder is deleted, so the app's timers can't recreate it.
-    static func run(store: RuleStore?) -> String? {
-        guard SetupInstaller.runningFromApplications, let bundleID = Bundle.main.bundleIdentifier else {
-            return "Open Clearpath from Applications to uninstall it."
+    static let pairedLine = "Clearpath will also tell your partner service, which emails your partners that Clearpath was removed and closes any open requests."
+
+    /// Whether Leave Clearpath will tell a partner service. A pairing that can't be read counts as paired.
+    static func paired(_ pairing: Result<PartnerPairing?, Error>) -> Bool {
+        if case .success(nil) = pairing { return false }
+        return true
+    }
+
+    /// What the user is told about their partners once Clearpath is in the Trash.
+    static func partnerLine(_ notice: UninstallNotice) -> String? {
+        switch notice {
+        case .notPaired: nil
+        case .sent: "Your partner service was told and will email your partners."
+        case .notSent: "Clearpath couldn’t tell your partner service. If you have partners, they’ll hear after 24 hours without a check-in."
         }
-        // The app goes first: if it can't move, nothing else is removed and protection stays as it was.
+    }
+
+    /// Returns a sentence for the user when a step failed, and what the partner service was told
+    /// once the app is in the Trash. A failed step stops the later ones, except that the uninstall
+    /// notice never stops the cleanup.
+    /// `store` is closed before its folder is deleted, so the app's timers can't recreate it.
+    static func run(store: RuleStore?, allowLoopbackHTTP: Bool,
+                    stopCheckIns: @MainActor () async -> Void) async -> (problem: String?, notice: UninstallNotice?) {
+        guard SetupInstaller.runningFromApplications, let bundleID = Bundle.main.bundleIdentifier else {
+            return ("Open Clearpath from Applications to uninstall it.", nil)
+        }
+        // Read before anything changes, since the cleanup deletes pairing.json.
+        let pairing = Result<PartnerPairing?, Error> {
+            guard let store else { throw ClearpathError.failed("Clearpath can’t find its folder.") }
+            return try store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP)
+        }
+        // The app goes first: if it can't move, nothing else is removed, protection stays as it
+        // was and the partners aren't told.
         do {
             try FileManager.default.trashItem(at: Bundle.main.bundleURL, resultingItemURL: nil)
         } catch {
-            return "Clearpath couldn’t move itself to the Trash. Nothing was removed. Try again."
+            return ("Clearpath couldn’t move itself to the Trash. Nothing was removed. Try again.", nil)
         }
+        // No check-in or other partner request may follow the notice.
+        await stopCheckIns()
+        store?.close()
+        let notice = await UninstallNotice.send(pairing)
+        return (removeTheRest(bundleID), notice)
+    }
+
+    /// Everything after the app: the login item, the folder, preferences and Automation permissions.
+    private static func removeTheRest(_ bundleID: String) -> String? {
         let item = SetupInstaller.loginItem
         if item.status == .enabled || item.status == .requiresApproval {
             try? item.unregister()
         }
         var problems: [String] = []
         if item.status == .enabled { problems.append("Remove Clearpath in System Settings → General → Login Items.") }
-        store?.close()
         if let directory = try? RuleStore.userDirectory(), FileManager.default.fileExists(atPath: directory.path) {
             do { try FileManager.default.removeItem(at: directory) } catch {
                 problems.append("Delete the folder \(directory.path).")

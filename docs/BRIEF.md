@@ -35,7 +35,7 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 **The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock, until the app is paired with a partner service. Once paired, the service decides ([below](#in-development-partner-accountability)). Adding one of the user's own sites again cancels its request.
 
-**Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, its login item, its block list and its Automation permissions. No administrator password is needed.
+**Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, its login item, its block list and its Automation permissions. No administrator password is needed. Once paired, it also tells the partner service, which emails the partners ([below](#in-development-partner-accountability)).
 
 **The app.** A menu-bar app with no Dock icon. It runs as the signed-in user and opens at login. Its panel shows status per browser, pending removals and **Block a site**. It opens windows for setup, the blocked-sites list and Leave Clearpath.
 
@@ -69,7 +69,10 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - With deliberate effort they could stop the service or read a partner's link. The weekly note makes a stopped service visible.
   - A check-in reports what the app says. With the owner key from the Mac, they could also send check-ins that say protection is complete without Clearpath running.
 - **Without a partner service,** removals wait seven days on the Mac's clock. Without a partner, nobody is told when Clearpath is removed.
-- **Leaving Clearpath with a partner** is open ([#22](https://github.com/GloBoiVic/clearpath/issues/22)). The earlier direction is that a clean uninstall stays possible and partners are told.
+- **Leaving Clearpath with a partner** ([#22](https://github.com/GloBoiVic/clearpath/issues/22)).
+  - Leave Clearpath stays immediate: the same sentence and 60-second wait, then the partner service emails each accepted partner that Clearpath was removed, and the uninstall goes ahead. Partners are told, not asked, because the user can quit Clearpath or move it to the Trash without asking anyone, and the missed-check-in alert covers those routes.
+  - If the service can't be told, the uninstall still goes ahead, and partners hear through the missed-check-in alert after 24 hours.
+  - After the notice the service sends no more check-in alerts or weekly notes, until Clearpath checks in again. Open removal requests and partner changes close with nothing applied and nobody replaced.
 
 ## Deferred
 
@@ -88,7 +91,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 ## Data
 
 - **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
-- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, and it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided. Nothing else.
+- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
 
 ## Done when
 

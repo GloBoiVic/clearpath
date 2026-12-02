@@ -255,6 +255,19 @@ class Pairing:
                     return "failing"
         return "sending"
 
+    def uninstalled(self):
+        """Leave Clearpath is removing Clearpath. The first notice emails the accepted partners and
+        stops the service expecting check-ins. Every notice closes the open requests. A repeat
+        changes nothing else."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self.check_ins.uninstalled(db)
+            self.decisions.close_open(db)
+        try:
+            self.check_ins.deliver()
+        except OSError:
+            pass  # The notice is recorded. The service loop retries the durable outbox.
+
     def accept(self, role, token):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -409,6 +422,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/setup":
             self.submit_setup()
             return
+        if self.path == "/uninstall":
+            self.submit_uninstall()
+            return
         role = self.role("/partners/")
         if role:
             self.submit_invite(role)
@@ -464,6 +480,21 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
         else:
             self.respond(HTTPStatus.CREATED if finished else HTTPStatus.CONFLICT)
+
+    def submit_uninstall(self):
+        if not self.owner():
+            self.respond(HTTPStatus.UNAUTHORIZED)
+            return
+        try:
+            # The notice carries nothing: arriving says Clearpath is being uninstalled.
+            self.json_form(set())
+            self.server.pairing.uninstalled()
+        except ValueError:
+            self.respond(HTTPStatus.BAD_REQUEST)
+        except sqlite3.Error:
+            self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
+        else:
+            self.respond(HTTPStatus.NO_CONTENT)
 
     def submit_invite(self, role, *, change=False):
         if not self.owner():

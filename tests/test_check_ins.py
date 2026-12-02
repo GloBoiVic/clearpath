@@ -345,3 +345,117 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.check_in(complete=False), 204)
         self.assertEqual(self.kinds(), ["Clearpath hasn't checked in", "Clearpath hasn't checked in",
                                         "Clearpath protection is incomplete"])
+
+    def uninstall(self, body=None, *, owner=True):
+        return self.request("/uninstall", {} if body is None else body, owner=owner)[0]
+
+    def subjects(self):
+        """How many check-in emails of each subject are in the outbox."""
+        counts = {}
+        for subject in self.kinds():
+            counts[subject] = counts.get(subject, 0) + 1
+        return counts
+
+    def test_the_uninstall_notice_tells_accepted_partners_once_and_stops_check_in_mail(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.check_in(), 204)
+        before = self.revision()
+        self.assertEqual(self.uninstall(owner=False), 401)
+        for body in ({"domain": "private.example"}, {"uninstalled": True}, []):
+            self.assertEqual(self.uninstall(body), 400, body)
+        self.assertEqual(self.request("/uninstall")[0], 404)
+        self.assertEqual(self.alerts(), [])
+
+        self.assertEqual(self.uninstall(), 204)
+        notices = self.alerts()
+        self.assertCountEqual([mail["To"] for mail in notices], ["primary@example.test", "backup@example.test"])
+        for mail in notices:
+            self.assertEqual(mail["Subject"], "Clearpath was removed")
+            content = mail.get_content()
+            self.assertIn("Clearpath was removed from this Mac", content)
+            self.assertIn("check in with the person you support", content)
+        # A repeated notice tells nobody again.
+        self.assertEqual(self.uninstall(), 204)
+        self.assertEqual(len(self.alerts()), 2)
+
+        # A check-in that started before the notice can't restart the 24 hours.
+        self.assertEqual(self.check_in(before), 204)
+        self.now += 3 * 7 * DAY
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 2})
+
+    def test_a_check_in_after_the_notice_expects_check_ins_again(self):
+        self.partnered()
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.uninstall(), 204)
+        self.now += 2 * DAY
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
+        # Clearpath was installed and paired again. Nothing about the time away is alerted, and the
+        # incomplete stretch from before the notice was dropped, so this check-in starts a new one.
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
+        self.now += DAY
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 1, "Clearpath hasn't checked in": 1})
+        # A later notice tells the partners again.
+        self.assertEqual(self.uninstall(), 204)
+        self.assertEqual(self.subjects()["Clearpath was removed"], 2)
+
+    def test_without_an_accepted_partner_the_notice_emails_nobody(self):
+        self.invite("primary")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.uninstall(), 204)
+        self.now += 2 * DAY
+        self.assertEqual(self.alerts(), [])
+        # Accepting afterwards brings no alert either: nothing is expected until a check-in.
+        self.accept("primary")
+        self.now += 2 * DAY
+        self.assertEqual(self.alerts(), [])
+
+    def test_the_notice_closes_open_requests_and_partner_changes(self):
+        self.partnered("primary", "backup")
+        removal = "6b0e7bd1-0a3e-4c1e-9f55-6f7b1a4f3c2d"
+        status, body = self.request("/requests/site-removal", {"id": removal, "domain": "blocked.example"})
+        self.assertEqual((status, json.loads(body)["outcome"]), (200, "pending"))
+        slots = json.loads(self.request("/partners")[1])
+        self.assertEqual(self.request("/partners/primary/change", {
+            "email": "next@example.test", "revision": slots["primary"]["revision"]})[0], 201)
+        links = [urlsplit(self.message(path).get_content().strip().splitlines()[-1])
+                 for path in self.mail.glob("*/*.eml") if not path.parent.name.startswith("check-in-")]
+        self.assertEqual(len(links), 4)
+
+        self.assertEqual(self.uninstall(), 204)
+        status, body = self.request("/requests/site-removal/" + removal)
+        self.assertEqual((status, json.loads(body)["outcome"]), (200, "denied"))
+        for link in links:
+            self.assertEqual(self.request("/decision/confirm", {"token": link.fragment, "choice": "approve"},
+                                          owner=False, form=True)[0], 403)
+        # Seven days later nothing timed out and nobody was replaced.
+        self.now += 8 * DAY
+        slots = json.loads(self.request("/partners")[1])
+        self.assertEqual(slots["primary"]["email"], "primary@example.test")
+        self.assertEqual(slots["primary"]["status"], "accepted")
+        self.assertEqual(slots["primary"]["change"], {"email": "next@example.test", "outcome": "denied"})
+        self.assertEqual(sorted(path.name for path in self.mail.iterdir() if path.name.endswith(("-expired", "-applied"))), [])
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 2})
+
+    def test_a_database_from_before_the_notice_keeps_its_queued_mail(self):
+        self.partnered()
+        self.stop()
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
+            # check_in_mail as it was before the uninstall notice, with a weekly note waiting.
+            db.execute("DROP TABLE check_in_mail")
+            db.execute("""
+                CREATE TABLE check_in_mail (
+                    window TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
+                    email TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'missed'
+                        CHECK (kind IN ('missed', 'incomplete', 'weekly', 'weekly-missed')),
+                    PRIMARY KEY (window, role)
+                )
+            """)
+            db.execute("INSERT INTO check_in_mail VALUES ('5f0c6c8e-2a8a-4c47-9d0b-2a0bbd3c3f1e', 'primary',"
+                       " 'primary@example.test', 'weekly')")
+        self.start(automatic=False)
+        self.assertEqual(self.subjects(), {"Clearpath weekly note": 1})
+        self.assertEqual(self.uninstall(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath weekly note": 1, "Clearpath was removed": 1})

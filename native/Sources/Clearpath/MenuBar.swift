@@ -71,7 +71,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
                 show("partner-settings", PartnerCopy.bundled?[.title] ?? "Partner settings", PartnerSettingsView(model: partners))
             },
             openSetup: { [unowned self] in showSetup() },
-            openUninstall: { [unowned self] in show("uninstall", "Leave Clearpath", UninstallView(store: protection.store)) }
+            openUninstall: { [unowned self] in
+                show("uninstall", "Leave Clearpath", UninstallView(
+                    store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
+                    stopCheckIns: { [unowned self] in await checkIns.stop() }))
+            }
         ))
         let background = NSVisualEffectView()
         background.material = .popover
