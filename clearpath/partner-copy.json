@@ -29,7 +29,20 @@
     "soloWarning": "Without a partner, nobody is told when you remove a block or undo Clearpath. You can undo Clearpath without anyone knowing.",
     "soloAcknowledge": "I understand I can undo Clearpath without anyone knowing",
     "finish": "Finish setup",
-    "complete": "Setup complete. Removing a block or changing an accepted partner now needs partner approval or a 7-day wait."
+    "complete": "Setup complete. Removing a block or changing an accepted partner now needs partner approval or a 7-day wait.",
+    "title": "Partner settings",
+    "service": "Partner service",
+    "pairingIntro": "Connect Clearpath to your partner service once, with the pairing code the service gives you. Clearpath keeps the code readable only by you.",
+    "pairingCode": "Pairing code",
+    "connect": "Connect",
+    "pairingInvalid": "That isn’t a pairing code. Paste the whole code, starting with https://.",
+    "pairingRefused": "The partner service didn’t accept this pairing code.",
+    "pairingUnreachable": "Clearpath can’t reach the partner service. Check that it’s running, then try again.",
+    "checking": "Checking the partner service…",
+    "unavailableTitle": "Partner service unavailable",
+    "unavailableUnreachable": "Clearpath can’t reach the partner service, so it can’t show your partners. Check your connection, then refresh.",
+    "unavailableRefused": "The partner service no longer accepts this Mac’s pairing code, so Clearpath can’t show your partners.",
+    "unavailablePairing": "Clearpath can’t read its pairing with the partner service, so it can’t show your partners."
   },
   "missedCheckIn": {
     "subject": "Clearpath hasn't checked in",

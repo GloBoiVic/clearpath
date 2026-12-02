@@ -41,7 +41,7 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 ## In development: partner accountability
 
-Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The pairing service in `clearpath/` exists, and the app doesn't connect to it yet.
+Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The app pairs once with the partner service in `clearpath/` and invites and changes partners from **Partner settings** and **Setup → Partners** ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). Removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)) and check-ins ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) don't reach the service yet.
 
 - **Partners.** A primary partner and an optional, strongly recommended backup, invited by email. Partners need no account.
 - **Decisions.**
@@ -79,8 +79,8 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 
 ## Data
 
-- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests and when the community list last loaded, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
-- **Sent today:** one anonymous request a week to download the community list. Nothing else. Partner accountability will add check-ins and partner requests, as described above.
+- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
+- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes. Nothing else. Partner accountability will add check-ins and removal requests, as described above.
 
 ## Done when
 

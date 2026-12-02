@@ -17,8 +17,11 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - tab decisions, including a 150,000-name list;
   - snapshot parsing, the compiled browser scripts and redirect pacing;
   - the stale-status check and the status report;
-  - panel placement and the uninstall confirmation.
-- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, and the VM helpers (see [Helpers](#helpers)).
+  - panel placement and the uninstall confirmation;
+  - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
+  - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data;
+  - the partner client and the partner screens' model against the real partner service (`clearpath/partners.py`) on loopback with synthetic `@example.test` partners. These start the service with `.venv/bin/python`, so create `.venv` first.
+- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)).
 - **`./build.sh --build-only`** builds and signs the app bundle. It changes nothing on the Mac.
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.

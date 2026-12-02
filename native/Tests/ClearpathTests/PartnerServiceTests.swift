@@ -1,0 +1,171 @@
+import Foundation
+import XCTest
+@testable import ClearpathCore
+
+private let key = String(repeating: "a", count: 21) + "-" + String(repeating: "B", count: 20) + "_"
+
+/// The real partner service from `clearpath/partners.py`, on loopback, with synthetic partners.
+final class PartnerServiceTests: XCTestCase {
+    private var service: PartnerServiceProcess!
+    private var client: PartnerClient!
+
+    override func setUpWithError() throws {
+        service = try PartnerServiceProcess()
+        addTeardownBlock { [service] in service?.stop() }
+        client = PartnerClient(pairing: try service.pairing())
+    }
+
+    func test_invites_partners_and_reports_their_status() async throws {
+        var status = try await client.status()
+        XCTAssertEqual(status.slots[.primary]?.status, .empty)
+        XCTAssertEqual(status.slots[.backup]?.status, .empty)
+        XCTAssertEqual(status.setup, PartnerSetup(complete: false, solo: false))
+        XCTAssertTrue(status.solo)
+
+        try await client.invite(.primary, email: "primary@example.test", revision: 0)
+        status = try await client.status()
+        let primary = try XCTUnwrap(status.slots[.primary])
+        XCTAssertEqual(primary.status, .pending)
+        XCTAssertEqual(primary.email, "primary@example.test")
+        XCTAssertFalse(primary.locked)
+        XCTAssertFalse(status.solo)
+
+        // Replacing an unaccepted invitation uses its revision; a stale one is a conflict.
+        try await client.invite(.primary, email: "other@example.test", revision: primary.revision)
+        await XCTAssertThrows(.conflict) { try await self.client.invite(.primary, email: "x@example.test", revision: primary.revision) }
+        await XCTAssertThrows(.invalidInput) { try await self.client.invite(.backup, email: "backup@example.com", revision: 0) }
+        let replaced = try await client.status()
+        XCTAssertEqual(replaced.slots[.primary]?.email, "other@example.test")
+    }
+
+    func test_an_accepted_partner_changes_only_through_a_change_request() async throws {
+        try await client.invite(.primary, email: "primary@example.test", revision: 0)
+        try service.accept(.primary)
+        var status = try await client.status()
+        var primary = try XCTUnwrap(status.slots[.primary])
+        XCTAssertEqual(primary.status, .accepted)
+        XCTAssertTrue(primary.locked)
+
+        await XCTAssertThrows(.conflict) { try await self.client.invite(.primary, email: "x@example.test", revision: primary.revision) }
+        try await client.requestChange(.primary, email: "next@example.test", revision: primary.revision)
+        status = try await client.status()
+        primary = try XCTUnwrap(status.slots[.primary])
+        XCTAssertEqual(primary.change, try JSONDecoder().decode(PartnerSlot.Change.self,
+                                                                from: Data(#"{"email":"next@example.test","outcome":"pending"}"#.utf8)))
+        await XCTAssertThrows(.conflict) { try await self.client.requestChange(.primary, email: "y@example.test", revision: primary.revision) }
+    }
+
+    func test_finishes_setup_once_solo_only_without_a_partner() async throws {
+        await XCTAssertThrows(.conflict) { try await self.client.finishSetup(solo: false) }
+        try await client.invite(.backup, email: "backup@example.test", revision: 0)
+        await XCTAssertThrows(.conflict) { try await self.client.finishSetup(solo: true) }
+        try await client.finishSetup(solo: false)
+        let finished = try await client.status()
+        XCTAssertEqual(finished.setup, PartnerSetup(complete: true, solo: false))
+        await XCTAssertThrows(.conflict) { try await self.client.finishSetup(solo: false) }
+    }
+
+    func test_a_wrong_owner_key_is_refused_and_a_stopped_service_is_unreachable() async throws {
+        let origin = try service.pairing().origin.absoluteString
+        let stranger = PartnerClient(pairing: try PartnerPairing(code: "\(origin)#\(key)", allowLoopbackHTTP: true))
+        await XCTAssertThrows(.refused) { _ = try await stranger.status() }
+        await XCTAssertThrows(.refused) { try await stranger.invite(.primary, email: "p@example.test", revision: 0) }
+        let unchanged = try await client.status()
+        XCTAssertEqual(unchanged.slots[.primary]?.status, .empty)
+
+        service.stop()
+        await XCTAssertThrows(.unreachable) { _ = try await self.client.status() }
+    }
+}
+
+func XCTAssertThrows(_ expected: PartnerServiceError, _ message: String = "",
+                             file: StaticString = #filePath, line: UInt = #line,
+                             _ body: () async throws -> Void) async {
+    do {
+        try await body()
+        XCTFail("Expected \(expected). \(message)", file: file, line: line)
+    } catch {
+        XCTAssertEqual(error as? PartnerServiceError, expected, message, file: file, line: line)
+    }
+}
+
+/// Runs `python -m clearpath.partners` from this repository's `.venv` on a free loopback port.
+final class PartnerServiceProcess {
+    static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let state: URL
+    let port: Int
+    private let process = Process()
+    private let folder: URL
+
+    init() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        state = folder.appendingPathComponent("state")
+        let python = Self.root.appendingPathComponent(".venv/bin/python")
+        guard FileManager.default.isExecutableFile(atPath: python.path) else {
+            throw ClearpathError.failed("Create the Python environment first: python3 -m venv .venv")
+        }
+        let output = Pipe()
+        process.executableURL = python
+        process.arguments = ["-m", "clearpath.partners", "--state-dir", state.path, "--port", "0"]
+        process.currentDirectoryURL = Self.root
+        process.standardOutput = output
+        process.standardError = output
+        try process.run()
+        var line = Data()
+        while !line.contains(10) {
+            let chunk = output.fileHandleForReading.availableData
+            guard !chunk.isEmpty else { break }
+            line.append(chunk)
+        }
+        let text = String(decoding: line, as: UTF8.self)
+        let prefix = "Pairing service listening at http://127.0.0.1:"
+        guard text.hasPrefix(prefix), text.hasSuffix("\n"),
+              let port = Int(text.dropFirst(prefix.count).dropLast()) else {
+            process.terminate()
+            throw ClearpathError.failed("The partner service didn't start: \(text)")
+        }
+        self.port = port
+    }
+
+    func pairing() throws -> PartnerPairing {
+        let key = try String(contentsOf: state.appendingPathComponent("owner-key"), encoding: .ascii)
+        return try PartnerPairing(code: "http://127.0.0.1:\(port)#\(key)", allowLoopbackHTTP: true)
+    }
+
+    /// Accepts the newest invitation for `role` the way a partner's browser does, with the token
+    /// from the synthetic email.
+    func accept(_ role: PartnerRole) throws {
+        let mail = state.appendingPathComponent("mail")
+        let messages = try FileManager.default.contentsOfDirectory(at: mail, includingPropertiesForKeys: [.contentModificationDateKey])
+            .filter { $0.pathExtension == "eml" }
+            .sorted { try! $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate!
+                < $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate! }
+        let tokens = try messages.compactMap { url -> String? in
+            let text = try String(contentsOf: url, encoding: .utf8)
+            return text.firstMatch(of: try Regex("/invite/\(role.rawValue)#([A-Za-z0-9_-]{43})"))?.output[1].substring.map(String.init)
+        }
+        let token = try XCTUnwrap(tokens.last)
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/invite/\(role.rawValue)")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("token=\(token)".utf8)
+        let done = DispatchSemaphore(value: 0)
+        var status = 0
+        URLSession(configuration: .ephemeral).dataTask(with: request) { _, response, _ in
+            status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 5)
+        XCTAssertEqual(status, 200)
+    }
+
+    func stop() {
+        guard process.isRunning else { return }
+        process.terminate()
+        process.waitUntilExit()
+        try? FileManager.default.removeItem(at: folder)
+    }
+}
