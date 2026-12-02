@@ -80,7 +80,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 ## Data
 
 - **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests and when the community list last loaded, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
-- **Sent:** one anonymous request a week to download the community list. Nothing else.
+- **Sent today:** one anonymous request a week to download the community list. Nothing else. Partner accountability will add check-ins and partner requests, as described above.
 
 ## Done when
 

@@ -27,7 +27,7 @@ When documentation and implementation disagree, investigate the discrepancy. Cor
 - Use `victor-kit:vk-plan` to plan substantial work.
 - Use `victor-kit:vk-ship` to implement and deliver changes.
 - Keep GitHub issues and pull requests accurate. Put out-of-scope problems in a new issue instead of widening the change.
-- Record consequential decisions in the relevant pull request, with the `decision` label, and state the resulting rule in the governing documentation. The pull request is the record of who decided and when: docs and code name no people and carry no decision dates.
+- Record consequential decisions in the relevant pull request, with the `decision` label, and state the resulting rule in the governing documentation. The pull request is the record of who decided and when: docs and code don't name who made a decision or when. Attribution and license notices stay.
 - The goal is to finish Clearpath and use it. The pull request is the record: no planning documents, status files, new milestones or a standing lead role.
 - Partner accountability is in development in the Partner accountability milestone.
 
@@ -53,7 +53,7 @@ macOS:
 - Keep a consistent bundle identity and installation behavior, and preserve existing data through tested migrations.
 - Show protection honestly: when the app can't confirm protection, it says it isn't protected.
 - Visited URLs stay in memory for one scan: never stored, logged or sent, and never placed in the block page.
-- Python code (the parked partner service) runs on Python 3.9+ with the standard library only.
+- Python code (the partner service) runs on Python 3.9+ with the standard library only.
 
 ## Authorization
 
