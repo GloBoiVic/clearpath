@@ -61,6 +61,10 @@
     "checkedIn": "Clearpath checked in this week.",
     "notCheckedIn": "Clearpath didn't check in this week."
   },
+  "uninstalled": {
+    "subject": "Clearpath was removed",
+    "body": "Clearpath was removed from this Mac, so it no longer blocks sites there. You won't get check-in alerts or weekly notes about it, and any open requests to unblock a site or change a partner are closed. Please check in with the person you support."
+  },
   "change": {
     "subject": "Clearpath partner change request",
     "request": "Clearpath received a request to replace the {role} partner {current} with {email}.\nOpen the link to confirm your decision within seven days. If nobody responds, Clearpath will apply the change.",

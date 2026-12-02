@@ -17,13 +17,14 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - tab decisions, including a 150,000-name list;
   - snapshot parsing, the compiled browser scripts and redirect pacing;
   - the stale-status check and the status report;
-  - panel placement and the uninstall confirmation;
+  - panel placement, the uninstall confirmation and the uninstall notice;
   - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
   - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data, and the exact check-in it sends;
   - what a check-in reports: complete only when the shield says protection is on;
   - the partner client and the partner screens' model against the real partner service (`clearpath/partners.py`) on loopback with synthetic `@example.test` partners. These start the service with `.venv/bin/python`, so create `.venv` first;
-  - removal requests against the same real service, run by `tests/fixtures/pairing_clock.py` with a fixture decision clock: approval and denial through the links in the local outbox, a timeout after seven days on the service's clock, an unreachable or refusing service, an id the service holds for another site or doesn't have, closing such a request (an adult-list rule included) without any removal applying, asking less often about a request that keeps failing, an unreadable pairing, requests made before pairing, adding a site back, and saved requests from before partner removals and from before request problems.
-- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)). Check-ins, their alerts and the weekly note run on a fixture clock, with the local outbox as the evidence. Decision windows start through `tests/fixtures/mail_sink.py`, a stand-in mail server that accepts every message through the service's send gate. SMTP delivery is tested against a loopback SMTP fixture whose throwaway certificate authority the `openssl` command makes for each run: delivery over STARTTLS and TLS, retry after a failure, a refused login, a decision window that neither starts nor runs out while sending fails, alerts and decision links withdrawn from a replaced partner, the mail status, a server without STARTTLS, an untrusted certificate and no secrets in output. No test contacts a real mail server.
+  - removal requests against the same real service, run by `tests/fixtures/pairing_clock.py` with a fixture decision clock: approval and denial through the links in the local outbox, a timeout after seven days on the service's clock, an unreachable or refusing service, an id the service holds for another site or doesn't have, closing such a request (an adult-list rule included) without any removal applying, asking less often about a request that keeps failing, an unreadable pairing, requests made before pairing, adding a site back, and saved requests from before partner removals and from before request problems;
+  - Leave Clearpath's uninstall notice against the same real service: sent and emailed to accepted partners only, not paired, an unreadable pairing, a refused key, a stopped service, a service that never answers, given up on within the timeout, and check-ins that stop before it.
+- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)). Check-ins, their alerts, the weekly note and the uninstall notice run on a fixture clock, with the local outbox as the evidence. Decision windows start through `tests/fixtures/mail_sink.py`, a stand-in mail server that accepts every message through the service's send gate. SMTP delivery is tested against a loopback SMTP fixture whose throwaway certificate authority the `openssl` command makes for each run: delivery over STARTTLS and TLS, retry after a failure, a refused login, a decision window that neither starts nor runs out while sending fails, alerts and decision links withdrawn from a replaced partner, the mail status, a server without STARTTLS, an untrusted certificate and no secrets in output. No test contacts a real mail server.
 - **`./build.sh --build-only`** builds and signs the app bundle. It changes nothing on the Mac.
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.
@@ -165,6 +166,14 @@ Required for changes to check-ins and the email they drive. It uses the loopback
 3. Quit the app and write `86460` to the offset file. Within a minute the missed-check-in alert is in `/tmp/<state>/mail`.
 4. Open the app again. Its check-in at start reports incomplete protection, and the incomplete-protection alert reaches the outbox.
 5. Move the offset past seven days and check the weekly note. Check that the mail and the app's log hold no tab address, site name or owner key.
+
+## Leaving with a partner in the VM
+
+Required for changes to Leave Clearpath's uninstall notice. Use the loopback build and the fixture service and mail sink from [Partner removals in the VM](#partner-removals-in-the-vm). Each path installs the loopback build fresh from the share with **Move to Applications**, and ends with [Browser blocking in the VM](#browser-blocking-in-the-vm) step 7: nothing of Clearpath is left.
+
+1. **With a partner.** Pair, invite and accept a synthetic primary partner with `curl`, and request removal of a blocked `example.org`. The Leave Clearpath window says the partner service will be told. After the countdown, the alert says the service was told, `/tmp/<state>/mail/check-in-*/primary.eml` says **Clearpath was removed**, and `GET /requests/site-removal/<id>` answers `denied`. Move the clock file 25 hours, then eight days, ahead: no other check-in email or deadline notice reaches the outbox.
+2. **No partner.** Unpaired, the window and the alert say nothing about partners. Paired with only an unaccepted invitation, the alert says the service was told, and the outbox gets no check-in email.
+3. **Service unreachable.** Pair and accept a partner, then stop the service and Leave Clearpath. The uninstall finishes within seconds of **Uninstall now**, and the alert says Clearpath couldn't tell the partner service. Start the service again and move the clock 25 hours ahead: the missed-check-in alert reaches the outbox.
 
 ## Rollback
 

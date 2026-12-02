@@ -325,6 +325,15 @@ class Decisions:
         return True
 
     @staticmethod
+    def close_open(db):
+        """Clearpath was uninstalled, so every open removal request and partner change closes as
+        denied: its links stop working, nothing times out or applies, and no partner is replaced.
+        A request email not yet written to the outbox is dropped, so it can't follow the notice."""
+        for (request_id,) in db.execute(PENDING).fetchall():
+            Decisions.resolve(db, request_id, "denied")
+            db.execute("DELETE FROM decision_mail WHERE request_id = ? AND expired = 0", (request_id,))
+
+    @staticmethod
     def resolve(db, request_id, outcome):
         db.execute("UPDATE requests SET outcome = ? WHERE id = ?", (outcome, request_id))
         db.execute("UPDATE decision_recipients SET token_hash = NULL WHERE request_id = ?", (request_id,))

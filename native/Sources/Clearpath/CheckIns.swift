@@ -14,6 +14,8 @@ final class PartnerCheckIns {
     private let allowLoopbackHTTP: Bool
     private let protection: ProtectionModel
     private var sending = false
+    /// Leave Clearpath stopped check-ins before telling the partner service.
+    private var stopped = false
     /// A check-in was asked for while one was being sent, for example right after pairing.
     private var again = false
 
@@ -38,10 +40,19 @@ final class PartnerCheckIns {
         report.isOn
     }
 
+    /// Stops check-ins for good and waits for one being sent, so none can reach the partner service
+    /// after Leave Clearpath's uninstall notice and start its 24 hours again.
+    func stop() async {
+        stopped = true
+        while sending {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     /// Sends one check-in if paired. A failure is retried at the next hour; the partners hear
     /// only after 24 hours without one. Nothing about it is stored or logged.
     func checkIn() async {
-        guard let store else { return }
+        guard let store, !stopped else { return }
         guard !sending else {
             again = true
             return
@@ -50,16 +61,17 @@ final class PartnerCheckIns {
         repeat {
             again = false
             await send(store)
-        } while again
+        } while again && !stopped
         sending = false
     }
 
     private func send(_ store: RuleStore) async {
         var waited = 0
-        while protection.report.isChecking && waited < Self.settle {
+        while protection.report.isChecking && waited < Self.settle && !stopped {
             try? await Task.sleep(for: .seconds(1))
             waited += 1
         }
+        guard !stopped else { return }
         let allowLoopbackHTTP = allowLoopbackHTTP
         let pairing = await Task.detached(priority: .utility) {
             try? store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP)

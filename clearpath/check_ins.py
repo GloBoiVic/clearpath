@@ -1,4 +1,4 @@
-"""Status-only check-ins, the partner alerts they drive and the weekly note.
+"""Status-only check-ins, the partner alerts they drive, the weekly note and the uninstall notice.
 
 A check-in says that Clearpath is running, by arriving, and whether protection is complete.
 """
@@ -17,6 +17,7 @@ KINDS = {
     "incomplete": ("incompleteProtection", "body"),
     "weekly": ("weeklyNote", "checkedIn"),
     "weekly-missed": ("weeklyNote", "notCheckedIn"),
+    "uninstalled": ("uninstalled", "body"),
 }
 
 
@@ -52,12 +53,36 @@ class CheckIns:
                 "incomplete_alerted": "INTEGER NOT NULL DEFAULT 0 CHECK (incomplete_alerted IN (0, 1))",
                 # When the current week for the weekly note began.
                 "week_started": "REAL",
+                # When Leave Clearpath said Clearpath was uninstalled. Until the next check-in, the
+                # service expects none and sends no alerts or weekly notes.
+                "uninstalled_at": "REAL",
             })
-            self.add_columns(db, "check_in_mail", {
-                "kind": "TEXT NOT NULL DEFAULT 'missed' CHECK (kind IN ({}))".format(
-                    ", ".join(f"'{kind}'" for kind in KINDS)),
-            })
+            self.add_columns(db, "check_in_mail", {"kind": self.KIND})
+            self.allow_every_kind(db)
             db.execute("INSERT OR IGNORE INTO check_in (singleton, revision) VALUES (1, ?)", (str(uuid4()),))
+
+    KIND = "TEXT NOT NULL DEFAULT 'missed' CHECK (kind IN ({}))".format(", ".join(f"'{kind}'" for kind in KINDS))
+
+    @staticmethod
+    def allow_every_kind(db):
+        """A database from before a kind was added only allows the kinds it knew. SQLite can't
+        change a CHECK in place, so the table is copied into one that allows every kind.
+        The copy names its columns: a column added to check_in_mail later belongs here too."""
+        schema = db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'check_in_mail'").fetchone()[0]
+        if all(f"'{kind}'" in schema for kind in KINDS):
+            return
+        db.execute("ALTER TABLE check_in_mail RENAME TO check_in_mail_before")
+        db.execute(f"""
+            CREATE TABLE check_in_mail (
+                window TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
+                email TEXT NOT NULL,
+                kind {CheckIns.KIND},
+                PRIMARY KEY (window, role)
+            )
+        """)
+        db.execute("INSERT INTO check_in_mail SELECT window, role, email, kind FROM check_in_mail_before")
+        db.execute("DROP TABLE check_in_mail_before")
 
     @staticmethod
     def add_columns(db, table, columns):
@@ -70,12 +95,19 @@ class CheckIns:
         with closing(self.connect()) as db:
             return db.execute("SELECT revision FROM check_in").fetchone()[0]
 
-    def partner_accepted(self, db):
+    def partner_accepted(self, db, role):
         # Give the first accepted partner a full window, including when a
         # previously solo installation already has a last-received time.
         count = db.execute("SELECT COUNT(*) FROM invites WHERE token_hash IS NULL").fetchone()[0]
         if count == 1:
             db.execute("UPDATE check_in SET first_partner_since = ?", (self.clock(),))
+        # A partner who accepts after an uninstall notice would otherwise hear nothing at all,
+        # since no alert or weekly note follows a notice. They get the notice themselves.
+        if db.execute("SELECT uninstalled_at FROM check_in").fetchone()[0] is not None:
+            db.execute("""
+                INSERT INTO check_in_mail (window, role, email, kind)
+                SELECT ?, role, email, 'uninstalled' FROM invites WHERE role = ? AND token_hash IS NULL
+            """, (str(uuid4()), role))
 
     def receive(self, revision, complete):
         with closing(self.connect()) as db, db:
@@ -85,7 +117,12 @@ class CheckIns:
             now = self.clock()
             # A recovering Mac can reach us before the next scheduled sweep.
             self.queue_due(db, now)
-            db.execute("UPDATE check_in SET revision = ?, last_received = ?, alerted = 0",
+            # A check-in after an uninstall notice means Clearpath runs and is paired again, so the
+            # service expects check-ins again from now on, and the weekly note's week starts again.
+            db.execute("""
+                UPDATE check_in SET week_started = CASE WHEN uninstalled_at IS NULL THEN week_started ELSE ? END
+            """, (now,))
+            db.execute("UPDATE check_in SET revision = ?, last_received = ?, alerted = 0, uninstalled_at = NULL",
                        (str(uuid4()), now))
             if complete:
                 # Complete protection ends the stretch, so the next one can alert again.
@@ -118,10 +155,10 @@ class CheckIns:
 
     @staticmethod
     def queue_due(db, now):
-        revision, last_received, first_partner_since, alerted = db.execute(
-            "SELECT revision, last_received, first_partner_since, alerted FROM check_in"
+        revision, last_received, first_partner_since, alerted, uninstalled_at = db.execute(
+            "SELECT revision, last_received, first_partner_since, alerted, uninstalled_at FROM check_in"
         ).fetchone()
-        if alerted or last_received is None:
+        if alerted or last_received is None or uninstalled_at is not None:
             return
         window_start = max(last_received, first_partner_since) if first_partner_since is not None else last_received
         if now < window_start + WINDOW:
@@ -135,9 +172,11 @@ class CheckIns:
         The note stops when the service stops, which is how partners notice."""
         if db.execute("SELECT 1 FROM invites WHERE token_hash IS NULL").fetchone() is None:
             return
-        week_started, last_received = db.execute(
-            "SELECT week_started, last_received FROM check_in"
+        week_started, last_received, uninstalled_at = db.execute(
+            "SELECT week_started, last_received, uninstalled_at FROM check_in"
         ).fetchone()
+        if uninstalled_at is not None:
+            return
         if week_started is None:
             db.execute("UPDATE check_in SET week_started = ?", (now,))
             return
@@ -147,6 +186,22 @@ class CheckIns:
         checked_in = last_received is not None and last_received > now - WEEK
         CheckIns.queue(db, "weekly" if checked_in else "weekly-missed")
         db.execute("UPDATE check_in SET week_started = ?", (now,))
+
+    def uninstalled(self, db):
+        """Leave Clearpath is removing Clearpath. Emails the accepted partners once and stops
+        expecting check-ins until the next one. Returns whether this notice was the first.
+
+        A new revision means a check-in that started before the notice can't land after it and
+        start the 24 hours again.
+        """
+        if db.execute("SELECT uninstalled_at FROM check_in").fetchone()[0] is not None:
+            return False
+        db.execute("""
+            UPDATE check_in SET uninstalled_at = ?, revision = ?, alerted = 0,
+                incomplete_since = NULL, incomplete_alerted = 0
+        """, (self.clock(), str(uuid4())))
+        self.queue(db, "uninstalled")
+        return True
 
     def advance(self):
         with closing(self.connect()) as db, db:

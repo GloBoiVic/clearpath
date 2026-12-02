@@ -215,6 +215,12 @@ public struct PartnerClient: Sendable {
                        expecting: 204)
     }
 
+    /// Tells the service that Leave Clearpath is uninstalling Clearpath. The request carries nothing
+    /// else. The service emails the accepted partners and stops expecting check-ins.
+    public func reportUninstall() async throws {
+        try await post("/uninstall", [String: String](), expecting: 204)
+    }
+
     private struct CheckInRevision: Decodable {
         let revision: UUID
     }
