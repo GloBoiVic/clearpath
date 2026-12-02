@@ -5,6 +5,7 @@ import SwiftUI
 
 struct ProtectionSetup: View {
     @ObservedObject var protection: ProtectionModel
+    @ObservedObject var partners: PartnerModel
     @State private var location: SetupInstaller.Location?
     @State private var loginStatus = SMAppService.Status.notFound
     @State private var loginFailed = false
@@ -16,6 +17,7 @@ struct ProtectionSetup: View {
             installation
             browsers
             communityList
+            SetupPartners(model: partners)
         }
         .formStyle(.grouped)
         .frame(width: 520)

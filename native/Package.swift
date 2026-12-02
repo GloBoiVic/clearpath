@@ -13,6 +13,6 @@ let package = Package(
         .executableTarget(name: "Clearpath", dependencies: ["ClearpathBrowser", "ClearpathCore"]),
         .testTarget(name: "ClearpathCoreTests", dependencies: ["ClearpathCore"]),
         .testTarget(name: "ClearpathBrowserTests", dependencies: ["ClearpathBrowser", "ClearpathCore"]),
-        .testTarget(name: "ClearpathTests", dependencies: ["Clearpath"])
+        .testTarget(name: "ClearpathTests", dependencies: ["Clearpath", "ClearpathCore"])
     ]
 )

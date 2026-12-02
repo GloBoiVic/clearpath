@@ -45,6 +45,7 @@ final class SettingsWindow: NSWindow {
 final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let protection = ProtectionModel()
     private lazy var siteBlocks = SiteBlockModel(store: protection.store)
+    private lazy var partners = PartnerModel(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
     private var statusItem: NSStatusItem!
     private var panel: MenuBarPanel!
     private var hosting: NSHostingView<Panel>!
@@ -64,6 +65,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             siteBlocks: siteBlocks,
             openBlockSite: { [unowned self] in show("block-site", "Block a site", BlockSiteView(model: siteBlocks)) },
             openBlockedSites: { [unowned self] in show("blocked-sites", "Blocked sites", BlockedSitesView(model: siteBlocks)) },
+            openPartners: { [unowned self] in
+                show("partner-settings", PartnerCopy.bundled?[.title] ?? "Partner settings", PartnerSettingsView(model: partners))
+            },
             openSetup: { [unowned self] in showSetup() },
             openUninstall: { [unowned self] in show("uninstall", "Leave Clearpath", UninstallView(store: protection.store)) }
         ))
@@ -104,7 +108,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func showSetup() {
-        show("protection-setup", "Set up protection", ProtectionSetup(protection: protection))
+        show("protection-setup", "Set up protection", ProtectionSetup(protection: protection, partners: partners))
     }
 
     @objc private func togglePanel() {

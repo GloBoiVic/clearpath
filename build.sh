@@ -9,7 +9,7 @@ bin="$(swift build -c release --package-path native --scratch-path artifacts/nat
 rm -rf "$bundle"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$bin/Clearpath" "$bundle/Contents/MacOS/"
-cp app/AppIcon.icns app/blocked.html "$bundle/Contents/Resources/"
+cp app/AppIcon.icns app/blocked.html clearpath/partner-copy.json "$bundle/Contents/Resources/"
 cp app/Info.plist "$bundle/Contents/Info.plist"
 codesign --force --sign - "$bundle"
 codesign --verify --strict --deep "$bundle"

@@ -47,7 +47,7 @@ The Finder icon uses a white shield with a winding blue path on a rounded blue t
 
 The menu-bar mark is a monochrome path inside a shield when protection is on, and an empty shield with **!** when it isn't (**?** while the first checks run). Give it an accessibility label with the headline. The panel opens with **Clearpath**, then **Protection is on** with a green check when every open supported browser is being checked and the community list has loaded. Otherwise it shows **Protection is incomplete** in orange, or **Checking protection…** at launch. Problems the browser rows don't show appear as secondary text below the headline, for example **Firefox is open, and Clearpath can’t check it.**
 
-Below the headline come one status row each for **Safari**, **Chrome** and **Brave**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. Place **Block a site** directly below the divider, followed by **Blocked sites**, **Set up protection** and, when running from Applications, **Leave Clearpath**.
+Below the headline come one status row each for **Safari**, **Chrome** and **Brave**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. Place **Block a site** directly below the divider, followed by **Blocked sites**, **Partners**, **Set up protection** and, when running from Applications, **Leave Clearpath**.
 
 The panel opens just below the menu bar with its left edge at the shield, so it extends to the right. When there is no room on the right, it flips so its right edge meets the shield's right edge, and it always stays on the icon's screen. It has no arrow and uses the popover material. Clicking outside it or pressing Escape closes it.
 
@@ -64,6 +64,7 @@ A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Bl
 | Install, open at login, browser permissions, community list | Setup window |
 | Check protection, add a site, see pending removals | Menu-bar panel |
 | Manage blocks and request removals | Blocked-sites window |
+| Pair with the partner service, invite and change partners | Partner settings window and Setup → Partners |
 | Leave Clearpath | Uninstall window |
 
 ~~~mermaid
@@ -71,10 +72,11 @@ flowchart LR
     Setup --> Panel[Menu-bar panel]
     Panel --> Add[Block a site]
     Panel --> Sites[Blocked sites]
+    Panel --> Partners[Partner settings]
     Panel --> Uninstall
 ~~~
 
-Setup, Block a site, Blocked sites and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows.
+Setup, Block a site, Blocked sites, Partner settings and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows.
 
 ### Site blocks
 
@@ -84,20 +86,23 @@ Setup, Block a site, Blocked sites and Leave Clearpath open as their own windows
 
 ### Setup
 
-Use native grouped sections for **Clearpath**, **Browsers** and **Community blocklist**.
+Use native grouped sections for **Clearpath**, **Browsers**, **Community blocklist** and **Partners**.
 
 - **Clearpath.** Outside Applications it explains that Clearpath runs from Applications and opens at login without an administrator password, and offers **Move to Applications**. In Applications it shows **Open at login** with **Turn on open at login**, or **Open Login Items Settings** when macOS needs approval.
 - **Browsers.** The same rows as the panel. A footer says which browsers Clearpath checks and that a blocked site can show for a moment first. It says Firefox and other browsers aren't checked, Brave's Tor windows haven't been verified, and addresses are never saved or sent.
 - **Community blocklist.** Shows when the list last updated and its version, or that it hasn't loaded and only the user's sites are blocked until it does. **Try again** appears when it hasn't loaded or the last update failed.
+- **Partners.** See [Partner screens](#partner-screens).
 
 ### Uninstall window
 
 **Leave Clearpath** explains what uninstall removes and shows the exact confirmation sentence, **I understand I am removing Clearpath**, above the text input. Show the 60-second countdown when the sentence matches and reset it when the text changes. Enable **Uninstall now** when the countdown finishes. Show progress and any step the user must finish by hand in the window. Confirm completion before quitting.
 
-## Partner screens (in development)
+## Partner screens
 
-The app has no partner screens yet ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). The approved design is the one below, with the copy in `clearpath/partner-copy.json`.
+The copy is in `clearpath/partner-copy.json`, which the build bundles with the app. Partner state never changes the shield or the panel's headline.
 
+- **Pairing.** Before the app is paired, Partner settings shows one **Partner service** section and Setup → Partners shows the same fields above the solo warning: an explanation, a secure **Pairing code** field and **Connect**. A code that isn't valid, is refused or can't be checked shows its own line under the field and saves nothing. Once paired, the fields don't appear again.
+- **Unavailable.** When the service can't be reached, refuses the pairing or answers unexpectedly, the section shows **Partner service unavailable** with an orange warning symbol, one line on why, and **Refresh**. No partner sections are shown empty.
 - **Setup → Partners** repeats the Partner settings rows for each role, then **A backup partner is strongly recommended.** and the solo warning: **Without a partner, nobody is told when you remove a block or undo Clearpath. You can undo Clearpath without anyone knowing.** With no invited or accepted partner, **Finish setup** stays disabled until the user checks **I understand I can undo Clearpath without anyone knowing**.
 - **Partner settings** has grouped sections for **Primary partner** and **Backup partner**, with a labeled email input and an invitation status. Use **Send invitation** for an empty slot and **Replace invitation** for an unaccepted invite. Accepted slots show their status and address, a **New partner email** input, **Request change**, and **Changing an accepted partner needs approval from the other partner or the one being replaced, or 7 days with no answer. The replaced partner is told.** A pending request shows **Change requested**; a denied one shows **Change denied**.
 - **Emails and pages.** A removal email includes the requested site and the decision deadline. Its link opens a confirmation page with the site and **Approve** and **Deny**. A partner-change email names the role and both addresses, and its link opens **Review partner change**. The invitation page offers **Accept invitation** without an account. A used, invalid or expired link shows **This request is no longer available.**
@@ -117,6 +122,7 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | Control Center and System Settings references, comfortable density | Protection, partner status and the primary action are visible at a glance |
 | System appearance and accent | Respects the Mac’s preferences |
 | Initial dimensions and reference colors | Gives the first SwiftUI panel measurable starting values |
+| Pairing fields, the unavailable state and the panel's **Partners** row, as written above and in `clearpath/partner-copy.json` | Pairs once without showing the owner key, and says plainly when the service can't be used instead of showing empty sections |
 | Setup Partners section, solo warning and acknowledgement, partner change controls, and partner-change email copy, as written above and in `clearpath/partner-copy.json` | Finishes setup with or without a partner and changes an accepted partner through approval |
 | Panel opens below the menu bar, extending right from the shield, and flips left near the screen edge | Opens beside the shield rather than straight down, without covering the menu bar |
 | Settings windows close with Cmd-W, not Escape, and Escape is silent | Follows the Mac convention and avoids losing half-typed text |

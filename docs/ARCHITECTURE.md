@@ -8,9 +8,11 @@ flowchart LR
         Monitor[Browser monitor] --> Decision[Tab decision]
         Decision --> Store[(Block list\n~/Library/Application Support/Clearpath)]
         Updater[Weekly list update] --> Store
+        Partners[Partner screens] --> Pairing[(pairing.json)]
     end
     Monitor <-- Apple Events --> Safari & Chrome & Brave
     Updater -- one HTTPS GET a week --> HaGeZi[HaGeZi NSFW list on GitHub]
+    Partners -- HTTPS with the owner key, once paired --> Service[The user's partner service]
 ~~~
 
 ## Blocking
@@ -48,13 +50,14 @@ Anything else says **Protection is incomplete** and names the problem. It shows 
 
 ## Block list
 
-`RuleStore` (`native/Sources/ClearpathCore`) keeps three files in `~/Library/Application Support/Clearpath`. The folder is mode 0700 and each file 0600.
+`RuleStore` (`native/Sources/ClearpathCore`) keeps its files in `~/Library/Application Support/Clearpath`. The folder is mode 0700 and each file 0600.
 
 | File | Holds |
 |---|---|
 | `policy.json` | `adult` (the community list), `custom` (the user's blocks), `allow` (exceptions to the adult list) |
 | `site-removals.json` | Removal requests and their deadlines |
 | `community-list.json` | When the community list last loaded, and its version |
+| `pairing.json` | The partner service's origin and owner key, once paired (see [Partners](#partners)) |
 
 Every write takes an exclusive lock on the folder, validates the whole edited list, writes beside the target, flushes and renames into place. A crash leaves the previous file, and nothing is written through a symbolic link. The first read creates an empty list. A list that exists but can't be read is reported and never replaced. A list with fewer community rules than the minimum counts as not loaded: status is incomplete and the community list downloads again at once. Leave Clearpath closes the store before deleting its folder, so nothing recreates it. The app notices edits made outside it and reloads within 2 s.
 
@@ -62,9 +65,19 @@ Every write takes an exclusive lock on the folder, validates the whole edited li
 - **Removing** a block applies seven days after the request, on this Mac's clock. A custom block is deleted; an adult-list rule gets an exception. Up to 32 requests can be pending.
 - **The community list** is HaGeZi's NSFW list, fetched once a week. It is one anonymous HTTPS request with no redirects, cookies, cache or credentials. A list that is malformed, outside its size limits (25,000 to 200,000 names, 4 MB), older than the current one (unless the block list has lost its community rules), or that changes more than a quarter at once is refused, and the last good list stays. Reddit, X and Tumblr are left out so the user can choose them. A failed update retries hourly.
 
+## Partners
+
+Partner accountability is in development. The app pairs once with the partner service in `clearpath/` and manages partners. Removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)) and check-ins ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) don't reach the service yet.
+
+- **Pairing.** The pairing code is the service's HTTPS origin, `#` and its owner key, printed on the service's machine by `python3 -m clearpath.pairing_code`. **Connect** checks the code with the service before saving it, so a code that is refused or can't be checked saves nothing. Once a pairing exists, a new code is never sent anywhere. `PartnerPairing` accepts only an origin written as `https://host` with an optional port: no credentials, path, query or fragment. `http://127.0.0.1:<port>` is accepted only when a test asks for it, or in the build for the disposable-VM check, which is compiled with `-DCLEARPATH_LOOPBACK_PARTNER_SERVICE` ([TESTING.md](TESTING.md#partner-screens-in-the-vm)). `build.sh` and CI never set that switch, so the shipping app never accepts HTTP.
+- **Stored once.** The pairing is saved in `pairing.json`, mode 0600, and never replaced. The screens offer no way to unpair or pair with another service, so a weak moment can't point the app elsewhere. A pairing file that can't be read, isn't private to the user or isn't valid is reported and kept. Leave Clearpath deletes it with the folder. The owner key never appears in a description, log or status text.
+- **Requests.** `PartnerClient` sends the owner key as a bearer token to the paired origin only: no redirects, proxies, cookies, caches or stored credentials, only server trust is answered, timeouts are 5 seconds and an answer may be at most 16 KB. It accepts only the service's own shapes: both roles, the known statuses, and an address on every slot except an empty one.
+- **Screens.** **Partner settings** and **Setup → Partners** share one model and read partner status when they open and after each change. A service that can't be reached, refuses the owner key or answers unexpectedly shows one unavailable state with **Refresh**, never empty partner sections. A slot that changed since it was shown (409) keeps what is shown with a note, and so does an address the service refuses (400).
+- **Status.** Partner state never feeds the shield. **Protection is on** covers browser blocking only.
+
 ## Privacy
 
-Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. The only network request Clearpath makes is the weekly list download. It keeps no history, counts or attempts.
+Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. Clearpath's network requests are the weekly list download and, once paired, requests to the user's own partner service for partner status and the changes the user makes. Neither carries a tab address. It keeps no history, counts or attempts.
 
 ## Install and uninstall
 
@@ -105,17 +118,18 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 - **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction is deferred. Partner alerts are in development ([#92](https://github.com/GloBoiVic/clearpath/issues/92)).
 - **Undelivered partner email.** A decision window starts when its email reaches the outbox, not when the mail server accepts it, so a long sending failure can let a request time out unseen ([#96](https://github.com/GloBoiVic/clearpath/issues/96)).
 - **Pasted addresses.** **Block a site** keeps only the host of a pasted address, so an address that points to one page blocks the whole site. Kept as a known issue ([#87](https://github.com/GloBoiVic/clearpath/issues/87)).
+- **Pairing once.** If the partner service's owner key changes, the screens show the service as unavailable, and the app can pair again only after `pairing.json` is deleted by hand.
 - **Signing.** An ad-hoc signature can change between builds. In the VM, rebuilding didn't ask for permission again.
 
 ## Code map
 
 | Path | What |
 |---|---|
-| `native/Sources/ClearpathCore` | Block list format and matching, the user's store, removals, community list |
+| `native/Sources/ClearpathCore` | Block list format and matching, the user's store, removals, community list, partner pairing and client |
 | `native/Sources/ClearpathBrowser` | Browser scripts, tab decisions, the monitor and the status report |
-| `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup and Leave Clearpath |
-| `app/` | Bundle resources: `Info.plist`, icon and block page |
-| `clearpath/` | The partner pairing service in Python, not yet connected to the app. `mail.py` holds partner addresses and SMTP delivery |
+| `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup, partner screens and Leave Clearpath |
+| `app/` | Bundle resources: `Info.plist`, icon and block page. The build also bundles `clearpath/partner-copy.json` |
+| `clearpath/` | The partner pairing service in Python and its approved copy. `mail.py` holds partner addresses and SMTP delivery, and `pairing_code.py` prints the code the app pairs with |
 | `scripts/vm/` | Helpers for driving a disposable VM |
 
 The adapter and registry shape in `Browsers.swift` follows [AppJail](https://github.com/devsemih/appjail) (MIT, Semih Aslan). Digital Habits' `dh-blocker` has no license, so only its ideas were used, not its code.

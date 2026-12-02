@@ -7,6 +7,7 @@ struct Panel: View {
     @ObservedObject var siteBlocks: SiteBlockModel
     let openBlockSite: () -> Void
     let openBlockedSites: () -> Void
+    let openPartners: () -> Void
     let openSetup: () -> Void
     let openUninstall: () -> Void
 
@@ -33,6 +34,7 @@ struct Panel: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             destination("Blocked sites", icon: "globe", action: openBlockedSites)
+            destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)
             destination("Set up protection", icon: "gearshape", action: openSetup)
             if SetupInstaller.runningFromApplications {
                 destination("Leave Clearpath", icon: "rectangle.portrait.and.arrow.right", action: openUninstall)

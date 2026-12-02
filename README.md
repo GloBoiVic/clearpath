@@ -20,6 +20,7 @@ This builds `artifacts/Clearpath.app`, ad-hoc signed, and changes nothing else. 
 - The shield shows **Protection is on** when every open supported browser is being checked and the community blocklist has loaded. Otherwise it says what's missing, such as a browser that needs permission or an open browser Clearpath can't check, like Firefox.
 - **Block a site** adds a domain and its subdomains at once. **Blocked sites** lists your blocks, the active community rules and pending removals. A removal applies seven days after you request it.
 - The community list is [HaGeZi's NSFW list](https://github.com/hagezi/dns-blocklists), downloaded once a week. Reddit, X and Tumblr stay open unless you block them.
+- **Partners** connects Clearpath once to your partner service with its pairing code, then invites a primary and a backup partner by email and asks to change an accepted one. Partner status never changes the shield.
 - **Leave Clearpath** removes the app, its login item, its block list and its Automation permissions after a typed sentence and a 60-second wait. It needs no administrator password.
 
 Your block list is in `~/Library/Application Support/Clearpath`.
@@ -36,7 +37,15 @@ swift test --package-path native --scratch-path artifacts/native-build
 
 ## Partner service (in development)
 
-`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins. It writes each email to a local outbox and, when given SMTP settings, sends it ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#partner-email)). Partner accountability is in development ([milestone](https://github.com/GloBoiVic/clearpath/milestone/2)), and the app doesn't connect to the service yet. Its tests still run with the Python suite.
+`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins. It writes each email to a local outbox and, when given SMTP settings, sends it ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#partner-email)). Partner accountability is in development ([milestone](https://github.com/GloBoiVic/clearpath/milestone/2)). The app pairs with the service and manages partners; removal requests and check-ins don't reach it yet. Its tests run with the Python suite.
+
+The pairing code is the service's public HTTPS origin, `#` and its owner key. Print it on the service's machine and paste it into **Partners** once:
+
+```sh
+python3 -m clearpath.pairing_code --state-dir <state folder> --public-origin https://<host>
+```
+
+Anyone with the code can manage your partners, so keep it nowhere else.
 
 ## Contributing
 
