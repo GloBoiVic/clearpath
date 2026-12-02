@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import smtplib
+import sqlite3
 import ssl
 import stat
 import sys
@@ -116,7 +117,45 @@ def failure(error):
         return "the mail server does not offer a secure login"
     if isinstance(error, (ssl.SSLError, ssl.CertificateError)):
         return "a secure connection to the mail server failed"
+    if isinstance(error, sqlite3.Error):
+        return "the service could not check or record a message"
     return "the mail server could not be reached"
+
+
+class SendAll:
+    """With no service state to consult: every message is wanted, and acceptance records nothing."""
+
+    @staticmethod
+    def wanted(_path, _recipient):
+        return True
+
+    @staticmethod
+    def accepted(_path, _recipient):
+        pass
+
+
+def queued(outbox):
+    """Each `.eml` waiting in the outbox with when it was written, oldest first.
+
+    Another thread may send a message while this reads, so one that disappears is left out.
+    """
+    found = []
+    for entry in outbox.iterdir():
+        if entry.is_symlink():
+            continue
+        if entry.suffix == ".eml" and entry.is_file():
+            found.append(entry)
+        elif entry.is_dir() and not entry.name.startswith("tmp"):
+            # A batch directory. publish_batch builds it under a temporary name first.
+            found.extend(path for path in entry.glob("*.eml")
+                         if path.is_file() and not path.is_symlink())
+    written = []
+    for path in found:
+        try:
+            written.append((path.stat().st_mtime_ns, path))
+        except FileNotFoundError:
+            pass
+    return sorted(written, key=lambda item: (item[0], str(item[1])))
 
 
 class Sender:
@@ -125,11 +164,19 @@ class Sender:
     Delivery is at least once. A crash after the server accepts a message and before its file
     is removed sends the same file again: the same text and the same single-use link, so a
     partner sees a repeated email and nothing else changes.
+
+    The gate decides, just before each send, whether a message is still wanted, and records each
+    acceptance. A message no longer wanted is removed unsent. Acceptance is recorded before the
+    file is removed, so a failed record sends the message again rather than losing the record.
     """
 
-    def __init__(self, config, outbox, context=None, log=None):
+    def __init__(self, config, outbox, context=None, log=None, gate=None):
         self.config = config
         self.outbox = outbox
+        self.gate = gate if gate is not None else SendAll()
+        # Whether the latest pass reached the server with no message left waiting after a
+        # refusal. None until the first pass ends.
+        self.ok = None
         self.context = context if context is not None else ssl.create_default_context()
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.log = log if log is not None else (lambda line: print(line, file=sys.stderr, flush=True))
@@ -137,17 +184,7 @@ class Sender:
         self.retry = {}
 
     def pending(self):
-        found = []
-        for entry in self.outbox.iterdir():
-            if entry.is_symlink():
-                continue
-            if entry.suffix == ".eml" and entry.is_file():
-                found.append(entry)
-            elif entry.is_dir() and not entry.name.startswith("tmp"):
-                # A batch directory. publish_batch builds it under a temporary name first.
-                found.extend(path for path in entry.glob("*.eml")
-                             if path.is_file() and not path.is_symlink())
-        return sorted(found, key=lambda path: (path.stat().st_mtime_ns, str(path)))
+        return [path for _, path in queued(self.outbox)]
 
     def prune(self):
         # An empty batch directory stays as a marker for seven days, so an outbox transaction
@@ -211,6 +248,10 @@ class Sender:
                     message, recipient = self.envelope(path)
                 except Exception:
                     message = None
+                if message is not None and not self.gate.wanted(path, recipient):
+                    path.unlink(missing_ok=True)
+                    self.retry.pop(path, None)
+                    continue
                 if message is not None:
                     try:
                         smtp.send_message(message, self.config.sender, [recipient])
@@ -221,6 +262,7 @@ class Sender:
                     self.retry[path] = (failures, time.monotonic() + backoff(failures))
                     refused += 1
                     continue
+                self.gate.accepted(path, recipient)
                 path.unlink()
                 self.retry.pop(path, None)
         return refused
@@ -239,11 +281,13 @@ class Sender:
             try:
                 refused = self.send_pending()
                 failures = 0
+                self.ok = not self.retry
                 if refused:
                     self.log(f"Email delivery failed: the mail server refused {refused} message(s)."
                              " Each is retried later, and other mail keeps sending.")
             except Exception as error:  # Every failure is retried and reported without detail.
                 failures += 1
+                self.ok = False
                 wait = backoff(failures)
                 self.log(f"Email delivery failed: {failure(error)}. Retrying in {wait} seconds.")
             stop.wait(wait)

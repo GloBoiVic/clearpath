@@ -180,6 +180,21 @@ final class PartnerClientResponseTests: XCTestCase {
         XCTAssertTrue(http.requests.allSatisfy { $0.hasPrefix("GET ") }, "nothing was posted")
     }
 
+    func test_reads_whether_partner_email_is_going_out_and_refuses_anything_else() async throws {
+        for (body, expected) in [(#"{"status":"sending"}"#, PartnerMail.sending),
+                                 (#"{"status":"failing"}"#, .failing), (#"{"status":"off"}"#, .off)] {
+            reply("200 OK", body)
+            let mail = try await client.mail()
+            XCTAssertEqual(mail, expected)
+        }
+        XCTAssertTrue(http.requests.allSatisfy { $0.hasPrefix("GET /mail HTTP/1.1\r\n") })
+        // An unknown or missing state is an unavailable service, never one that is sending.
+        for body in [#"{"status":"unknown"}"#, #"{"status":true}"#, "{}", #"{"sending":true}"#] {
+            reply("200 OK", body)
+            await XCTAssertThrows(.unavailable, body) { _ = try await self.client.mail() }
+        }
+    }
+
     func test_refuses_malformed_oversized_and_implausible_answers() async throws {
         let answers: [(String, String, String)] = [
             ("200 OK", empty, "text/html"),

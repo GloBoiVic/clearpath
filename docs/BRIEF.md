@@ -47,7 +47,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 - **Decisions.**
   - A removal request or a partner change is emailed to the accepted partners. A removal email names the requested site.
   - Opening the link only shows the request. The partner then taps **Approve** or **Deny**, so a mail scanner that opens the link decides nothing.
-  - The first valid response is final. With no response, the request applies after seven days on the service's clock.
+  - The first valid response is final. With no response, the request applies after seven days on the service's clock, counted from when the mail server accepted every partner's email, so a request whose email can't be sent stays blocked. The app's partner screens say when email isn't going out.
 - **Removal requests once paired.**
   - The service decides every removal request, whether or not a partner has accepted. With no accepted partner, nobody is emailed and the request applies after seven days on the service's clock.
   - **Blocked sites** shows a request as waiting for a partner, denied with the block kept, or removed.

@@ -179,6 +179,12 @@ class Decisions:
                 """)
             db.execute("COMMIT")
         self.clock = clock if clock is not None else trusted_clock(connect)
+        with closing(connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if "accepted_at" not in {column[1] for column in db.execute("PRAGMA table_info(decision_recipients)")}:
+                # When the mail server accepted this partner's decision email, on the decision clock.
+                db.execute("ALTER TABLE decision_recipients ADD COLUMN accepted_at REAL")
+                self.restart_windows(db)
 
     def submit(self, request_id, domain, origin):
         with closing(self.connect()) as db, db:
@@ -195,6 +201,41 @@ class Decisions:
                 f"{origin}/decision#{token}"))
         return True
 
+    def restart_windows(self, db):
+        """Upgrades requests from when a window started as its email reached the outbox.
+
+        That outbox entry shows nothing about acceptance, so every open request with a partner
+        starts again: an email no longer in the outbox counts as accepted now, and one still there
+        waits to be sent. A request with no partner keeps its deadline.
+        """
+        now = self.clock()
+        for request_id, role in db.execute(f"""
+            SELECT request_id, role FROM decision_recipients WHERE request_id IN ({PENDING})
+        """).fetchall():
+            if not (self.mail / request_id / (role + ".eml")).exists() and not db.execute(
+                "SELECT 1 FROM decision_mail WHERE request_id = ? AND role = ? AND expired = 0", (request_id, role)
+            ).fetchone():
+                db.execute("UPDATE decision_recipients SET accepted_at = ? WHERE request_id = ? AND role = ?",
+                           (now, request_id, role))
+        db.execute(f"""
+            UPDATE requests SET deadline = NULL
+            WHERE id IN ({PENDING}) AND id IN (SELECT request_id FROM decision_recipients)
+        """)
+        self.start_windows(db, now)
+
+    @staticmethod
+    def start_windows(db, now):
+        """A window starts once the mail server has accepted every remaining partner's email.
+
+        A partner whose email was accepted can decide before then. Until the last one is accepted
+        nothing can time out, so an email the server never took can't let a request apply.
+        """
+        db.execute(f"""
+            UPDATE requests SET deadline = ? WHERE id IN ({PENDING}) AND deadline IS NULL
+                AND NOT EXISTS (SELECT 1 FROM decision_recipients
+                                WHERE request_id = requests.id AND accepted_at IS NULL)
+        """, (now + LIFETIME,))
+
     def open(self, db, request_id, kind, domain, compose):
         partners = db.execute(
             "SELECT role, email FROM invites WHERE token_hash IS NULL AND expires_at IS NULL"
@@ -204,7 +245,7 @@ class Decisions:
                    (request_id, domain, deadline, kind))
         for role, address in partners:
             token = secrets.token_urlsafe(32)
-            db.execute("INSERT INTO decision_recipients VALUES (?, ?, ?, ?)",
+            db.execute("INSERT INTO decision_recipients (request_id, role, email, token_hash) VALUES (?, ?, ?, ?)",
                        (request_id, role, address, digest(token)))
             self.queue_mail(db, request_id, role, 0, compose(address, token))
 
@@ -255,7 +296,7 @@ class Decisions:
                 SELECT domain, change.role, change.current, change.email FROM requests
                 JOIN decision_recipients AS recipient ON id = recipient.request_id
                 LEFT JOIN partner_changes AS change ON id = change.request_id
-                WHERE token_hash = ? AND outcome = 'pending' AND deadline > ?
+                WHERE token_hash = ? AND outcome = 'pending' AND (deadline IS NULL OR deadline > ?)
             """, (digest(token), self.clock())).fetchone()
             if row is None:
                 return None
@@ -268,7 +309,7 @@ class Decisions:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""
                 SELECT id, kind FROM requests JOIN decision_recipients ON id = request_id
-                WHERE token_hash = ? AND outcome = 'pending' AND deadline > ?
+                WHERE token_hash = ? AND outcome = 'pending' AND (deadline IS NULL OR deadline > ?)
             """, (digest(token), self.clock())).fetchone()
             if row is None:
                 return False
@@ -308,11 +349,8 @@ class Decisions:
                    (role,))
         db.execute(f"DELETE FROM decision_recipients WHERE role = ? AND email = ? AND request_id IN ({PENDING})",
                    (role, current))
-        # A request whose only queued link was withdrawn starts its window now.
-        db.execute(f"""
-            UPDATE requests SET deadline = ? WHERE id IN ({PENDING}) AND deadline IS NULL
-                AND id NOT IN (SELECT request_id FROM decision_mail WHERE expired = 0)
-        """, (self.clock() + LIFETIME,))
+        # A request left waiting only on the replaced partner's email starts its window now.
+        self.start_windows(db, self.clock())
         copy = COPY["change"]
         self.queue_mail(db, request_id, "new-partner", 1,
                         invitation(role, email, f"{origin}/invite/{role}#{token}"))
@@ -346,6 +384,23 @@ class Decisions:
         self.deliver()
 
     @staticmethod
+    def recipient(db, request_id, role, address):
+        """Whether this address still receives this request's decision link."""
+        return db.execute("SELECT 1 FROM decision_recipients WHERE request_id = ? AND role = ? AND email = ?",
+                          (request_id, role, address)).fetchone() is not None
+
+    def accepted(self, request_id, role, address):
+        """Records that the mail server accepted a partner's decision email."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            now = self.clock()
+            db.execute("""
+                UPDATE decision_recipients SET accepted_at = ?
+                WHERE request_id = ? AND role = ? AND email = ? AND accepted_at IS NULL
+            """, (now, request_id, role, address))
+            self.start_windows(db, now)
+
+    @staticmethod
     def queue_mail(db, request_id, role, expired, mail):
         db.execute("INSERT INTO decision_mail VALUES (?, ?, ?, ?)",
                    (request_id, role, expired, mail.as_bytes()))
@@ -360,7 +415,4 @@ class Decisions:
                 publish_batch(self.mail / (request_id + suffix), db.execute("""
                     SELECT role, message FROM decision_mail WHERE request_id = ? AND expired = ?
                 """, (request_id, expired)))
-                if not expired:
-                    db.execute("UPDATE requests SET deadline = ? WHERE id = ? AND deadline IS NULL",
-                               (self.clock() + LIFETIME, request_id))
                 db.execute("DELETE FROM decision_mail WHERE request_id = ? AND expired = ?", (request_id, expired))

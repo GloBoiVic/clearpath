@@ -43,7 +43,10 @@
     "unavailableTitle": "Partner service unavailable",
     "unavailableUnreachable": "Clearpath can’t reach the partner service, so it can’t show your partners. Check your connection, then refresh.",
     "unavailableRefused": "The partner service no longer accepts this Mac’s pairing code, so Clearpath can’t show your partners.",
-    "unavailablePairing": "Clearpath can’t read its pairing with the partner service, so it can’t show your partners."
+    "unavailablePairing": "Clearpath can’t read its pairing with the partner service, so it can’t show your partners.",
+    "mailTitle": "Partner email isn’t going out",
+    "mailFailing": "The partner service can’t send email right now, so invitations, requests and alerts are waiting unsent. A request’s seven days start only once its email is sent. The service’s log says why.",
+    "mailOff": "The partner service has no email account set up, so invitations, requests and alerts are waiting unsent. A request’s seven days start only once its email is sent."
   },
   "missedCheckIn": {
     "subject": "Clearpath hasn't checked in",

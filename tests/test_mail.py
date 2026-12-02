@@ -20,9 +20,13 @@ import time
 import unittest
 from unittest.mock import patch
 
+from urllib.parse import urlsplit
+from uuid import uuid4
+
 from clearpath import mail
-from clearpath.decisions import message, publish_batch
+from clearpath.decisions import LIFETIME, message, publish_batch
 from clearpath.mail import Config, ConfigError, Sender, address, failure, load_config
+from clearpath.partners import STALE, Pairing
 
 
 USERNAME = "fixture-user@example.test"
@@ -202,9 +206,9 @@ class MailTestCase(unittest.TestCase):
     def config(self, server, *, security="starttls", password=PASSWORD):
         return Config("127.0.0.1", server.server_address[1], security, USERNAME, SENDER, password)
 
-    def sender(self, server, *, log=None, **options):
+    def sender(self, server, *, log=None, gate=None, **options):
         return Sender(self.config(server, **options), self.outbox,
-                      ssl.create_default_context(cafile=str(self.ca)), log)
+                      ssl.create_default_context(cafile=str(self.ca)), log, gate)
 
     def queue(self, name, to="partner@example.test", body="Open the link.\n\nhttps://example.test/x#token"):
         path = self.outbox / name
@@ -471,6 +475,142 @@ class RetryLoopTests(MailTestCase):
         self.assertEqual(server.received, [])
 
 
+ORIGIN = "https://partners.example.test"
+DAY = 24 * 60 * 60
+
+
+class GateTests(MailTestCase):
+    """The service's send gate with real SMTP delivery: what may go out, and what acceptance starts."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = 2_000_000_000
+        self.pairing = Pairing(self.state, clock=lambda: self.now)
+        self.decisions = self.pairing.decisions
+
+    def received(self, server):
+        return [(recipients[0], email.message_from_bytes(data, policy=policy.default)["Subject"])
+                for _, recipients, data in server.received]
+
+    def link(self, path):
+        body = email.message_from_bytes(path.read_bytes()).get_payload(decode=True).decode()
+        return urlsplit(body.strip().splitlines()[-1])
+
+    def partner(self, role, name):
+        self.assertTrue(self.pairing.invite(role, name + "@example.test", 0, ORIGIN))
+        invitation = next(self.outbox.glob("*.eml"))
+        self.assertTrue(self.pairing.accept(role, self.link(invitation).fragment))
+        invitation.unlink()
+
+    def deadline(self, request_id):
+        with self.pairing.connect() as db:
+            return db.execute("SELECT deadline FROM requests WHERE id = ?", (request_id,)).fetchone()[0]
+
+    def removal(self):
+        request_id = str(uuid4())
+        self.assertTrue(self.decisions.submit(request_id, "blocked.example", ORIGIN))
+        self.decisions.advance(ORIGIN)
+        return request_id
+
+    def outcome(self, request_id):
+        self.decisions.advance(ORIGIN)
+        return self.decisions.status(request_id)["outcome"]
+
+    def test_a_failing_send_neither_starts_nor_runs_out_the_window(self):
+        self.partner("primary", "primary")
+        self.partner("backup", "backup")
+        request_id = self.removal()
+        server = self.fixture()
+        for _ in range(3):
+            with self.assertRaises(smtplib.SMTPAuthenticationError):
+                self.sender(server, gate=self.pairing, password="wrong-password-value").send_pending()
+            self.now += 10 * DAY
+            self.assertEqual(self.outcome(request_id), "pending")
+        self.assertIsNone(self.deadline(request_id))
+        self.assertEqual(server.received, [])
+        self.assertEqual(self.sender(server, gate=self.pairing).send_pending(), 0)
+        self.assertEqual(self.deadline(request_id), self.now + LIFETIME)
+        self.now += LIFETIME - 1
+        self.assertEqual(self.outcome(request_id), "pending")
+        self.now += 1
+        self.assertEqual(self.outcome(request_id), "timed_out")
+
+    def test_a_refused_partner_email_holds_the_window_until_it_is_accepted(self):
+        self.partner("primary", "primary")
+        self.partner("backup", "backup")
+        request_id = self.removal()
+        server = self.fixture(fail_data=1)
+        sender = self.sender(server, gate=self.pairing)
+        self.assertEqual(sender.send_pending(), 1)
+        self.assertEqual(len(server.received), 1)
+        self.assertIsNone(self.deadline(request_id))
+        self.now += 10 * DAY
+        self.assertEqual(self.outcome(request_id), "pending")
+        sender.retry = {path: (1, 0) for path in sender.retry}  # Due now.
+        self.assertEqual(sender.send_pending(), 0)
+        self.assertEqual(self.deadline(request_id), self.now + LIFETIME)
+
+    def test_mail_queued_for_a_replaced_partner_is_withdrawn_when_sending_recovers(self):
+        self.partner("primary", "old")
+        self.partner("backup", "backup")
+        checks = self.pairing.check_ins
+        checks.receive(checks.revision(), True)
+        self.now += DAY
+        checks.advance()
+        request_id = self.removal()
+        # Sending is down while the backup approves replacing the old primary partner.
+        self.assertTrue(self.decisions.change_partner("primary", "new@example.test",
+                                                       self.pairing.status()["primary"]["revision"], ORIGIN))
+        self.decisions.advance(ORIGIN)
+        change = next(path for path in self.outbox.glob("*/backup.eml")
+                      if email.message_from_bytes(path.read_bytes())["Subject"] == "Clearpath partner change request")
+        self.assertTrue(self.decisions.decide(self.link(change).fragment, "approved", ORIGIN))
+        server = self.fixture()
+        self.assertEqual(self.sender(server, gate=self.pairing).send_pending(), 0)
+        self.assertEqual(self.remaining(), [])
+        old = sorted(subject for recipient, subject in self.received(server) if recipient == "old@example.test")
+        # The old partner hears only that they were replaced: no alert, no removal link naming a
+        # site, and no link to the change request that has already been decided.
+        self.assertEqual(old, ["Clearpath partner changed"])
+        self.assertIn(("backup@example.test", "Clearpath hasn't checked in"), self.received(server))
+        self.assertIn(("backup@example.test", "Clearpath site removal request"), self.received(server))
+        # The backup's email was the last one the removal waited on.
+        self.assertEqual(self.deadline(request_id), self.now + LIFETIME)
+
+    def test_mail_status_says_failing_until_sending_is_known_to_work(self):
+        self.assertEqual(self.pairing.mail_status(None), "off")
+        server = self.fixture()
+        broken = self.sender(server, gate=self.pairing, password="wrong-password-value", log=lambda _: None)
+        self.assertEqual(self.pairing.mail_status(broken), "failing")
+        self.queue("invite.eml")
+        with patch.object(mail, "FIRST_WAIT", 0.02), patch.object(mail, "LONGEST_WAIT", 0.02):
+            stop = broken.start()
+            deadline = time.monotonic() + 10
+            while broken.ok is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            stop.set()
+        self.assertEqual(self.pairing.mail_status(broken), "failing")
+        working = self.sender(server, gate=self.pairing)
+        with patch.object(mail, "IDLE", 0.02):
+            stop = working.start()
+            self.addCleanup(stop.set)
+            deadline = time.monotonic() + 10
+            while working.ok is not True and time.monotonic() < deadline:
+                time.sleep(0.01)
+        self.assertEqual(self.pairing.mail_status(working), "sending")
+        stop.set()
+        # Whatever the sender last said, mail left waiting this long means sending isn't working.
+        stale = self.queue("later.eml")
+        os.utime(stale, (time.time() - STALE - 1,) * 2)
+        self.assertEqual(self.pairing.mail_status(working), "failing")
+        stale.unlink()
+        self.assertEqual(self.pairing.mail_status(working), "sending")
+        # So does mail the service couldn't write to the outbox.
+        with self.pairing.connect() as db:
+            db.execute("INSERT INTO check_in_mail VALUES ('window', 'primary', 'p@example.test', 'missed')")
+        self.assertEqual(self.pairing.mail_status(working), "failing")
+
+
 # The real service, with the fixture CA as its only trusted root.
 SERVICE = """
 import functools, ssl, sys
@@ -557,6 +697,48 @@ class ServiceTests(MailTestCase):
         self.assert_no_secrets(start + output)
         self.assertEqual(server.received, [])
         self.assertEqual(len(self.remaining()), 1)
+
+    def mail_status(self, port):
+        connection = HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            connection.request("GET", "/mail", headers={
+                "Authorization": "Bearer " + (self.state / "owner-key").read_text()})
+            result = connection.getresponse()
+            self.assertEqual(result.status, 200)
+            return json.loads(result.read())["status"]
+        finally:
+            connection.close()
+
+    def assert_mail_status(self, password, expected):
+        server = self.fixture()
+        process = self.start_service(server, password=password)
+        start = process.stdout.readline()
+        port = int(re.fullmatch(r"Pairing service listening at http://127\.0\.0\.1:(\d+)\n", start)[1])
+        # With nothing to send, the first pass needs no server, so the status starts as `sending`.
+        # A `failing` read later comes from the server, not from the sender not having run yet.
+        deadline = time.monotonic() + 10
+        while self.mail_status(port) != "sending" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.mail_status(port), "sending")
+        self.assertEqual(self.invite(port, "invited@example.test"), 201)
+        # Read the status only once the sender has tried the server with the invitation. It
+        # waits up to IDLE (10 seconds) between passes.
+        deadline = time.monotonic() + 30
+        while (not server.logins or expected == "sending" and self.remaining()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        deadline = time.monotonic() + 10
+        status = self.mail_status(port)
+        while status != expected and time.monotonic() < deadline:
+            time.sleep(0.05)
+            status = self.mail_status(port)
+        self.assertEqual(status, expected)
+        self.stop(process)
+
+    def test_the_service_says_its_email_is_going_out_once_mail_is_accepted(self):
+        self.assert_mail_status(PASSWORD, "sending")
+
+    def test_the_service_says_its_email_is_failing_after_a_refused_login(self):
+        self.assert_mail_status("wrong-password-value", "failing")
 
     def test_an_unsafe_configuration_stops_startup_without_revealing_it(self):
         server = self.fixture()
