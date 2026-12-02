@@ -420,6 +420,8 @@ final class SiteRemovalFileTests: XCTestCase {
             #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"denied","problem":"disputed","rule":"custom","submitted":true}"#,
             #"{"applied":false,"deadline":"2026-01-01T00:00:00Z","domain":"example.org","id":"\#(id)","problem":"unknown","rule":"custom"}"#,
             #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"pending","problem":"gone","rule":"custom","submitted":true}"#,
+            // An unknown request the service never confirmed: only a confirmed request can be unknown.
+            #"{"applied":false,"domain":"example.org","id":"\#(id)","outcome":"pending","problem":"unknown","rule":"custom"}"#,
         ]
         for entry in entries {
             try write(entry)
@@ -456,7 +458,10 @@ final class SiteRemovalFileTests: XCTestCase {
             XCTAssertEqual($0 as? ClearpathError, .refused("The pending request list is full."))
         }
         let stuck = try XCTUnwrap(store.removals().first)
+        // Never confirmed, so it can't be unknown to the service, only disputed.
         try store.recordPartnerProblem(stuck.id, .unknown)
+        XCTAssertNil(try store.removals().first?.problem)
+        try store.recordPartnerProblem(stuck.id, .disputed)
         try store.closeRemoval(stuck.id)
         XCTAssertEqual(try store.removals().filter { !$0.finished }.count, RuleStore.pendingLimit - 1)
         XCTAssertNoThrow(try store.requestRemoval("extra.example", rule: .custom, now: Date()))
@@ -477,6 +482,9 @@ final class SiteRemovalFileTests: XCTestCase {
         backoff.failed(id, now: 0)
         backoff.keep([])
         XCTAssertTrue(backoff.due(id, now: 1))
+        let before = RemovalBackoff.now
+        XCTAssertGreaterThan(before, 0)
+        XCTAssertGreaterThanOrEqual(RemovalBackoff.now, before)
     }
 
     func test_only_an_answer_about_this_exact_request_counts() throws {

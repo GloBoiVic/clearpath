@@ -91,6 +91,7 @@ public struct SiteRemoval: Codable, Equatable, Identifiable, Sendable {
                 ? outcome != .cancelled && (applied == (outcome == .approved || outcome == .timedOut))
                     && (submitted || outcome == .pending || outcome == .closed)
                     && (problem == nil ? outcome != .closed : outcome == .pending || outcome == .closed)
+                    && (problem != .unknown || submitted)
                 : !submitted && problem == nil && (outcome == .pending || (outcome == .cancelled && !applied)))
         guard consistent else {
             throw DecodingError.dataCorruptedError(forKey: .outcome, in: values, debugDescription: "Inconsistent request")
@@ -329,8 +330,11 @@ public final class RuleStore: @unchecked Sendable {
     func recordPartnerProblem(_ id: UUID, _ problem: RemovalProblem) throws {
         try withLock {
             var requests = try removals()
-            guard let index = requests.firstIndex(where: { $0.id == id && $0.partnerDecides && !$0.finished }),
-                  requests[index].problem != problem else { return }
+            guard paired(),
+                  let index = requests.firstIndex(where: { $0.id == id && $0.partnerDecides && !$0.finished }),
+                  requests[index].problem != problem,
+                  // Only a request the service confirmed can be unknown to it.
+                  problem != .unknown || requests[index].submitted else { return }
             requests[index].problem = problem
             try save(requests)
         }

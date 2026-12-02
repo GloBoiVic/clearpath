@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 extension PartnerClient {
@@ -48,11 +49,14 @@ extension PartnerClient {
 
 /// When to ask the partner service again about a request whose answers keep failing: a minute
 /// after the first failure, doubling to an hour. Kept in memory only, so the app asks again at
-/// once after a restart. Times are seconds on the system's uptime clock, which a change to the
-/// Mac's clock doesn't move.
+/// once after a restart. Times are seconds on a monotonic clock that counts sleep, which a change
+/// to the Mac's clock doesn't move.
 final class RemovalBackoff: @unchecked Sendable {
     static let firstWait: TimeInterval = 60
     static let longestWait: TimeInterval = 60 * 60
+
+    /// Seconds on Darwin's `CLOCK_MONOTONIC`, which keeps counting while the Mac sleeps.
+    static var now: TimeInterval { TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC)) / 1_000_000_000 }
 
     private let lock = NSLock()
     private var entries: [UUID: (failures: Int, next: TimeInterval)] = [:]
@@ -94,8 +98,9 @@ extension RuleStore {
     /// list changed.
     @discardableResult
     public func reconcilePartnerRemovals(allowLoopbackHTTP: Bool = false,
-                                         now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+                                         now: TimeInterval? = nil,
                                          ignoringBackoff: Bool = false) async -> Bool {
+        let now = now ?? RemovalBackoff.now
         guard let open = try? removals().filter({ $0.partnerDecides && !$0.finished }) else { return false }
         removalBackoff.keep(Set(open.map(\.id)))
         guard !open.isEmpty, let pairing = try? partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP) else { return false }
