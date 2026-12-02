@@ -57,19 +57,19 @@ Anything else says **Protection is incomplete** and names the problem. It shows 
 | File | Holds |
 |---|---|
 | `policy.json` | `adult` (the community list), `custom` (the user's blocks), `allow` (exceptions to the adult list) |
-| `site-removals.json` | Removal requests and their deadlines |
+| `site-removals.json` | Removal requests: their deadlines before pairing, and what the partner service reported after |
 | `community-list.json` | When the community list last loaded, and its version |
 | `pairing.json` | The partner service's origin and owner key, once paired (see [Partners](#partners)) |
 
 Every write takes an exclusive lock on the folder, validates the whole edited list, writes beside the target, flushes and renames into place. A crash leaves the previous file, and nothing is written through a symbolic link. The first read creates an empty list. A list that exists but can't be read is reported and never replaced. A list with fewer community rules than the minimum counts as not loaded: status is incomplete and the community list downloads again at once. Leave Clearpath closes the store before deleting its folder, so nothing recreates it. The app notices edits made outside it and reloads within 2 s.
 
 - **Adding** a block applies at once. Adding one of the user's own sites again cancels its removal request if that hasn't applied.
-- **Removing** a block applies seven days after the request, on this Mac's clock. A custom block is deleted; an adult-list rule gets an exception. Up to 32 requests can be pending.
+- **Removing** a block applies seven days after the request, on this Mac's clock, until the app is paired. Once paired, the partner service decides ([Removal requests](#removal-requests)). A custom block is deleted; an adult-list rule gets an exception. Up to 32 requests can be pending.
 - **The community list** is HaGeZi's NSFW list, fetched once a week. It is one anonymous HTTPS request with no redirects, cookies, cache or credentials. A list that is malformed, outside its size limits (25,000 to 200,000 names, 4 MB), older than the current one (unless the block list has lost its community rules), or that changes more than a quarter at once is refused, and the last good list stays. Reddit, X and Tumblr are left out so the user can choose them. A failed update retries hourly.
 
 ## Partners
 
-Partner accountability is in development. The app pairs once with the partner service in `clearpath/`, manages partners and checks in. Removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)) don't reach the service yet.
+Partner accountability is in development. The app pairs once with the partner service in `clearpath/`, manages partners, checks in and sends removal requests.
 
 - **Pairing.** The pairing code is the service's HTTPS origin, `#` and its owner key, printed on the service's machine by `python3 -m clearpath.pairing_code`. **Connect** checks the code with the service before saving it, so a code that is refused or can't be checked saves nothing. Once a pairing exists, a new code is never sent anywhere. `PartnerPairing` accepts only an origin written as `https://host` with an optional port: no credentials, path, query or fragment. `http://127.0.0.1:<port>` is accepted only when a test asks for it, or in the build for the disposable-VM check, which is compiled with `-DCLEARPATH_LOOPBACK_PARTNER_SERVICE` ([TESTING.md](TESTING.md#partner-screens-in-the-vm)). `build.sh` and CI never set that switch, so the shipping app never accepts HTTP.
 - **Stored once.** The pairing is saved in `pairing.json`, mode 0600, and never replaced. The screens offer no way to unpair or pair with another service, so a weak moment can't point the app elsewhere. A pairing file that can't be read, isn't private to the user or isn't valid is reported and kept. Leave Clearpath deletes it with the folder. The owner key never appears in a description, log or status text.
@@ -80,9 +80,20 @@ Partner accountability is in development. The app pairs once with the partner se
 - **Alerts.** The service emails the accepted partners when 24 hours pass with no check-in, and when every check-in for 24 hours reported incomplete protection. That second alert is checked as each check-in arrives, so a Mac that is off gets the missed-check-in alert instead. It is sent once per stretch, and a complete check-in ends the stretch. A gap with no check-ins doesn't end it. The first accepted partner gets a full 24 hours before either alert.
 - **Weekly note.** Every seven days while a partner is accepted, the service emails a note that says only whether Clearpath checked in during the last seven days. It is sent by the service, so a stopped service stops the note, which is how partners notice. After a stopped service, one note covers the last seven days.
 
+### Removal requests
+
+Whether a pairing exists decides who rules on a removal. `RuleStore` checks for `pairing.json` under the folder lock, so the check can't race a pairing being saved. A pairing that exists but can't be read, or whose presence can't be checked, counts as paired.
+
+- **Before pairing,** a request gets a deadline seven days out on this Mac's clock, and `applyDueRemovals` applies it once that passes.
+- **Once paired,** a request has no deadline, and only the partner service's answer applies it. Saving the pairing cancels open requests that had a deadline, and `applyDueRemovals` cancels any it still finds while a pairing exists, so none applies on this Mac's clock.
+- **Sending.** **Request removal** saves the request first, then `reconcilePartnerRemovals` sends `POST /requests/site-removal` with a random lowercase v4 UUID and the domain. The app runs it again every minute while a request is open, and when **Blocked sites** opens or refreshes. Until the service confirms it, the request is sent again; the service treats a repeat with the same id and domain as a status check. Once confirmed, the app asks `GET /requests/site-removal/<id>`.
+- **Outcomes.** Only a 200 JSON answer with the same id, the same domain and one of `pending`, `approved`, `denied` or `timed_out` counts. `approved` and `timed_out` apply the removal and mark it applied in one locked step; `denied` closes the request and keeps the block. The seven days of a `timed_out` answer are counted on the service's clock.
+- **Failing closed.** No pairing, an unreadable pairing, a service that can't be reached, a refused owner key (401), an id the service holds for another site (409), an unknown id (404), any other answer, or a reply about another request leaves the request open and the block in place. A combination of saved fields the app never writes, such as an approval that wasn't applied, makes `site-removals.json` unreadable, so nothing applies.
+- **Adding a site back** drops its open request on this Mac only. The service still holds it and partners may still answer, but nothing applies a request the Mac no longer has.
+
 ## Privacy
 
-Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. Clearpath's network requests are the weekly list download and, once paired, requests to the user's own partner service for partner status, the changes the user makes and the hourly check-in. None carries a tab address. It keeps no history, counts or attempts.
+Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. Clearpath's network requests are the weekly list download and, once paired, requests to the user's own partner service for partner status, the changes the user makes, the hourly check-in, and removal requests and their outcomes. A removal request carries the requested site and a random id. None carries a tab address. It keeps no history, counts or attempts.
 
 ## Install and uninstall
 
@@ -120,7 +131,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 - **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core. On the trial Mac, about 47 MB and 0.5% of one core on average once the list had loaded, with a peak of about 180 MB at install.
 - **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. The two-day trial reported no problems, but no blocked sites were opened there, so it didn't really exercise this.
 - **Coverage.** Firefox and other browsers can't be checked. Brave's Tor windows are left as they are and their protection is unverified.
-- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction is deferred. Once paired, partners hear after 24 hours without a check-in or of incomplete protection. A check-in is the app's own report, so a user with the owner key from `pairing.json` could send check-ins without Clearpath running.
+- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Before pairing, moving the Mac's clock forward shortens the seven-day wait; once paired, only the service's clock counts. Deleting `pairing.json` by hand puts new requests back on the Mac's clock, though requests made while paired then never apply. Honest status is the counterweight. Stronger removal friction is deferred. Once paired, partners hear after 24 hours without a check-in or of incomplete protection. A check-in is the app's own report, so a user with the owner key from `pairing.json` could send check-ins without Clearpath running.
 - **Undelivered partner email.** A decision window starts when its email reaches the outbox, not when the mail server accepts it, so a long sending failure can let a request time out unseen ([#96](https://github.com/GloBoiVic/clearpath/issues/96)).
 - **Pasted addresses.** **Block a site** keeps only the host of a pasted address, so an address that points to one page blocks the whole site. Kept as a known issue ([#87](https://github.com/GloBoiVic/clearpath/issues/87)).
 - **Pairing once.** If the partner service's owner key changes, the screens show the service as unavailable, and the app can pair again only after `pairing.json` is deleted by hand.
@@ -130,7 +141,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 
 | Path | What |
 |---|---|
-| `native/Sources/ClearpathCore` | Block list format and matching, the user's store, removals, community list, partner pairing and client |
+| `native/Sources/ClearpathCore` | Block list format and matching, the user's store, removals, community list, partner pairing, client and removal requests |
 | `native/Sources/ClearpathBrowser` | Browser scripts, tab decisions, the monitor and the status report |
 | `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup, partner screens, the hourly check-in and Leave Clearpath |
 | `app/` | Bundle resources: `Info.plist`, icon and block page. The build also bundles `clearpath/partner-copy.json` |

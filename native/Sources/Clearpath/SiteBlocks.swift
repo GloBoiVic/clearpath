@@ -16,7 +16,22 @@ struct SiteRules {
 
 extension SiteRemoval {
     var status: String {
-        applied ? "Removed" : "Applies \(deadline.formatted(date: .abbreviated, time: .shortened))"
+        if applied { return "Removed" }
+        switch outcome {
+        case .denied: return "Denied, still blocked"
+        case .cancelled: return "Cancelled when you paired"
+        case .pending, .approved, .timedOut: break
+        }
+        if let deadline { return "Applies \(deadline.formatted(date: .abbreviated, time: .shortened))" }
+        return submitted ? "Waiting for a partner" : "Waiting to reach the partner service"
+    }
+
+    /// What Request removal says once the request is saved.
+    var requestedMessage: String {
+        guard partnerDecides else { return "Removal requested for \(domain). It applies in seven days." }
+        return submitted
+            ? "Removal requested for \(domain). Your partners decide, or it applies after seven days with no answer."
+            : "Removal requested for \(domain). Clearpath will send it when it can reach the partner service."
     }
 }
 
@@ -31,20 +46,33 @@ final class SiteBlockModel: ObservableObject {
     @Published private(set) var removalMessage: String?
 
     private let store: RuleStore?
+    private let allowLoopbackHTTP: Bool
     /// Runs after the block list changes, so protection picks it up at once.
     var onPolicyChange: (() -> Void)?
 
-    init(store: RuleStore?) {
+    /// `allowLoopbackHTTP` is for tests and the VM-check build only, as in `PartnerModel`.
+    init(store: RuleStore?, allowLoopbackHTTP: Bool = false) {
         self.store = store
+        self.allowLoopbackHTTP = allowLoopbackHTTP
     }
 
-    var pendingCount: Int? { requests?.filter { !$0.applied }.count }
+    var pendingCount: Int? { requests?.filter { !$0.finished }.count }
 
+    /// With `includeRequests`, also asks the partner service about open requests it decides.
     func refresh(includeRequests: Bool = false) async {
         guard !busy else { return }
         busy = true
         await readRules()
-        if includeRequests { await readRequests() }
+        if includeRequests {
+            // The last request's note may be out of date, such as one saying it isn't sent yet.
+            removalMessage = nil
+            await readRequests()
+            if await reconcile() {
+                onPolicyChange?()
+                await readRules()
+            }
+            await readRequests()
+        }
         busy = false
     }
 
@@ -94,12 +122,29 @@ final class SiteBlockModel: ObservableObject {
             Result { try store.requestRemoval(domain, rule: rule, now: Date()) }
         }.value
         switch result {
-        case .success: removalMessage = "Removal requested for \(domain). It applies in seven days."
+        case .success(var request):
+            if request.partnerDecides, !request.submitted {
+                if await reconcile() { onPolicyChange?(); await readRules() }
+                let id = request.id
+                request = await Task.detached(priority: .userInitiated) {
+                    try? store.removals().first { $0.id == id }
+                }.value ?? request
+            }
+            removalMessage = request.requestedMessage
         case .failure(let error):
             removalMessage = (error as? ClearpathError)?.description ?? "Clearpath couldn’t request this removal."
         }
         await readRequests()
         busy = false
+    }
+
+    /// Returns whether the block list changed.
+    private func reconcile() async -> Bool {
+        guard let store else { return false }
+        let allowLoopbackHTTP = allowLoopbackHTTP
+        return await Task.detached(priority: .userInitiated) {
+            await store.reconcilePartnerRemovals(allowLoopbackHTTP: allowLoopbackHTTP)
+        }.value
     }
 
     private func readRequests() async {
@@ -237,7 +282,7 @@ struct BlockedSitesView: View {
     }
 
     private func domains(_ names: [String], rule: RemovalRule) -> some View {
-        let pending = Set(model.requests?.filter { !$0.applied && $0.rule == rule }.map(\.domain) ?? [])
+        let pending = Set(model.requests?.filter { !$0.finished && $0.rule == rule }.map(\.domain) ?? [])
         return ForEach(names, id: \.self) { domain in
             HStack {
                 Text(domain).textSelection(.enabled)

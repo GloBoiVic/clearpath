@@ -33,7 +33,7 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 **Status.** The menu-bar shield says **Protection is on** only when every open supported browser is being checked and the community list has loaded. Otherwise it names what is missing and how to fix it, such as a browser that needs Automation permission.
 
-**The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock. Adding one of the user's own sites again cancels its request.
+**The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock, until the app is paired with a partner service. Once paired, the service decides ([below](#in-development-partner-accountability)). Adding one of the user's own sites again cancels its request.
 
 **Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, its login item, its block list and its Automation permissions. No administrator password is needed.
 
@@ -41,13 +41,19 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 ## In development: partner accountability
 
-Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The app pairs once with the partner service in `clearpath/` and invites and changes partners from **Partner settings** and **Setup → Partners** ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). The app checks in with the service ([#92](https://github.com/GloBoiVic/clearpath/issues/92)). Removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)) don't reach the service yet.
+Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The app pairs once with the partner service in `clearpath/` and invites and changes partners from **Partner settings** and **Setup → Partners** ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). It checks in with the service ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) and, once paired, sends it removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)).
 
 - **Partners.** A primary partner and an optional, strongly recommended backup, invited by email. Partners need no account.
 - **Decisions.**
   - A removal request or a partner change is emailed to the accepted partners. A removal email names the requested site.
   - Opening the link only shows the request. The partner then taps **Approve** or **Deny**, so a mail scanner that opens the link decides nothing.
-  - The first valid response is final. With no response, the request applies after seven days.
+  - The first valid response is final. With no response, the request applies after seven days on the service's clock.
+- **Removal requests once paired.**
+  - The service decides every removal request, whether or not a partner has accepted. With no accepted partner, nobody is emailed and the request applies after seven days on the service's clock.
+  - **Blocked sites** shows a request as waiting for a partner, denied with the block kept, or removed.
+  - When the service can't be reached, refuses the pairing or answers unexpectedly, the request stays open and the block stays. The app never applies a removal on its own clock while paired.
+  - Requests made before pairing are cancelled when the app pairs, and can be made again.
+  - Adding one of the user's own sites again cancels its request on the Mac only. A partner who answers later changes nothing.
 - **Changing partners.**
   - An accepted partner is replaced through that approval, from the other partner or the one being replaced, and the replaced partner is told.
   - A replaced partner's open links stop working when the change applies. Requests still open then wait for the remaining partner or seven days.
@@ -62,7 +68,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - The person who uses Clearpath hosts the service and its email account, at $0 ([#24](https://github.com/GloBoiVic/clearpath/issues/24)).
   - With deliberate effort they could stop the service or read a partner's link. The weekly note makes a stopped service visible.
   - A check-in reports what the app says. With the owner key from the Mac, they could also send check-ins that say protection is complete without Clearpath running.
-- **Without a partner,** removals wait seven days on the Mac's clock, and nobody is told when Clearpath is removed.
+- **Without a partner service,** removals wait seven days on the Mac's clock. Without a partner, nobody is told when Clearpath is removed.
 - **Leaving Clearpath with a partner** is open ([#22](https://github.com/GloBoiVic/clearpath/issues/22)). The earlier direction is that a clean uninstall stays possible and partners are told.
 
 ## Deferred
@@ -82,7 +88,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 ## Data
 
 - **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
-- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, and the app checks in with it hourly. Nothing else. Partner accountability will add removal requests, as described above.
+- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, and it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided. Nothing else.
 
 ## Done when
 
