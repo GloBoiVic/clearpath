@@ -75,6 +75,9 @@ class PartnerChanges(unittest.TestCase):
         return self.owner("POST", f"/partners/{role}/change",
                           {"email": name + "@example.test", "revision": revision})[0]
 
+    def remove(self, role, revision):
+        return self.owner("POST", f"/partners/{role}/remove", {"revision": revision})[0]
+
     def all_mail(self):
         return [email.message_from_bytes(path.read_bytes()) for path in self.mail.rglob("*.eml")]
 
@@ -306,6 +309,193 @@ class PartnerChanges(unittest.TestCase):
         self.now += 1
         self.assertEqual(self.slots()["primary"]["email"], "mine@example.test")
         self.assertEqual(set(self.notices(self.change_id())), {"new-partner", "replaced-partner"})
+
+    def test_other_partner_approves_removing_the_backup_and_its_links_die(self):
+        self.partner("primary", "primary")
+        self.partner("backup", "old")
+        self.assertEqual(self.finish(False), 201)
+        revision = self.slots()["backup"]["revision"]
+        removal_id = str(uuid4())
+        self.assertEqual(self.removal(removal_id), "pending")
+        old_removal = self.link("old", "Clearpath site removal request")
+
+        self.assertEqual(self.request("POST", "/partners/backup/remove", {"revision": revision})[0], 401)
+        self.assertEqual(self.owner("POST", "/partners/backup/remove", {"revision": "1"})[0], 400)
+        self.assertEqual(self.owner("POST", "/partners/backup/remove",
+                                    {"revision": revision, "email": "x@example.test"})[0], 400)
+        self.assertEqual(self.remove("backup", revision - 1), 409)
+        self.assertEqual(self.remove("backup", revision), 201)
+        # One partner change or removal is open at a time.
+        self.assertEqual(self.remove("backup", revision), 409)
+        self.assertEqual(self.change("primary", "other", self.slots()["primary"]["revision"]), 409)
+        slots = self.slots()
+        self.assertEqual(slots["backup"]["status"], "accepted")
+        self.assertEqual(slots["backup"]["change"], {"remove": True, "outcome": "pending"})
+
+        old_request = self.link("old", "Clearpath partner removal request")
+        primary_request = self.link("primary", "Clearpath partner removal request")
+        self.assertEqual(primary_request.path, "/partner-removal")
+        content = next(m for m in self.all_mail() if m["Subject"] == "Clearpath partner removal request")
+        self.assertIn("remove the backup partner old@example.test, with nobody in their place",
+                      content.get_payload(decode=True).decode())
+        status, page = self.request("GET", "/partner-removal")
+        self.assertEqual(status, 200)
+        self.assertIn("Review partner removal", page)
+        self.assertIn('data-kind="partner-removal"', page)
+        self.assertEqual(self.preview(primary_request), (200, {"role": "backup", "current": "old@example.test"}))
+
+        status, page = self.vote(primary_request, "approve")
+        self.assertEqual(status, 200)
+        self.assertIn("Request approved", page)
+        # The emptied slot keeps its revision, so the next partner's revisions continue from it.
+        self.assertEqual(self.slots()["backup"], {"status": "empty", "revision": revision})
+        self.assertEqual(self.slots()["primary"]["status"], "accepted")
+        notices = self.notices(self.change_id())
+        self.assertEqual(set(notices), {"removed-partner"})
+        self.assertEqual(notices["removed-partner"]["To"], "old@example.test")
+        self.assertEqual(notices["removed-partner"]["Subject"], "Clearpath partner removed")
+        self.assertIn("You are no longer the Clearpath backup partner.",
+                      notices["removed-partner"].get_payload(decode=True).decode())
+
+        # Every link the removed partner holds is dead, and the decision is final.
+        self.assertEqual(self.vote(old_request, "deny")[0], 403)
+        self.assertEqual(self.vote(old_removal, "deny")[0], 403)
+        self.assertEqual(self.preview(old_removal), (403, None))
+        # Mail to them that is still in the outbox is not sent. The notice is.
+        pairing = self.server.pairing
+        self.assertFalse(pairing.wanted(self.mail / removal_id / "backup.eml", "old@example.test"))
+        self.assertFalse(pairing.wanted(self.mail / ("check-in-" + str(uuid4())) / "backup.eml", "old@example.test"))
+        self.assertTrue(pairing.wanted(self.mail / removal_id / "primary.eml", "primary@example.test"))
+        self.assertTrue(pairing.wanted(self.mail / (self.change_id() + "-applied") / "removed-partner.eml",
+                                       "old@example.test"))
+        # The open removal still belongs to the remaining partner.
+        self.assertEqual(self.vote(self.link("primary", "Clearpath site removal request"), "deny")[0], 200)
+        self.assertEqual(self.removal(removal_id), "denied")
+        # Filling the empty slot is an ordinary invitation. A request made from a screen that
+        # still shows the removed partner can't match the next one.
+        self.assertEqual(self.invite("backup", "next", 0), 409)
+        self.assertEqual(self.invite("backup", "next", revision), 201)
+        self.assertEqual(self.slots()["backup"]["status"], "pending")
+        self.assertEqual(self.accept(self.link("next", "Clearpath partner invitation")), 200)
+        self.assertEqual(self.slots()["backup"]["revision"], revision + 2)
+        self.assertEqual(self.remove("backup", revision), 409)
+        self.assertEqual(self.change("backup", "other", revision), 409)
+
+    def test_the_only_partner_can_deny_or_approve_their_own_removal(self):
+        self.partner("primary", "only")
+        self.assertEqual(self.finish(False), 201)
+        revision = self.slots()["primary"]["revision"]
+        self.assertEqual(self.remove("backup", 0), 409)
+        self.assertEqual(self.remove("primary", revision), 201)
+        self.assertEqual(self.vote(self.link("only", "Clearpath partner removal request"), "deny")[0], 200)
+        slot = self.slots()["primary"]
+        self.assertEqual((slot["email"], slot["status"]), ("only@example.test", "accepted"))
+        self.assertEqual(slot["change"], {"remove": True, "outcome": "denied"})
+        self.assertEqual(self.notices(self.change_id()), {})
+
+        self.assertEqual(self.remove("primary", revision), 201)
+        links = self.links("only", "Clearpath partner removal request")
+        self.assertEqual(len(links), 2)
+        # The first request's link died when it was denied.
+        self.assertEqual(sorted(self.vote(link, "approve")[0] for link in links), [200, 403])
+        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": revision})
+        self.assertEqual(set(self.notices(self.change_id())), {"removed-partner"})
+        # With no partner left, a site removal waits the full seven days, and setup stays complete.
+        self.assertEqual(self.setup_state(), {"complete": True, "solo": False})
+        request_id = str(uuid4())
+        self.assertEqual(self.removal(request_id), "pending")
+        self.assertEqual(self.links("only", "Clearpath site removal request"), [])
+        self.now += WEEK
+        self.assertEqual(self.removal(request_id), "timed_out")
+
+    def test_unanswered_removal_applies_after_seven_days_and_the_other_partner_is_told(self):
+        self.partner("primary", "old")
+        self.partner("backup", "backup")
+        revision = self.slots()["primary"]["revision"]
+        self.assertEqual(self.remove("primary", revision), 201)
+        late = self.link("backup", "Clearpath partner removal request")
+        # Until the mail server accepts both partners' email, the removal can't time out.
+        self.now += 4 * WEEK
+        self.assertEqual(self.slots()["primary"]["change"]["outcome"], "pending")
+        accept_all(self.server.pairing)
+        self.now += WEEK - 1
+        self.assertEqual(self.slots()["primary"]["status"], "accepted")
+        self.now += 1
+        slots = self.slots()
+        self.assertEqual(slots["primary"], {"status": "empty", "revision": revision})
+        # The backup stays the backup.
+        self.assertEqual((slots["backup"]["email"], slots["backup"]["status"]), ("backup@example.test", "accepted"))
+        notices = self.notices(self.change_id())
+        self.assertEqual(set(notices), {"removed-partner", "other-partner"})
+        self.assertEqual(notices["other-partner"]["To"], "backup@example.test")
+        self.assertIn("Seven days passed without a decision, so Clearpath removed the primary partner old@example.test.",
+                      notices["other-partner"].get_payload(decode=True).decode())
+        self.assertEqual(self.vote(late, "deny")[0], 403)
+        self.assertEqual(self.slots()["primary"]["status"], "empty")
+
+    def test_removal_restarts_the_window_for_a_removal_whose_only_link_was_withdrawn(self):
+        self.partner("primary", "old")
+        self.assertEqual(self.remove("primary", self.slots()["primary"]["revision"]), 201)
+        request = self.link("old", "Clearpath partner removal request")
+        offline = self.state / "offline"
+        self.mail.rename(offline)
+        removal_id = str(uuid4())
+        self.assertEqual(self.owner("POST", "/requests/site-removal",
+                                    {"id": removal_id, "domain": "blocked.example"})[0], 503)
+        offline.rename(self.mail)
+        # The site-removal link to the removed partner is still queued when the removal applies.
+        self.assertEqual(self.vote(request, "approve")[0], 200)
+        self.assertEqual(self.removal(removal_id), "pending")
+        self.assertEqual(list(self.mail.glob(removal_id + "/*.eml")), [])
+        self.now += WEEK
+        self.assertEqual(self.removal(removal_id), "timed_out")
+
+    def test_removing_an_approved_invitation_withdraws_its_link(self):
+        self.partner("primary", "old")
+        self.partner("backup", "backup")
+        self.assertEqual(self.change("primary", "new", self.slots()["primary"]["revision"]), 201)
+        self.assertEqual(self.vote(self.link("backup", "Clearpath partner change request"), "approve")[0], 200)
+        invitation = self.link("new", "Clearpath partner invitation")
+        revision = self.slots()["primary"]["revision"]
+        self.assertEqual(self.remove("primary", revision), 201)
+        self.assertEqual(self.vote(self.link("backup", "Clearpath partner removal request"), "approve")[0], 200)
+        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": revision})
+        self.assertEqual(self.notices(self.change_id())["removed-partner"]["To"], "new@example.test")
+        self.assertEqual(self.accept(invitation), 403)
+
+    def test_an_unaccepted_invitation_is_not_removed_through_approval(self):
+        self.assertEqual(self.invite("primary", "pending"), 201)
+        self.assertEqual(self.remove("primary", self.slots()["primary"]["revision"]), 409)
+        self.assertEqual(self.remove("primary", 0), 409)
+
+    def test_a_database_from_before_removals_gains_emptied_slots_and_keeps_its_partners(self):
+        self.partner("primary", "primary")
+        with sqlite3.connect(self.state / "pairing.sqlite3") as db:
+            db.execute("DROP TABLE emptied_slots")
+        # Opening the older database adds the table; nothing in it changes.
+        self.start()
+        slots = self.slots()
+        self.assertEqual((slots["primary"]["email"], slots["primary"]["status"]), ("primary@example.test", "accepted"))
+        self.assertEqual(slots["backup"], {"status": "empty", "revision": 0})
+        revision = slots["primary"]["revision"]
+        self.assertEqual(self.remove("primary", revision), 201)
+        self.assertEqual(self.vote(self.link("primary", "Clearpath partner removal request"), "approve")[0], 200)
+        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": revision})
+        self.assertEqual(self.invite("primary", "next", revision), 201)
+
+    def test_uninstall_notice_closes_an_open_removal_with_nobody_removed(self):
+        self.partner("primary", "primary")
+        self.partner("backup", "backup")
+        self.assertEqual(self.remove("backup", self.slots()["backup"]["revision"]), 201)
+        link = self.link("primary", "Clearpath partner removal request")
+        accept_all(self.server.pairing)
+        self.assertEqual(self.owner("POST", "/uninstall", {})[0], 204)
+        self.assertEqual(self.slots()["backup"]["change"], {"remove": True, "outcome": "denied"})
+        self.assertEqual(self.vote(link, "approve")[0], 403)
+        self.now += WEEK
+        slot = self.slots()["backup"]
+        self.assertEqual((slot["email"], slot["status"]), ("backup@example.test", "accepted"))
+        self.assertEqual(self.notices(self.change_id()), {})
 
     def test_partner_change_ids_are_not_site_removals(self):
         self.partner("primary", "old")

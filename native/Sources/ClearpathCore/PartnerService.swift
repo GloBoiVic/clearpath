@@ -85,14 +85,31 @@ public struct PartnerSlot: Equatable, Sendable, Decodable {
         case empty, pending, expired, accepted
     }
 
-    /// A requested replacement of an accepted partner that hasn't applied.
+    /// A requested replacement or removal of an accepted partner that hasn't applied.
     public struct Change: Equatable, Sendable, Decodable {
         public enum Outcome: String, Decodable, Sendable {
             case pending, denied
         }
 
-        public let email: String
+        /// The replacement's address. A removal has none.
+        public let email: String?
+        /// The partner leaves with nobody in their place.
+        public let remove: Bool
         public let outcome: Outcome
+
+        enum CodingKeys: String, CodingKey {
+            case email, remove, outcome
+        }
+
+        public init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            email = try values.decodeIfPresent(String.self, forKey: .email)
+            remove = try values.decodeIfPresent(Bool.self, forKey: .remove) ?? false
+            outcome = try values.decode(Outcome.self, forKey: .outcome)
+        }
+
+        /// A replacement names an address and a removal names none.
+        var plausible: Bool { remove == (email == nil) }
     }
 
     public let email: String?
@@ -123,7 +140,9 @@ public struct PartnerSlot: Equatable, Sendable, Decodable {
     /// The service's own shapes: an empty slot has no address, every other slot has one.
     var plausible: Bool {
         let addresses = [email, change?.email].compactMap { $0 }
-        guard revision >= 0, addresses.allSatisfy(Self.plausibleAddress) else { return false }
+        guard revision >= 0, addresses.allSatisfy(Self.plausibleAddress), change?.plausible ?? true else {
+            return false
+        }
         return status == .empty ? email == nil && change == nil && !approved : email != nil
     }
 
@@ -199,6 +218,11 @@ public struct PartnerClient: Sendable {
     /// Asks the partners to approve replacing an accepted partner.
     public func requestChange(_ role: PartnerRole, email: String, revision: Int) async throws {
         try await post("/partners/\(role.rawValue)/change", Submission(email: email, revision: revision))
+    }
+
+    /// Asks the partners to approve removing an accepted partner, with nobody in their place.
+    public func requestRemoval(_ role: PartnerRole, revision: Int) async throws {
+        try await post("/partners/\(role.rawValue)/remove", ["revision": revision])
     }
 
     /// Records setup on the service, once. `solo` must match whether any partner is invited.

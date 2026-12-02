@@ -41,11 +41,11 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 ## In development: partner accountability
 
-Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The app pairs once with the partner service in `clearpath/` and invites and changes partners from **Partner settings** and **Setup → Partners** ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). It checks in with the service ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) and, once paired, sends it removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)).
+Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The app pairs once with the partner service in `clearpath/` and invites, changes and removes partners from **Partner settings** and **Setup → Partners** ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). It checks in with the service ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) and, once paired, sends it removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)).
 
 - **Partners.** A primary partner and an optional, strongly recommended backup, invited by email. Partners need no account.
 - **Decisions.**
-  - A removal request or a partner change is emailed to the accepted partners. A removal email names the requested site.
+  - A removal request, a partner change or a partner removal is emailed to the accepted partners. A removal email names the requested site.
   - Opening the link only shows the request. The partner then taps **Approve** or **Deny**, so a mail scanner that opens the link decides nothing.
   - The first valid response is final. With no response, the request applies after seven days on the service's clock, counted from when the mail server accepted every partner's email, so a request whose email can't be sent stays blocked. The app's partner screens say when email isn't going out.
 - **Removal requests once paired.**
@@ -59,7 +59,8 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - An accepted partner is replaced through that approval, from the other partner or the one being replaced, and the replaced partner is told.
   - A replaced partner's open links stop working when the change applies. Requests still open then wait for the remaining partner or seven days.
   - An invitation created by an approved change is locked to the approved address. Invitations sent during setup can be corrected until they are accepted.
-  - An accepted partner can't yet be removed without a replacement ([#49](https://github.com/GloBoiVic/clearpath/issues/49)).
+  - An accepted partner can be removed with nobody in their place through the same approval, from the other partner or the one being removed, and the removed partner is told. Their open links stop working when the removal applies, as for a replacement.
+  - Removing the primary leaves the backup as the backup, and the empty slot takes a new invitation. Removing the only partner is allowed: afterwards, as without a partner, removal requests apply after seven days and nobody is told.
 - **Check-ins.**
   - While paired, the app checks in at start and then hourly with two facts only: Clearpath is running, and whether protection is complete, the same judgement as the shield.
   - Partners are alerted after 24 hours with no check-in.
@@ -73,7 +74,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 - **Leaving Clearpath with a partner** ([#22](https://github.com/GloBoiVic/clearpath/issues/22)).
   - Leave Clearpath stays immediate: the same sentence and 60-second wait, then the partner service emails each accepted partner that Clearpath was removed, and the uninstall goes ahead. Partners are told, not asked, because the user can quit Clearpath or move it to the Trash without asking anyone, and the missed-check-in alert covers those routes.
   - If the service can't be told, the uninstall still goes ahead, and partners hear through the missed-check-in alert after 24 hours.
-  - After the notice the service sends no more check-in alerts or weekly notes, until Clearpath checks in again. Open removal requests and partner changes close with nothing applied and nobody replaced.
+  - After the notice the service sends no more check-in alerts or weekly notes, until Clearpath checks in again. Open removal requests and partner changes close with nothing applied and nobody replaced or removed.
 
 ## Deferred
 
