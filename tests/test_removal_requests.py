@@ -3,6 +3,7 @@ from http.client import HTTPConnection
 import json
 from pathlib import Path
 import secrets
+import sqlite3
 import tempfile
 from threading import Thread
 import unittest
@@ -11,7 +12,11 @@ from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 from clearpath.partners import Pairing, PairingServer
-from clearpath.decisions import trusted_clock
+from clearpath.decisions import LIFETIME, trusted_clock
+from fixtures.mail_sink import accept_all
+
+DAY = 24 * 60 * 60
+WEEK = 7 * DAY
 
 
 class DecisionClockTests(unittest.TestCase):
@@ -133,6 +138,7 @@ class RemovalRequests(unittest.TestCase):
         paired = str(uuid4())
         self.assertEqual(self.status(paired), "pending")
         token = self.tokens(paired)["primary@example.test"]
+        accept_all(self.server.pairing)
         self.now += 7 * 24 * 60 * 60 - 1
         self.assertEqual(self.status(solo), "pending")
         self.assertEqual(self.status(paired), "pending")
@@ -147,6 +153,47 @@ class RemovalRequests(unittest.TestCase):
         self.now -= 60
         self.assertEqual(self.vote(token, "deny"), 403)
         self.assertEqual(self.status(paired), "timed_out")
+
+    def test_the_window_starts_only_once_every_partner_email_is_accepted(self):
+        self.partners()
+        request_id = str(uuid4())
+        self.assertEqual(self.status(request_id), "pending")
+        tokens = self.tokens(request_id)
+        batch = self.state / "mail" / request_id
+        # In the outbox but never accepted by a mail server: no window, however long it waits.
+        self.now += 30 * DAY
+        self.assertEqual(self.status(request_id), "pending")
+        # One partner's email accepted: that partner can already decide, but nothing times out.
+        self.server.pairing.accepted(batch / "primary.eml", "primary@example.test")
+        self.now += 30 * DAY
+        self.assertEqual(self.status(request_id), "pending")
+        status, body = self.request("POST", "/decision/preview", {"token": tokens["primary@example.test"]},
+                                    form=True)
+        self.assertEqual((status, json.loads(body)), (200, {"domain": "blocked.example"}))
+        # Acceptance for an address that isn't this role's partner counts for nothing.
+        self.server.pairing.accepted(batch / "backup.eml", "primary@example.test")
+        self.now += 30 * DAY
+        self.assertEqual(self.status(request_id), "pending")
+        # The last partner's email accepted: the seven days start now.
+        self.server.pairing.accepted(batch / "backup.eml", "backup@example.test")
+        self.now += WEEK - 1
+        self.assertEqual(self.status(request_id), "pending")
+        self.now += 1
+        self.assertEqual(self.status(request_id), "timed_out")
+
+    def test_a_partner_with_an_accepted_email_decides_before_the_window_starts(self):
+        self.partners()
+        request_id = str(uuid4())
+        self.assertEqual(self.status(request_id), "pending")
+        token = self.tokens(request_id)["backup@example.test"]
+        self.server.pairing.accepted(self.state / "mail" / request_id / "backup.eml", "backup@example.test")
+        self.assertEqual(self.vote(token, "deny"), 200)
+        self.assertEqual(self.status(request_id), "denied")
+
+    def test_mail_status_needs_the_owner_key_and_says_off_without_smtp(self):
+        self.assertEqual(self.request("GET", "/mail")[0], 401)
+        status, body = self.request("GET", "/mail", owner=True)
+        self.assertEqual((status, json.loads(body)), (200, {"status": "off"}))
 
     def test_failed_mail_sink_retries_both_messages_and_waits_the_full_window(self):
         self.partners()
@@ -164,3 +211,54 @@ class RemovalRequests(unittest.TestCase):
         self.assertEqual(self.tokens(request_id), tokens)
         self.assertEqual(self.vote(tokens["backup@example.test"], "deny"), 200)
         self.assertEqual(self.status(request_id), "denied")
+
+
+class WindowMigration(unittest.TestCase):
+    def test_requests_saved_before_acceptance_tracking_restart_without_counting_unsent_mail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            Pairing(state, clock=lambda: 0)
+            sent, unsent, queued, solo, denied = (str(uuid4()) for _ in range(5))
+            with sqlite3.connect(state / "pairing.sqlite3") as db:
+                # The table as it was, when a window started as its email reached the outbox.
+                db.executescript("""
+                    DROP TABLE decision_recipients;
+                    CREATE TABLE decision_recipients (
+                        request_id TEXT NOT NULL REFERENCES requests(id),
+                        role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
+                        email TEXT NOT NULL,
+                        token_hash BLOB UNIQUE,
+                        PRIMARY KEY (request_id, role)
+                    );
+                """)
+                for request_id, deadline, outcome in ((sent, 5, "pending"), (unsent, 5, "pending"),
+                                                      (queued, None, "pending"), (solo, 5, "pending"),
+                                                      (denied, 5, "denied")):
+                    db.execute("INSERT INTO requests VALUES (?, 'blocked.example', ?, ?, 'site-removal')",
+                               (request_id, deadline, outcome))
+                for request_id in (sent, unsent, queued, denied):
+                    for role in ("primary", "backup"):
+                        db.execute("INSERT INTO decision_recipients VALUES (?, ?, ?, NULL)",
+                                   (request_id, role, role + "@example.test"))
+                db.execute("INSERT INTO decision_mail VALUES (?, 'primary', 0, x'00')", (queued,))
+            # The SMTP sender removed every file but one: the backup's email for `unsent`.
+            (state / "mail" / sent).mkdir()
+            (state / "mail" / unsent).mkdir()
+            (state / "mail" / unsent / "backup.eml").write_bytes(b"")
+            Pairing(state, clock=lambda: 100)
+            with sqlite3.connect(state / "pairing.sqlite3") as db:
+                deadlines = dict(db.execute("SELECT id, deadline FROM requests"))
+                accepted = {(request_id, role): at for request_id, role, at in db.execute(
+                    "SELECT request_id, role, accepted_at FROM decision_recipients")}
+            # Sent mail counts as accepted at the upgrade, and its seven days start again then.
+            self.assertEqual(deadlines[sent], 100 + LIFETIME)
+            self.assertEqual((accepted[sent, "primary"], accepted[sent, "backup"]), (100, 100))
+            # Mail still waiting, in the outbox or the queue, holds the window until it is accepted.
+            self.assertIsNone(deadlines[unsent])
+            self.assertEqual((accepted[unsent, "primary"], accepted[unsent, "backup"]), (100, None))
+            self.assertIsNone(deadlines[queued])
+            self.assertEqual((accepted[queued, "primary"], accepted[queued, "backup"]), (None, 100))
+            # A request with no partner, or one already decided, keeps what it had.
+            self.assertEqual((deadlines[solo], deadlines[denied]), (5, 5))
+            self.assertIsNone(accepted[denied, "primary"])
+

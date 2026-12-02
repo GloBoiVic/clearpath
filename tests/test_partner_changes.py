@@ -10,6 +10,7 @@ from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 from clearpath.partners import Pairing, PairingServer
+from fixtures.mail_sink import accept_all
 
 WEEK = 7 * 24 * 60 * 60
 
@@ -230,6 +231,10 @@ class PartnerChanges(unittest.TestCase):
         self.partner("backup", "backup")
         self.assertEqual(self.change("primary", "new", self.slots()["primary"]["revision"]), 201)
         late = self.link("backup", "Clearpath partner change request")
+        # Until the mail server accepts both partners' email, the change can't time out.
+        self.now += 4 * WEEK
+        self.assertEqual(self.slots()["primary"]["change"]["outcome"], "pending")
+        accept_all(self.server.pairing)
         self.now += WEEK - 1
         self.assertEqual(self.slots()["primary"]["change"]["outcome"], "pending")
         self.now += 1

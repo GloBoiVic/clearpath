@@ -21,6 +21,8 @@ final class PartnerServiceTests: XCTestCase {
         XCTAssertEqual(status.slots[.backup]?.status, .empty)
         XCTAssertEqual(status.setup, PartnerSetup(complete: false, solo: false))
         XCTAssertTrue(status.solo)
+        // The test service has no email account, and says so.
+        XCTAssertEqual(status.mail, .off)
 
         try await client.invite(.primary, email: "primary@example.test", revision: 0)
         status = try await client.status()

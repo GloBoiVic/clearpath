@@ -10,6 +10,7 @@ struct PartnerCopy {
         case title, service, pairingIntro, pairingCode, connect, pairingInvalid, pairingRefused, pairingUnreachable
         case pairingNotSaved
         case checking, unavailableTitle, unavailableUnreachable, unavailableRefused, unavailablePairing
+        case mailTitle, mailFailing, mailOff
     }
 
     /// Shown in place of the partner screens when the bundle has no copy.
@@ -312,6 +313,21 @@ private struct Unavailable: View {
     }
 }
 
+/// The service's email isn't going out. Shown above the partners, since they hear nothing until it is.
+private struct MailWarning: View {
+    let mail: PartnerMail
+    let copy: PartnerCopy
+
+    var body: some View {
+        if mail != .sending {
+            Label(copy[.mailTitle], systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+            Text(copy[mail == .off ? .mailOff : .mailFailing])
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 private struct Checking: View {
     let copy: PartnerCopy
 
@@ -351,6 +367,9 @@ struct PartnerSettingsView: View {
                     case .unavailable(let reason):
                         Section(copy[.service]) { Unavailable(model: model, reason: reason, copy: copy) }
                     case .ready(let status):
+                        if status.mail != .sending {
+                            Section(copy[.service]) { MailWarning(mail: status.mail, copy: copy) }
+                        }
                         ForEach(PartnerRole.allCases) { role in
                             Section(copy[role]) {
                                 if let slot = status.slots[role] {
@@ -396,6 +415,7 @@ struct SetupPartners: View {
                 case .unavailable(let reason):
                     Unavailable(model: model, reason: reason, copy: copy)
                 case .ready(let status):
+                    MailWarning(mail: status.mail, copy: copy)
                     ForEach(PartnerRole.allCases) { role in
                         if let slot = status.slots[role] {
                             Text(copy[role]).font(.headline)

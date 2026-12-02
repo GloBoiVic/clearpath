@@ -20,10 +20,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from .check_ins import CheckIns
 from .decisions import COPY, LIFETIME, Decisions, TOKEN, digest, invitation, valid_domain, valid_id
-from .mail import ConfigError, Sender, address, load_config
+from .mail import ConfigError, Sender, address, load_config, queued
 
 
 ROLES = ("primary", "backup")
+# Mail that has waited this long in the outbox means sending isn't working, whatever the
+# sending thread last reported.
+STALE = 15 * 60
 # Fragments stay in the browser. Only the explicit form submit sends the token.
 INVITE_SCRIPT = b"""
 const token = location.hash.slice(1);
@@ -207,6 +210,45 @@ class Pairing:
             finally:
                 draft.unlink(missing_ok=True)
 
+    def wanted(self, path, recipient):
+        """Whether an outbox message should still be sent, just before sending it.
+
+        A replaced partner gets neither an alert nor a decision link queued before the change.
+        Invitations and notices always go.
+        """
+        batch = path.parent.name if path.parent.parent == self.mail else None
+        with closing(self.connect()) as db:
+            if batch is not None and batch.startswith("check-in-"):
+                return db.execute("SELECT 1 FROM invites WHERE token_hash IS NULL AND email = ?",
+                                  (recipient,)).fetchone() is not None
+            if batch is not None and valid_id(batch):
+                return self.decisions.recipient(db, batch, path.stem, recipient)
+        return True
+
+    def accepted(self, path, recipient):
+        """The mail server accepted an outbox message. A decision email can start its window."""
+        if path.parent.parent == self.mail and valid_id(path.parent.name):
+            self.decisions.accepted(path.parent.name, path.stem, recipient)
+
+    def mail_status(self, sender):
+        """`sending`, `failing` or `off`. Anything short of a known good state is `failing`."""
+        if sender is None:
+            return "off"
+        if sender.ok is not True:
+            return "failing"
+        try:
+            waiting = queued(self.mail)
+        except OSError:
+            return "failing"
+        if waiting and waiting[0][0] < (time.time() - STALE) * 1e9:
+            return "failing"
+        with closing(self.connect()) as db:
+            # Mail the last pass couldn't write to the outbox.
+            for table in ("decision_mail", "check_in_mail"):
+                if db.execute(f"SELECT 1 FROM {table}").fetchone() is not None:
+                    return "failing"
+        return "sending"
+
     def accept(self, role, token):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -303,7 +345,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(HTTPStatus.BAD_REQUEST)
         elif self.path == "/check-in":
             self.check_in()
-        elif self.path in ("/partners", "/setup"):
+        elif self.path in ("/partners", "/setup", "/mail"):
             if not self.owner():
                 self.respond(HTTPStatus.UNAUTHORIZED)
                 return
@@ -311,6 +353,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if self.path == "/setup":
                     data = json.dumps(pairing.setup())
+                elif self.path == "/mail":
+                    # Write what is due to the outbox first, so a failure to do that shows too.
+                    self.server.advance()
+                    data = json.dumps({"status": pairing.mail_status(self.server.sender)})
                 else:
                     # Apply any partner change whose seven days have passed before reporting.
                     self.server.advance()
@@ -525,6 +571,8 @@ class PairingServer(HTTPServer):
         self.authority = urlsplit(self.origin).netloc
         self.pairing = pairing
         self.owner_key = pairing.owner_key.encode("ascii")
+        # The SMTP sender, when one runs. Without one, mail stays in the outbox.
+        self.sender = None
         self.advance_at = 0
 
     def service_actions(self):
@@ -581,7 +629,9 @@ def main():
     try:
         with PairingServer(args.port, Pairing(args.state_dir), args.public_origin) as server:
             # Without SMTP configuration, mail stays in the outbox.
-            stop = Sender(config, server.pairing.mail).start() if config is not None else None
+            if config is not None:
+                server.sender = Sender(config, server.pairing.mail, gate=server.pairing)
+            stop = server.sender.start() if server.sender is not None else None
             print(f"Pairing service listening at {server.origin}", flush=True)
             try:
                 server.serve_forever()

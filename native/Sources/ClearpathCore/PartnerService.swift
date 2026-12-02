@@ -138,9 +138,21 @@ public struct PartnerSetup: Equatable, Sendable, Decodable {
     public let solo: Bool
 }
 
+/// Whether the partner service's email is going out. Partners learn of invitations, requests and
+/// alerts only by email, and a request's seven days start only once its email is accepted.
+public enum PartnerMail: String, Decodable, Sendable {
+    /// The service sends email and none has been left waiting.
+    case sending
+    /// Sending failed, mail has waited too long, or the service can't tell.
+    case failing
+    /// The service has no email account set up, so mail stays unsent.
+    case off
+}
+
 public struct PartnerStatus: Equatable, Sendable {
     public let slots: [PartnerRole: PartnerSlot]
     public let setup: PartnerSetup
+    public let mail: PartnerMail
 
     /// No partner is invited or accepted, so finishing setup means going without one.
     public var solo: Bool { !slots.values.contains(where: \.invited) }
@@ -165,7 +177,16 @@ public struct PartnerClient: Sendable {
         let setup = try await get("/setup", as: PartnerSetup.self)
         return PartnerStatus(
             slots: Dictionary(uniqueKeysWithValues: PartnerRole.allCases.map { ($0, slots[$0.rawValue]!) }),
-            setup: setup)
+            setup: setup, mail: try await mail())
+    }
+
+    /// Whether the service's email is going out.
+    public func mail() async throws -> PartnerMail {
+        try await get("/mail", as: MailAnswer.self).status
+    }
+
+    private struct MailAnswer: Decodable {
+        let status: PartnerMail
     }
 
     /// Invites a partner to an empty slot or replaces an unaccepted invitation.
