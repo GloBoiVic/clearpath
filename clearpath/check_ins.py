@@ -66,7 +66,8 @@ class CheckIns:
     @staticmethod
     def allow_every_kind(db):
         """A database from before a kind was added only allows the kinds it knew. SQLite can't
-        change a CHECK in place, so the table is copied into one that allows every kind."""
+        change a CHECK in place, so the table is copied into one that allows every kind.
+        The copy names its columns: a column added to check_in_mail later belongs here too."""
         schema = db.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'check_in_mail'").fetchone()[0]
         if all(f"'{kind}'" in schema for kind in KINDS):
             return
@@ -94,12 +95,19 @@ class CheckIns:
         with closing(self.connect()) as db:
             return db.execute("SELECT revision FROM check_in").fetchone()[0]
 
-    def partner_accepted(self, db):
+    def partner_accepted(self, db, role):
         # Give the first accepted partner a full window, including when a
         # previously solo installation already has a last-received time.
         count = db.execute("SELECT COUNT(*) FROM invites WHERE token_hash IS NULL").fetchone()[0]
         if count == 1:
             db.execute("UPDATE check_in SET first_partner_since = ?", (self.clock(),))
+        # A partner who accepts after an uninstall notice would otherwise hear nothing at all,
+        # since no alert or weekly note follows a notice. They get the notice themselves.
+        if db.execute("SELECT uninstalled_at FROM check_in").fetchone()[0] is not None:
+            db.execute("""
+                INSERT INTO check_in_mail (window, role, email, kind)
+                SELECT ?, role, email, 'uninstalled' FROM invites WHERE role = ? AND token_hash IS NULL
+            """, (str(uuid4()), role))
 
     def receive(self, revision, complete):
         with closing(self.connect()) as db, db:
@@ -110,7 +118,10 @@ class CheckIns:
             # A recovering Mac can reach us before the next scheduled sweep.
             self.queue_due(db, now)
             # A check-in after an uninstall notice means Clearpath runs and is paired again, so the
-            # service expects check-ins again from now on.
+            # service expects check-ins again from now on, and the weekly note's week starts again.
+            db.execute("""
+                UPDATE check_in SET week_started = CASE WHEN uninstalled_at IS NULL THEN week_started ELSE ? END
+            """, (now,))
             db.execute("UPDATE check_in SET revision = ?, last_received = ?, alerted = 0, uninstalled_at = NULL",
                        (str(uuid4()), now))
             if complete:

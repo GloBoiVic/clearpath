@@ -86,7 +86,7 @@ Partner accountability is in development. The app pairs once with the partner se
   - stops the service expecting check-ins: no missed-check-in or incomplete-protection alert and no weekly note follows, and the check-in revision changes, so a check-in already under way can't land afterwards and restart the 24 hours;
   - closes every open removal request and partner change as denied, so its links stop working, nothing times out or applies, and no partner is replaced. A request that never applies is the fail-closed outcome, and the Mac that would apply it is gone.
 
-  A repeated notice closes anything opened since and emails nobody again. A check-in after a notice, from Clearpath installed and paired again, makes the service expect check-ins again from that check-in on, with a fresh 24 hours and a new incomplete-protection stretch.
+  A repeated notice closes anything opened since and emails nobody again. A partner who accepts an invitation after the notice gets the notice then, so nobody becomes a partner of a removed Clearpath without hearing of it. A request email the service had not yet written to the outbox is dropped; one already there still goes, and its link answers that the request is no longer available. A check-in after a notice, from Clearpath installed and paired again, makes the service expect check-ins again from that check-in on, with a fresh 24 hours, a new incomplete-protection stretch and a new week for the weekly note.
 
 ### Removal requests
 
@@ -113,7 +113,7 @@ Tab addresses exist only in memory for one scan. They are never stored, logged, 
 2. deletes the Clearpath folder and preferences;
 3. resets its Automation permissions with `tccutil reset AppleEvents io.clearpath.Clearpath`.
 
-While paired, the window says the partner service will be told, and the completion alert says whether it was. A pairing that can't be read counts as paired, and the notice then counts as not sent. When the notice isn't sent, the accepted partners hear through the missed-check-in alert after 24 hours.
+While paired, the window says the partner service will be told, and the completion alert says whether it was. A pairing that can't be read, or a folder that can't be found, counts as paired, and the notice then counts as not sent. When the notice isn't sent, the accepted partners hear through the missed-check-in alert after 24 hours.
 
 ## Partner email
 

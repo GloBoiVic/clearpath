@@ -265,7 +265,7 @@ class Pairing:
             self.decisions.close_open(db)
         try:
             self.check_ins.deliver()
-        except OSError:
+        except (OSError, sqlite3.Error):
             pass  # The notice is recorded. The service loop retries the durable outbox.
 
     def accept(self, role, token):
@@ -278,7 +278,7 @@ class Pairing:
             """, (role, digest(token), time.time()))
             if updated.rowcount != 1:
                 return False
-            self.check_ins.partner_accepted(db)
+            self.check_ins.partner_accepted(db, role)
             return True
 
 

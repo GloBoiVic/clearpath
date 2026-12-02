@@ -124,7 +124,7 @@ final class UninstallNoticeTests: XCTestCase {
         XCTAssertTrue(Uninstaller.paired(.success(try! service.pairing())))
         XCTAssertTrue(Uninstaller.paired(.failure(ClearpathError.failed("unreadable"))))
         XCTAssertNil(Uninstaller.partnerLine(.notPaired))
-        XCTAssertEqual(Uninstaller.partnerLine(.sent), "Your partner service was told and will email your partners.")
+        XCTAssertEqual(Uninstaller.partnerLine(.sent), "Your partner service was told and will email any partners you have.")
         XCTAssertEqual(Uninstaller.partnerLine(.notSent),
                        "Clearpath couldn’t tell your partner service. If you have partners, they’ll hear after 24 hours without a check-in.")
     }

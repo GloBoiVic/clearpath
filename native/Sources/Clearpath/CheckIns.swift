@@ -40,8 +40,6 @@ final class PartnerCheckIns {
         report.isOn
     }
 
-    /// Sends one check-in if paired. A failure is retried at the next hour; the partners hear
-    /// only after 24 hours without one. Nothing about it is stored or logged.
     /// Stops check-ins for good and waits for one being sent, so none can reach the partner service
     /// after Leave Clearpath's uninstall notice and start its 24 hours again.
     func stop() async {
@@ -51,6 +49,8 @@ final class PartnerCheckIns {
         }
     }
 
+    /// Sends one check-in if paired. A failure is retried at the next hour; the partners hear
+    /// only after 24 hours without one. Nothing about it is stored or logged.
     func checkIn() async {
         guard let store, !stopped else { return }
         guard !sending else {

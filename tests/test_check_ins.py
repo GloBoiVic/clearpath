@@ -387,7 +387,7 @@ class CheckInTests(unittest.TestCase):
         self.partnered()
         self.assertEqual(self.check_in(complete=False), 204)
         self.assertEqual(self.uninstall(), 204)
-        self.now += 2 * DAY
+        self.now += 8 * DAY
         self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
         # Clearpath was installed and paired again. Nothing about the time away is alerted, and the
         # incomplete stretch from before the notice was dropped, so this check-in starts a new one.
@@ -395,20 +395,33 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
         self.now += DAY
         self.assertEqual(self.subjects(), {"Clearpath was removed": 1, "Clearpath hasn't checked in": 1})
+        # The weekly note's week started again at that check-in, after more than a week away.
+        self.now += 7 * DAY - DAY - 1
+        self.assertNotIn("Clearpath weekly note", self.subjects())
+        self.now += 1
+        self.assertEqual(self.subjects()["Clearpath weekly note"], 1)
         # A later notice tells the partners again.
         self.assertEqual(self.uninstall(), 204)
         self.assertEqual(self.subjects()["Clearpath was removed"], 2)
 
-    def test_without_an_accepted_partner_the_notice_emails_nobody(self):
+    def test_without_an_accepted_partner_the_notice_emails_nobody_until_one_accepts(self):
         self.invite("primary")
         self.assertEqual(self.check_in(), 204)
         self.assertEqual(self.uninstall(), 204)
         self.now += 2 * DAY
         self.assertEqual(self.alerts(), [])
-        # Accepting afterwards brings no alert either: nothing is expected until a check-in.
+        # A partner who accepts afterwards gets the notice, and nothing else until a check-in.
         self.accept("primary")
         self.now += 2 * DAY
-        self.assertEqual(self.alerts(), [])
+        notices = self.alerts()
+        self.assertEqual([(mail["To"], mail["Subject"]) for mail in notices],
+                         [("primary@example.test", "Clearpath was removed")])
+        # A second partner accepting later is told too, and the first isn't told again.
+        self.invite("backup")
+        self.accept("backup")
+        self.assertCountEqual([(mail["To"], mail["Subject"]) for mail in self.alerts()],
+                              [("primary@example.test", "Clearpath was removed"),
+                               ("backup@example.test", "Clearpath was removed")])
 
     def test_the_notice_closes_open_requests_and_partner_changes(self):
         self.partnered("primary", "backup")
@@ -459,3 +472,14 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.subjects(), {"Clearpath weekly note": 1})
         self.assertEqual(self.uninstall(), 204)
         self.assertEqual(self.subjects(), {"Clearpath weekly note": 1, "Clearpath was removed": 1})
+
+    def test_a_request_email_not_yet_in_the_outbox_does_not_follow_the_notice(self):
+        self.partnered()
+        removal = "0d7f3b5e-8c1a-4e2b-9a6f-3c5d7e9f1a2b"
+        with patch("clearpath.decisions.publish_batch", side_effect=OSError("outbox unavailable")):
+            status, _ = self.request("/requests/site-removal", {"id": removal, "domain": "blocked.example"})
+        self.assertEqual(status, 503)
+        self.assertFalse((self.mail / removal).exists())
+        self.assertEqual(self.uninstall(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
+        self.assertFalse((self.mail / removal).exists())

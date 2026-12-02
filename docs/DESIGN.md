@@ -97,7 +97,7 @@ Use native grouped sections for **Clearpath**, **Browsers**, **Community blockli
 
 **Leave Clearpath** explains what uninstall removes and shows the exact confirmation sentence, **I understand I am removing Clearpath**, above the text input. Show the 60-second countdown when the sentence matches and reset it when the text changes. Enable **Uninstall now** when the countdown finishes. Show progress and any step the user must finish by hand in the window. Confirm completion before quitting.
 
-While paired, add one line below the explanation: *Clearpath will also tell your partner service, which emails your partners that Clearpath was removed and closes any open requests.* The completion alert, or the steps left by hand, then adds *Your partner service was told and will email your partners.* or *Clearpath couldn’t tell your partner service. If you have partners, they’ll hear after 24 hours without a check-in.* Without a pairing, the window and alert say nothing about partners.
+While paired, add one line below the explanation: *Clearpath will also tell your partner service. It emails any partners you have that Clearpath was removed, and closes open requests.* The completion alert, or the steps left by hand, then adds *Your partner service was told and will email any partners you have.* or *Clearpath couldn’t tell your partner service. If you have partners, they’ll hear after 24 hours without a check-in.* Without a pairing, the window and alert say nothing about partners.
 
 ## Partner screens
 

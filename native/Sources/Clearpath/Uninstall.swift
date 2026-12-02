@@ -50,7 +50,11 @@ struct UninstallView: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .task {
-            guard let store else { return }
+            // Without a store the pairing can't be read, which counts as paired, as in `run`.
+            guard let store else {
+                paired = true
+                return
+            }
             let allowLoopbackHTTP = allowLoopbackHTTP
             paired = await Task.detached(priority: .userInitiated) {
                 Uninstaller.paired(Result { try store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP) })
@@ -85,7 +89,7 @@ struct UninstallView: View {
 
 /// Removes Clearpath for the signed-in user. Nothing here needs an administrator.
 enum Uninstaller {
-    static let pairedLine = "Clearpath will also tell your partner service, which emails your partners that Clearpath was removed and closes any open requests."
+    static let pairedLine = "Clearpath will also tell your partner service. It emails any partners you have that Clearpath was removed, and closes open requests."
 
     /// Whether Leave Clearpath will tell a partner service. A pairing that can't be read counts as paired.
     static func paired(_ pairing: Result<PartnerPairing?, Error>) -> Bool {
@@ -97,7 +101,7 @@ enum Uninstaller {
     static func partnerLine(_ notice: UninstallNotice) -> String? {
         switch notice {
         case .notPaired: nil
-        case .sent: "Your partner service was told and will email your partners."
+        case .sent: "Your partner service was told and will email any partners you have."
         case .notSent: "Clearpath couldn’t tell your partner service. If you have partners, they’ll hear after 24 hours without a check-in."
         }
     }
