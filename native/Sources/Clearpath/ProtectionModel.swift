@@ -3,7 +3,7 @@ import ClearpathBrowser
 import ClearpathCore
 import Darwin
 
-/// Runs protection: the browser monitor, the block list it uses, removal deadlines and the weekly
+/// Runs protection: the browser monitor, the block list it uses, removal requests and the weekly
 /// community list. Everything here stays on this Mac; tab addresses never leave the monitor's scan.
 @MainActor
 final class ProtectionModel: ObservableObject {
@@ -146,9 +146,16 @@ final class ProtectionModel: ObservableObject {
         refresh()
     }
 
+    /// Applies requests made before pairing whose seven days have passed on this Mac, and asks the
+    /// partner service about the ones it decides. Only open partner requests reach the network.
     private func applyDueRemovals() async {
         guard let store else { return }
-        let changed = await Task.detached(priority: .utility) { (try? store.applyDueRemovals(now: Date())) == true }.value
+        let allowLoopbackHTTP = PartnerModel.loopbackForVMCheck
+        let changed = await Task.detached(priority: .utility) {
+            let local = (try? store.applyDueRemovals(now: Date())) == true
+            let partner = await store.reconcilePartnerRemovals(allowLoopbackHTTP: allowLoopbackHTTP)
+            return local || partner
+        }.value
         if changed { reloadPolicy() }
     }
 

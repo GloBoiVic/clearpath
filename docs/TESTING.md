@@ -20,7 +20,8 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - panel placement and the uninstall confirmation;
   - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
   - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data;
-  - the partner client and the partner screens' model against the real partner service (`clearpath/partners.py`) on loopback with synthetic `@example.test` partners. These start the service with `.venv/bin/python`, so create `.venv` first.
+  - the partner client and the partner screens' model against the real partner service (`clearpath/partners.py`) on loopback with synthetic `@example.test` partners. These start the service with `.venv/bin/python`, so create `.venv` first;
+  - removal requests against the same real service, run by `tests/fixtures/pairing_clock.py` with a fixture decision clock: approval and denial through the links in the local outbox, a timeout after seven days on the service's clock, an unreachable or refusing service, an id the service holds for another site, an unreadable pairing, requests made before pairing, adding a site back, and saved requests from before partner removals.
 - **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)). SMTP delivery is tested against a loopback SMTP fixture whose throwaway certificate authority the `openssl` command makes for each run: delivery over STARTTLS and TLS, retry after a failure, a refused login, a server without STARTTLS, an untrusted certificate and no secrets in output. No test contacts a real mail server.
 - **`./build.sh --build-only`** builds and signs the app bundle. It changes nothing on the Mac.
 
@@ -138,6 +139,18 @@ Copy `artifacts/Clearpath.app` twice into the lab folder. Replace the second cop
 5. Check that `pairing.json` is mode 0600, and that `log show --predicate 'process == "Clearpath"'` holds neither owner key.
 
 Driving notes: Setup is taller than the guest screen, so scroll it with a posted scroll-wheel event. Pasting from the pasteboard works in these fields where `vm-typepw` didn't. Twice in the first run, clicks stopped registering until **Escape** was pressed.
+
+## Partner removals in the VM
+
+Required for changes to how removal requests reach the partner service. Use the two builds from [Partner screens in the VM](#partner-screens-in-the-vm), and copy `tests/fixtures/pairing_clock.py` with the `clearpath/` package.
+
+1. In the guest, start the service with a fixture clock: write a number of seconds to `/tmp/<state>-clock`, then run `PYTHONPATH=<package parent> python3 pairing_clock.py /tmp/<state> /tmp/<state>-clock 8765`. Pair the loopback build, invite a synthetic primary partner and accept it with `curl`.
+2. Block `example.org`, `example.net` and `example.com` with **Block a site**, then **Request removal** for each. **Blocked sites** shows **Waiting for a partner**, and each request has a batch in `/tmp/<state>/mail/<id>/` naming its site.
+3. **Approve.** Post the `example.org` decision token to `/decision/confirm` with `choice=approve`. Within a minute, or after **Refresh**, the request shows **Removed** and `policy.json` no longer has it.
+4. **Deny.** Do the same for `example.net` with `choice=deny`. It shows **Denied, still blocked**, the block stays, and **Request removal** is offered again.
+5. **Timeout.** Move the clock file seven days and a second ahead. `example.com` shows **Removed**. Moving the guest's own clock changes nothing for a paired request.
+6. **Unavailable.** Request removal of another site, stop the service and **Refresh**: it shows **Waiting to reach the partner service** and stays blocked.
+7. Check each screen in light and dark, that `log show --predicate 'process == "Clearpath"'` holds neither the owner key nor a decision token, and that the shipping build still pastes the loopback code as **That isn’t a pairing code**.
 
 ## Rollback
 

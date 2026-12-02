@@ -90,6 +90,8 @@ func XCTAssertThrows(_ expected: PartnerServiceError, _ message: String = "",
 }
 
 /// Runs `python -m clearpath.partners` from this repository's `.venv` on a free loopback port.
+/// With `clock`, it runs `tests/fixtures/pairing_clock.py` instead, whose decision clock reads a
+/// file the test sets.
 final class PartnerServiceProcess {
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -97,19 +99,27 @@ final class PartnerServiceProcess {
     let port: Int
     private let process = Process()
     private let folder: URL
+    private let clockFile: URL
 
-    init() throws {
+    init(clock: TimeInterval? = nil) throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         state = folder.appendingPathComponent("state")
+        clockFile = folder.appendingPathComponent("clock")
         let python = Self.root.appendingPathComponent(".venv/bin/python")
         guard FileManager.default.isExecutableFile(atPath: python.path) else {
             throw ClearpathError.failed("Create the Python environment first: python3 -m venv .venv")
         }
         let output = Pipe()
         process.executableURL = python
-        process.arguments = ["-m", "clearpath.partners", "--state-dir", state.path, "--port", "0"]
+        if let clock {
+            try String(clock).write(to: clockFile, atomically: true, encoding: .ascii)
+            process.arguments = ["tests/fixtures/pairing_clock.py", state.path, clockFile.path, "0"]
+            process.environment = ["PYTHONPATH": Self.root.path]
+        } else {
+            process.arguments = ["-m", "clearpath.partners", "--state-dir", state.path, "--port", "0"]
+        }
         process.currentDirectoryURL = Self.root
         process.standardOutput = output
         process.standardError = output
@@ -121,7 +131,7 @@ final class PartnerServiceProcess {
             line.append(chunk)
         }
         let text = String(decoding: line, as: UTF8.self)
-        let prefix = "Pairing service listening at http://127.0.0.1:"
+        let prefix = clock == nil ? "Pairing service listening at http://127.0.0.1:" : ""
         guard text.hasPrefix(prefix), text.hasSuffix("\n"),
               let port = Int(text.dropFirst(prefix.count).dropLast()) else {
             process.terminate()
@@ -162,10 +172,74 @@ final class PartnerServiceProcess {
         XCTAssertEqual(status, 200)
     }
 
+    /// Sets the decision clock of a service started with `clock`.
+    func setClock(_ value: TimeInterval) throws {
+        try String(value).write(to: clockFile, atomically: true, encoding: .ascii)
+    }
+
+    /// The emails the service wrote for one removal request, by role.
+    func removalMail(_ id: UUID) throws -> [String: String] {
+        let batch = state.appendingPathComponent("mail").appendingPathComponent(id.uuidString.lowercased())
+        var mail: [String: String] = [:]
+        for file in try FileManager.default.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil) {
+            mail[file.deletingPathExtension().lastPathComponent] = try String(contentsOf: file, encoding: .utf8)
+        }
+        return mail
+    }
+
+    /// Approves or denies a removal request the way a partner's browser does, with the token from
+    /// the synthetic email. Returns the HTTP status.
+    @discardableResult
+    func decide(_ id: UUID, role: PartnerRole, approve: Bool) throws -> Int {
+        let text = try XCTUnwrap(removalMail(id)[role.rawValue])
+        let token = try XCTUnwrap(text.firstMatch(of: try Regex("/decision#([A-Za-z0-9_-]{43})"))?.output[1].substring)
+        return post("/decision/confirm", form: "token=\(token)&choice=\(approve ? "approve" : "deny")")
+    }
+
+    /// Sends a raw request with the owner key, as another client of the service would.
+    func ownerRequest(_ method: String, _ path: String, json: String? = nil) throws -> Int {
+        let key = try String(contentsOf: state.appendingPathComponent("owner-key"), encoding: .ascii)
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
+        request.httpMethod = method
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(json.utf8)
+        }
+        return send(request)
+    }
+
+    private func post(_ path: String, form: String) -> Int {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(form.utf8)
+        return send(request)
+    }
+
+    private func send(_ request: URLRequest) -> Int {
+        let done = DispatchSemaphore(value: 0)
+        let status = Locked(0)
+        URLSession(configuration: .ephemeral).dataTask(with: request) { _, response, _ in
+            status.set((response as? HTTPURLResponse)?.statusCode ?? 0)
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 5)
+        return status.value
+    }
+
     func stop() {
         guard process.isRunning else { return }
         process.terminate()
         process.waitUntilExit()
         try? FileManager.default.removeItem(at: folder)
     }
+}
+
+private final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+    init(_ value: Value) { stored = value }
+    func set(_ value: Value) { lock.withLock { stored = value } }
+    var value: Value { lock.withLock { stored } }
 }

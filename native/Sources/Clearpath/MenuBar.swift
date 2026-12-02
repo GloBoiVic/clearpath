@@ -44,7 +44,7 @@ final class SettingsWindow: NSWindow {
 @MainActor
 final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let protection = ProtectionModel()
-    private lazy var siteBlocks = SiteBlockModel(store: protection.store)
+    private lazy var siteBlocks = SiteBlockModel(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
     private lazy var partners = PartnerModel(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
     private var statusItem: NSStatusItem!
     private var panel: MenuBarPanel!

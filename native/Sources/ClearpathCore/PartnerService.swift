@@ -215,7 +215,7 @@ public struct PartnerClient: Sendable {
         }
     }
 
-    private func request(_ path: String) -> URLRequest {
+    func request(_ path: String) -> URLRequest {
         var endpoint = URLComponents(url: pairing.origin, resolvingAgainstBaseURL: false)!
         endpoint.path = path
         var request = URLRequest(url: endpoint.url!)
@@ -228,7 +228,7 @@ public struct PartnerClient: Sendable {
 
     /// Reads at most `responseLimit` bytes. A transport failure is `unreachable`; nothing about
     /// the request or the error is kept.
-    private func send(_ request: URLRequest) async throws -> (status: Int, data: Data, mimeType: String?) {
+    func send(_ request: URLRequest) async throws -> (status: Int, data: Data, mimeType: String?) {
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
@@ -340,6 +340,9 @@ extension RuleStore {
                 throw ClearpathError.refused("Clearpath is already paired with a partner service.")
             }
             try write(data, to: pairingFile, exclusive: true)
+            // From now on the partner service decides removals. If this fails, `applyDueRemovals`
+            // cancels them instead, and never applies one on this Mac's clock.
+            if var requests = try? removals(), Self.retireLocalRemovals(&requests) { try? save(requests) }
         }
     }
 }

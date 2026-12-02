@@ -17,13 +17,65 @@ public enum RemovalRule: String, Codable, Sendable {
     case custom, adult
 }
 
-/// A request to remove a block. It applies once its deadline passes on this Mac's clock.
+public enum RemovalOutcome: String, Codable, Sendable {
+    /// The partner service's outcomes.
+    case pending, approved, denied, timedOut = "timed_out"
+    /// A request made before pairing, stopped when the app paired: once paired, only the partner
+    /// service decides.
+    case cancelled
+}
+
+/// A request to remove a block.
+///
+/// Before the app is paired, it applies once its deadline passes on this Mac's clock. Once paired,
+/// the partner service decides: the request has no deadline and applies only when the service
+/// reports it approved, or timed out on the service's clock.
 public struct SiteRemoval: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public let domain: String
     public let rule: RemovalRule
-    public let deadline: Date
+    /// Nil when the partner service decides.
+    public let deadline: Date?
+    /// The partner service confirmed it holds the request.
+    public internal(set) var submitted = false
+    public internal(set) var outcome = RemovalOutcome.pending
     public internal(set) var applied = false
+
+    init(id: UUID, domain: String, rule: RemovalRule, deadline: Date?) {
+        self.id = id
+        self.domain = domain
+        self.rule = rule
+        self.deadline = deadline
+    }
+
+    public var partnerDecides: Bool { deadline == nil }
+    /// Nothing more happens to it.
+    public var finished: Bool { applied || outcome == .denied || outcome == .cancelled }
+
+    enum CodingKeys: String, CodingKey {
+        case id, domain, rule, deadline, submitted, outcome, applied
+    }
+
+    /// Reads requests saved before partner removals too. A combination the app never writes is
+    /// an error, so the whole file is unreadable and every block stays.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        domain = try values.decode(String.self, forKey: .domain)
+        rule = try values.decode(RemovalRule.self, forKey: .rule)
+        deadline = try values.decodeIfPresent(Date.self, forKey: .deadline)
+        submitted = try values.decodeIfPresent(Bool.self, forKey: .submitted) ?? false
+        outcome = try values.decodeIfPresent(RemovalOutcome.self, forKey: .outcome) ?? .pending
+        applied = try values.decode(Bool.self, forKey: .applied)
+        let consistent = (try? Policy.domain(domain)) == domain
+            && (partnerDecides
+                ? outcome != .cancelled && (applied == (outcome == .approved || outcome == .timedOut))
+                    && (submitted || outcome == .pending)
+                : !submitted && (outcome == .pending || (outcome == .cancelled && !applied)))
+        guard consistent else {
+            throw DecodingError.dataCorruptedError(forKey: .outcome, in: values, debugDescription: "Inconsistent request")
+        }
+    }
 }
 
 /// The user's block list and removal requests, kept in a folder only the user can read.
@@ -136,7 +188,9 @@ public final class RuleStore: @unchecked Sendable {
             let added = Set(domains)
             var requests = try removals()
             let before = requests.count
-            requests.removeAll { !$0.applied && $0.rule == .custom && added.contains($0.domain) }
+            // With a partner service, only this Mac's copy is dropped: an answer that comes later
+            // finds no request and changes nothing.
+            requests.removeAll { !$0.finished && $0.rule == .custom && added.contains($0.domain) }
             if requests.count != before { try save(requests) }
             let new = Array(NSOrderedSet(array: domains.filter { !policy.custom.contains($0) })) as! [String]
             guard !new.isEmpty else { return }
@@ -148,12 +202,24 @@ public final class RuleStore: @unchecked Sendable {
         }
     }
 
-    public func requestRemoval(_ input: String, rule: RemovalRule, now: Date) throws {
+    /// Records a request and returns it, or the open request for the same rule. Before pairing it
+    /// applies after seven days on this Mac's clock. Once paired the partner service decides, and
+    /// `reconcilePartnerRemovals` sends it.
+    @discardableResult
+    public func requestRemoval(_ input: String, rule: RemovalRule, now: Date) throws -> SiteRemoval {
         let domain = try Self.validDomain(input)
+        var result: SiteRemoval?
         try withLock {
             let policy = try lockedPolicy()
             var requests = try removals()
-            if requests.contains(where: { !$0.applied && $0.rule == rule && $0.domain == domain }) { return }
+            // A pairing that exists, even one that can't be read, means the partner service decides.
+            let paired = exists(pairingFile)
+            let retired = paired && Self.retireLocalRemovals(&requests)
+            if let open = requests.first(where: { !$0.finished && $0.rule == rule && $0.domain == domain }) {
+                if retired { try save(requests) }
+                result = open
+                return
+            }
             switch rule {
             case .custom:
                 guard policy.custom.contains(domain) else {
@@ -164,15 +230,19 @@ public final class RuleStore: @unchecked Sendable {
                     throw ClearpathError.refused("This adult list block is no longer active.")
                 }
             }
-            guard requests.filter({ !$0.applied }).count < Self.pendingLimit else {
+            guard requests.filter({ !$0.finished }).count < Self.pendingLimit else {
+                if retired { try save(requests) }
                 throw ClearpathError.refused("The pending request list is full.")
             }
-            let kept = Set(requests.filter(\.applied).suffix(Self.finishedKept).map(\.id))
-            requests.removeAll { $0.applied && !kept.contains($0.id) }
-            requests.append(SiteRemoval(id: UUID(), domain: domain, rule: rule,
-                                        deadline: now.addingTimeInterval(Self.removalDelay)))
+            let kept = Set(requests.filter(\.finished).suffix(Self.finishedKept).map(\.id))
+            requests.removeAll { $0.finished && !kept.contains($0.id) }
+            let request = SiteRemoval(id: UUID(), domain: domain, rule: rule,
+                                      deadline: paired ? nil : now.addingTimeInterval(Self.removalDelay))
+            requests.append(request)
             try save(requests)
+            result = request
         }
+        return result!
     }
 
     public func removals() throws -> [SiteRemoval] {
@@ -185,41 +255,85 @@ public final class RuleStore: @unchecked Sendable {
         return requests
     }
 
-    /// Applies every request whose deadline has passed. Returns whether the block list changed.
+    /// Applies every request made before pairing whose deadline has passed on this Mac's clock.
+    /// Once paired, none applies here: they are cancelled instead. Returns whether the block list changed.
     @discardableResult
     public func applyDueRemovals(now: Date) throws -> Bool {
         var changed = false
         try withLock {
             var requests = try removals()
-            let due = requests.indices.filter { !requests[$0].applied && requests[$0].deadline <= now }
+            if exists(pairingFile) {
+                if Self.retireLocalRemovals(&requests) { try save(requests) }
+                return
+            }
+            let due = requests.indices.filter {
+                guard let deadline = requests[$0].deadline else { return false }
+                return !requests[$0].finished && deadline <= now
+            }
             guard !due.isEmpty else { return }
-            var policy = try lockedPolicy()
             for index in due {
-                let request = requests[index]
-                switch request.rule {
-                case .custom where policy.custom.contains(request.domain):
-                    try update(policy) { document in
-                        guard let rules = document["custom"] as? [String] else { throw PolicyError.invalidSchema }
-                        document["custom"] = try rules.filter { try Policy.domain($0) != request.domain }
-                    }
-                    changed = true
-                case .adult where !policy.allow.contains(request.domain):
-                    try update(policy) { document in
-                        guard var rules = document["allow"] as? [String] else { throw PolicyError.invalidSchema }
-                        rules.append(request.domain)
-                        document["allow"] = rules
-                    }
-                    changed = true
-                default:
-                    break
-                }
-                policy = try lockedPolicy()
+                if try apply(requests[index]) { changed = true }
                 requests[index].applied = true
             }
             // The list is written first, so a crash in between only re-applies a removal already made.
             try save(requests)
         }
         return changed
+    }
+
+    /// Records the partner service's outcome for a request it decides, and applies an approved or
+    /// timed-out one. A request that is finished, gone or not the service's to decide is left alone.
+    /// Returns whether the block list changed.
+    @discardableResult
+    func recordPartnerOutcome(_ id: UUID, _ outcome: RemovalOutcome) throws -> Bool {
+        guard outcome != .cancelled else { return false }
+        var changed = false
+        try withLock {
+            var requests = try removals()
+            guard exists(pairingFile),
+                  let index = requests.firstIndex(where: { $0.id == id && $0.partnerDecides && !$0.finished }) else { return }
+            let before = requests[index]
+            requests[index].submitted = true
+            requests[index].outcome = outcome
+            if outcome == .approved || outcome == .timedOut {
+                changed = try apply(requests[index])
+                requests[index].applied = true
+            }
+            if requests[index] != before { try save(requests) }
+        }
+        return changed
+    }
+
+    /// Call with the lock held. Cancels open requests that were waiting on this Mac's clock.
+    static func retireLocalRemovals(_ requests: inout [SiteRemoval]) -> Bool {
+        var changed = false
+        for index in requests.indices where !requests[index].partnerDecides && !requests[index].finished {
+            requests[index].outcome = .cancelled
+            changed = true
+        }
+        return changed
+    }
+
+    /// Call with the lock held. Removes the block the request names, if it is still there.
+    private func apply(_ request: SiteRemoval) throws -> Bool {
+        let policy = try lockedPolicy()
+        switch request.rule {
+        case .custom where policy.custom.contains(request.domain):
+            try update(policy) { document in
+                guard let rules = document["custom"] as? [String] else { throw PolicyError.invalidSchema }
+                document["custom"] = try rules.filter { try Policy.domain($0) != request.domain }
+            }
+            return true
+        case .adult where !policy.allow.contains(request.domain):
+            try update(policy) { document in
+                guard var rules = document["allow"] as? [String] else { throw PolicyError.invalidSchema }
+                rules.append(request.domain)
+                document["allow"] = rules
+            }
+            return true
+        default:
+            return false
+        }
     }
 
     // MARK: Files
@@ -246,7 +360,7 @@ public final class RuleStore: @unchecked Sendable {
         try write(data, to: policyFile)
     }
 
-    private func save(_ requests: [SiteRemoval]) throws {
+    func save(_ requests: [SiteRemoval]) throws {
         try write(Self.encoder.encode(requests), to: removalsFile)
     }
 
