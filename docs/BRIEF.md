@@ -61,6 +61,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 - **Hosting.**
   - The person who uses Clearpath hosts the service and its email account, at $0 ([#24](https://github.com/GloBoiVic/clearpath/issues/24)).
   - With deliberate effort they could stop the service or read a partner's link. The weekly note makes a stopped service visible.
+  - A check-in reports what the app says. With the owner key from the Mac, they could also send check-ins that say protection is complete without Clearpath running.
 - **Without a partner,** removals wait seven days on the Mac's clock, and nobody is told when Clearpath is removed.
 - **Leaving Clearpath with a partner** is open ([#22](https://github.com/GloBoiVic/clearpath/issues/22)). The earlier direction is that a clean uninstall stays possible and partners are told.
 

@@ -14,6 +14,8 @@ final class PartnerCheckIns {
     private let allowLoopbackHTTP: Bool
     private let protection: ProtectionModel
     private var sending = false
+    /// A check-in was asked for while one was being sent, for example right after pairing.
+    private var again = false
 
     init(store: RuleStore?, allowLoopbackHTTP: Bool, protection: ProtectionModel) {
         self.store = store
@@ -39,9 +41,20 @@ final class PartnerCheckIns {
     /// Sends one check-in if paired. A failure is retried at the next hour; the partners hear
     /// only after 24 hours without one. Nothing about it is stored or logged.
     func checkIn() async {
-        guard !sending, let store else { return }
+        guard let store else { return }
+        guard !sending else {
+            again = true
+            return
+        }
         sending = true
-        defer { sending = false }
+        repeat {
+            again = false
+            await send(store)
+        } while again
+        sending = false
+    }
+
+    private func send(_ store: RuleStore) async {
         var waited = 0
         while protection.report.isChecking && waited < Self.settle {
             try? await Task.sleep(for: .seconds(1))
