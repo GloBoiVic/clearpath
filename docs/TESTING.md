@@ -120,6 +120,25 @@ Required for changes to browser automation, install, uninstall or permissions (`
    - `scutil --dns` matches step 1.
 8. Record the results, with versions, in the PR. Then stop and delete the clone.
 
+## Partner screens in the VM
+
+Required for changes to the partner screens or pairing. The shipping app accepts only an HTTPS origin, and the guest can't trust a test certificate without an interactive prompt. So this check uses a second build that also accepts the guest's own loopback service:
+
+```sh
+./build.sh --build-only
+swift build -c release --package-path native --scratch-path artifacts/vm-loopback-build --product Clearpath -Xswiftc -DCLEARPATH_LOOPBACK_PARTNER_SERVICE
+```
+
+Copy `artifacts/Clearpath.app` twice into the lab folder. Replace the second copy's `Contents/MacOS/Clearpath` with the loopback binary and sign it again with `codesign --force --sign -`. Copy the `clearpath/` package too, and never ship the loopback build.
+
+1. In the guest, run `python3 -m clearpath.partners --state-dir /tmp/<state> --port 8765` from the copied package. The image's command-line tools provide `python3`. Build the pairing code from `/tmp/<state>/owner-key` and put it on the guest pasteboard.
+2. Open the shipping build. Pasting the loopback code shows **That isn’t a pairing code** and saves no `pairing.json`.
+3. Open the loopback build and pair. Check Partner settings and Setup → Partners in each state: pending, refused address, accepted (post the invitation token from `/tmp/<state>/mail` to `/invite/<role>` with `curl`), change requested, and unavailable (stop the service, then **Refresh**). For the solo acknowledgement and **Finish setup**, delete the guest's `pairing.json` and pair with a second service with fresh state.
+4. Check light and dark through System Settings → Appearance. Writing `AppleInterfaceStyle` with `defaults` alone doesn't switch the running system.
+5. Check that `pairing.json` is mode 0600, and that `log show --predicate 'process == "Clearpath"'` holds neither owner key.
+
+Driving notes: Setup is taller than the guest screen, so scroll it with a posted scroll-wheel event. Pasting from the pasteboard works in these fields where `vm-typepw` didn't. Twice in the first run, clicks stopped registering until **Escape** was pressed.
+
 ## Rollback
 
 Clearpath installs no services and changes no network settings. On a Mac, **Leave Clearpath** is the rollback. If the app is gone and its pieces are left, remove them as the signed-in user:
