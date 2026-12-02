@@ -1,4 +1,5 @@
 import CoreGraphics
+import ClearpathBrowser
 import XCTest
 @testable import Clearpath
 
@@ -49,5 +50,24 @@ final class UninstallConfirmationTests: XCTestCase {
         confirmation.update(sentence, at: start + .seconds(62))
         XCTAssertFalse(confirmation.allowsAuthorization(at: start + .seconds(121)))
         XCTAssertTrue(confirmation.allowsAuthorization(at: start + .seconds(122)))
+    }
+}
+
+final class CheckInContentTests: XCTestCase {
+    func testReportsCompleteOnlyWhenTheShieldSaysProtectionIsOn() {
+        XCTAssertTrue(PartnerCheckIns.complete(ProtectionReport(problems: [])))
+        let incomplete: [[ProtectionReport.Problem]] = [
+            Browser.supported.map { .checking($0) },
+            [.needsPermission(Browser.supported[0])],
+            [.denied(Browser.supported[0])],
+            [.notChecking(Browser.supported[0], "it stopped answering")],
+            [.unsupported("Firefox")],
+            [.communityListMissing],
+            [.blockListUnreadable],
+            [.appIncomplete],
+        ]
+        for problems in incomplete {
+            XCTAssertFalse(PartnerCheckIns.complete(ProtectionReport(problems: problems)), "\(problems)")
+        }
     }
 }

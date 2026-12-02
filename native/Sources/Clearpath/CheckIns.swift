@@ -1,0 +1,57 @@
+import ClearpathBrowser
+import ClearpathCore
+import Foundation
+
+/// While paired, checks in with the partner service at start and then hourly. The wait runs on
+/// the continuous clock, which counts sleep, so an hour that passed asleep checks in on waking.
+@MainActor
+final class PartnerCheckIns {
+    static let interval: Duration = .seconds(60 * 60)
+    /// How long a check-in waits for the first protection checks to settle.
+    static let settle = 60
+
+    private let store: RuleStore?
+    private let allowLoopbackHTTP: Bool
+    private let protection: ProtectionModel
+    private var sending = false
+
+    init(store: RuleStore?, allowLoopbackHTTP: Bool, protection: ProtectionModel) {
+        self.store = store
+        self.allowLoopbackHTTP = allowLoopbackHTTP
+        self.protection = protection
+    }
+
+    func start() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.checkIn()
+                try? await Task.sleep(for: Self.interval, clock: .continuous)
+            }
+        }
+    }
+
+    /// The one protection fact a check-in carries: the shield's own judgement, so "Checking
+    /// protection…" and every problem count as incomplete.
+    nonisolated static func complete(_ report: ProtectionReport) -> Bool {
+        report.isOn
+    }
+
+    /// Sends one check-in if paired. A failure is retried at the next hour; the partners hear
+    /// only after 24 hours without one. Nothing about it is stored or logged.
+    func checkIn() async {
+        guard !sending, let store else { return }
+        sending = true
+        defer { sending = false }
+        var waited = 0
+        while protection.report.isChecking && waited < Self.settle {
+            try? await Task.sleep(for: .seconds(1))
+            waited += 1
+        }
+        let allowLoopbackHTTP = allowLoopbackHTTP
+        let pairing = await Task.detached(priority: .utility) {
+            try? store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP)
+        }.value
+        guard let pairing else { return }
+        try? await PartnerClient(pairing: pairing).checkIn(complete: Self.complete(protection.report))
+    }
+}

@@ -3,6 +3,7 @@ from email import policy
 from email.parser import BytesParser
 from http.client import HTTPConnection
 import json
+import sqlite3
 from pathlib import Path
 import tempfile
 from threading import Thread
@@ -76,8 +77,9 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(set(reply), {"revision"})
         return reply["revision"]
 
-    def check_in(self, revision=None, *, owner=True):
-        return self.request("/check-in", {"revision": revision or self.revision()}, owner=owner)[0]
+    def check_in(self, revision=None, *, complete=True, owner=True):
+        return self.request("/check-in", {"revision": revision or self.revision(), "complete": complete},
+                            owner=owner)[0]
 
     def alerts(self):
         # The owners' status request also runs the same advance pass as the idle service.
@@ -97,6 +99,11 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.check_in(first), 204)
         self.assertEqual(self.check_in(second, owner=False), 401)
         self.assertEqual(self.request("/check-in", {"revision": second, "domain": "private.example"})[0], 400)
+        for body in ({"revision": second}, {"revision": second, "complete": 1},
+                     {"revision": second, "complete": "false"}, {"revision": second, "complete": None},
+                     {"revision": second, "complete": True, "browsers": ["Safari"]}):
+            self.assertEqual(self.request("/check-in", body)[0], 400, body)
+        self.assertEqual(self.revision(), second)
         self.assertEqual(self.alerts(), [])
 
         self.stop()
@@ -170,3 +177,171 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(len(self.alerts()), 1)
         self.assertEqual(alert.stat().st_ino, published.st_ino)
         self.assertEqual(alert.stat().st_mtime_ns, published.st_mtime_ns)
+
+    def partnered(self, *roles):
+        for role in roles or ("primary",):
+            self.invite(role)
+            self.accept(role)
+
+    def kinds(self):
+        """The subject of each check-in email in the outbox, in sorted order."""
+        return sorted(mail["Subject"] for mail in self.alerts())
+
+    def test_a_full_window_of_incomplete_check_ins_alerts_once_per_stretch(self):
+        self.partnered("primary", "backup")
+        hours = 0
+        # Hourly incomplete check-ins: nothing until every check-in for 24 hours was incomplete.
+        while hours < 24:
+            self.assertEqual(self.check_in(complete=False), 204)
+            self.assertEqual(self.alerts(), [])
+            self.now += 60 * 60
+            hours += 1
+        self.assertEqual(self.check_in(complete=False), 204)
+        alerts = self.alerts()
+        self.assertCountEqual([mail["To"] for mail in alerts], ["primary@example.test", "backup@example.test"])
+        for mail in alerts:
+            self.assertEqual(mail["Subject"], "Clearpath protection is incomplete")
+            content = mail.get_content()
+            self.assertIn("incomplete protection on this Mac for 24 hours", content)
+            self.assertIn("a browser's permission is off", content)
+            self.assertNotIn("Safari", content)
+
+        # The same stretch never alerts again.
+        for _ in range(30):
+            self.now += 60 * 60
+            self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(len(self.alerts()), 2)
+
+        # Complete protection ends the stretch; a new full stretch alerts again.
+        self.assertEqual(self.check_in(complete=True), 204)
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.now += DAY - 1
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(len(self.alerts()), 2)
+        self.now += 1
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(len(self.alerts()), 4)
+
+    def test_a_complete_check_in_within_the_window_prevents_the_alert(self):
+        self.partnered()
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.now += DAY - 60
+        self.assertEqual(self.check_in(complete=True), 204)
+        self.now += 60
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.now += DAY - 1
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.alerts(), [])
+
+    def test_a_stale_check_in_reports_nothing(self):
+        self.partnered()
+        stale = self.revision()
+        self.assertEqual(self.check_in(stale, complete=False), 204)
+        self.now += DAY
+        # The replayed revision was already used, so it neither reports incomplete nor resets the clock.
+        self.assertEqual(self.check_in(stale, complete=False), 204)
+        self.assertEqual(self.kinds(), ["Clearpath hasn't checked in"])
+
+    def test_incomplete_and_missed_alerts_are_separate(self):
+        # Protection was incomplete when the Mac went quiet: the missed check-in alerts first,
+        # and the next incomplete report still counts the whole stretch.
+        self.partnered()
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.now += DAY
+        self.assertEqual(self.kinds(), ["Clearpath hasn't checked in"])
+        self.now += 60 * 60
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.kinds(), ["Clearpath hasn't checked in", "Clearpath protection is incomplete"])
+
+    def test_the_first_accepted_partner_gets_a_full_incomplete_window(self):
+        self.assertEqual(self.request("/setup", {"solo": True})[0], 201)
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.now += DAY * 2
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.alerts(), [])
+        self.partnered()
+        self.now += DAY - 1
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.alerts(), [])
+        self.now += 1
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.kinds(), ["Clearpath protection is incomplete"])
+
+    def test_weekly_note_says_only_whether_clearpath_checked_in(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.alerts(), [])  # The first pass starts the week.
+        for _ in range(7):
+            self.assertEqual(self.check_in(complete=False), 204)
+            self.now += DAY - 60
+        self.assertEqual(self.check_in(complete=True), 204)
+        self.now += 7 * 60
+        notes = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath weekly note"]
+        self.assertCountEqual([mail["To"] for mail in notes], ["primary@example.test", "backup@example.test"])
+        for mail in notes:
+            self.assertEqual(mail.get_content().strip(), "Clearpath is working. It checked in this week.")
+
+        # A week with no check-in says so, alongside the missed-check-in alert.
+        self.now += 7 * DAY
+        self.assertEqual(self.kinds(), ["Clearpath hasn't checked in"] * 2 + ["Clearpath protection is incomplete"] * 2
+                         + ["Clearpath weekly note"] * 4)
+        missed = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath weekly note"
+                  and mail.get_content().strip() == "Clearpath didn't check in this week."]
+        self.assertCountEqual([mail["To"] for mail in missed], ["primary@example.test", "backup@example.test"])
+
+    def test_weekly_note_needs_an_accepted_partner_and_one_note_covers_a_stopped_service(self):
+        self.assertEqual(self.request("/setup", {"solo": True})[0], 201)
+        self.assertEqual(self.check_in(), 204)
+        self.now += 3 * 7 * DAY
+        self.assertEqual(self.alerts(), [])
+        self.invite("primary")
+        self.now += 7 * DAY
+        self.assertEqual(self.alerts(), [])  # A pending invitation gets nothing.
+        self.accept("primary")
+        self.assertEqual(self.alerts(), [])
+        self.assertEqual(self.check_in(), 204)
+        self.stop()
+        self.now += 3 * 7 * DAY
+        self.start(automatic=False)
+        notes = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath weekly note"]
+        self.assertEqual([mail.get_content().strip() for mail in notes], ["Clearpath didn't check in this week."])
+        self.now += 7 * DAY - 1
+        self.assertEqual(len([m for m in self.alerts() if m["Subject"] == "Clearpath weekly note"]), 1)
+        self.now += 1
+        self.assertEqual(len([m for m in self.alerts() if m["Subject"] == "Clearpath weekly note"]), 2)
+
+    def test_an_earlier_database_keeps_its_queued_alert(self):
+        self.partnered()
+        self.stop()
+        database = self.state / "pairing.sqlite3"
+        with closing(sqlite3.connect(database)) as db, db:
+            # The check-in tables as they were before protection status and the weekly note.
+            db.execute("DROP TABLE check_in")
+            db.execute("DROP TABLE check_in_mail")
+            db.execute("""
+                CREATE TABLE check_in (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    revision TEXT NOT NULL,
+                    last_received REAL,
+                    first_partner_since REAL,
+                    alerted INTEGER NOT NULL DEFAULT 0 CHECK (alerted IN (0, 1))
+                )
+            """)
+            db.execute("""
+                CREATE TABLE check_in_mail (
+                    window TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
+                    email TEXT NOT NULL,
+                    PRIMARY KEY (window, role)
+                )
+            """)
+            window = "5f0c6c8e-2a8a-4c47-9d0b-2a0bbd3c3f1e"
+            db.execute("INSERT INTO check_in VALUES (1, ?, ?, ?, 1)", (window, self.now - DAY, self.now - DAY))
+            db.execute("INSERT INTO check_in_mail VALUES (?, 'primary', 'primary@example.test')", (window,))
+        self.start(automatic=False)
+        self.assertEqual(self.kinds(), ["Clearpath hasn't checked in"])
+        self.assertTrue((self.mail / ("check-in-" + window) / "primary.eml").is_file())
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.now += DAY
+        self.assertEqual(self.check_in(complete=False), 204)
+        self.assertEqual(self.kinds(), ["Clearpath hasn't checked in", "Clearpath hasn't checked in",
+                                        "Clearpath protection is incomplete"])

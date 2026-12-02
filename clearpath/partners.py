@@ -380,10 +380,13 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET":
                 revision = check_ins.revision()
             else:
-                revision = self.json_form({"revision"})["revision"]
-                if not valid_id(revision):
+                # Only two facts: the check-in itself says Clearpath is running, and
+                # `complete` says whether protection is complete.
+                form = self.json_form({"revision", "complete"})
+                revision, complete = form["revision"], form["complete"]
+                if not valid_id(revision) or type(complete) is not bool:
                     raise ValueError
-                check_ins.receive(revision)
+                check_ins.receive(revision, complete)
         except ValueError:
             self.respond(HTTPStatus.BAD_REQUEST)
         except (OSError, sqlite3.Error):

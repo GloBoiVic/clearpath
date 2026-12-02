@@ -46,6 +46,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private let protection = ProtectionModel()
     private lazy var siteBlocks = SiteBlockModel(store: protection.store)
     private lazy var partners = PartnerModel(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
+    private lazy var checkIns = PartnerCheckIns(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
+                                                protection: protection)
     private var statusItem: NSStatusItem!
     private var panel: MenuBarPanel!
     private var hosting: NSHostingView<Panel>!
@@ -101,6 +103,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         protection.onChange = { [weak self] in self?.protectionStateChanged() }
         protectionStateChanged()
         protection.start()
+        partners.onPaired = { [unowned self] in Task { await checkIns.checkIn() } }
+        checkIns.start()
         Task { await siteBlocks.refreshRequests() }
         if !SetupInstaller.runningFromApplications || ProcessInfo.processInfo.arguments.contains(SetupInstaller.continuation) {
             showSetup()

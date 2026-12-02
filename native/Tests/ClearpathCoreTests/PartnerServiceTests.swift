@@ -152,6 +152,34 @@ final class PartnerClientResponseTests: XCTestCase {
         XCTAssertEqual(http.requests.count, 1)
     }
 
+    func test_a_check_in_sends_only_the_revision_and_whether_protection_is_complete() async throws {
+        let revision = "0B4F6A0E-3C2D-4E5F-8A9B-1C2D3E4F5A6B"
+        // The fixture gives every request the same answer, so the POST gets 200 instead of 204.
+        reply("200 OK", #"{"revision":"\#(revision)"}"#)
+        for complete in [false, true] {
+            await XCTAssertThrows(.unavailable) { try await self.client.checkIn(complete: complete) }
+        }
+        let requests = http.requests
+        XCTAssertEqual(requests.count, 4)
+        for (index, complete) in [false, true].enumerated() {
+            let get = requests[index * 2], post = requests[index * 2 + 1]
+            XCTAssertTrue(get.hasPrefix("GET /check-in HTTP/1.1\r\n"), get)
+            XCTAssertTrue(post.hasPrefix("POST /check-in HTTP/1.1\r\n"), post)
+            XCTAssertTrue(post.contains("Authorization: Bearer \(key)\r\n"))
+            let body = try XCTUnwrap(post.components(separatedBy: "\r\n\r\n").last)
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? NSDictionary)
+            XCTAssertEqual(sent, ["revision": revision.lowercased(), "complete": complete] as NSDictionary)
+        }
+    }
+
+    func test_a_check_in_needs_a_revision_from_the_service() async throws {
+        for body in ["{}", #"{"revision":"not-a-uuid"}"#, #"{"revision":7}"#] {
+            reply("200 OK", body)
+            await XCTAssertThrows(.unavailable, body) { try await self.client.checkIn(complete: true) }
+        }
+        XCTAssertTrue(http.requests.allSatisfy { $0.hasPrefix("GET ") }, "nothing was posted")
+    }
+
     func test_refuses_malformed_oversized_and_implausible_answers() async throws {
         let answers: [(String, String, String)] = [
             ("200 OK", empty, "text/html"),

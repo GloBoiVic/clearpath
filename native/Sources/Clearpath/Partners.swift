@@ -48,6 +48,8 @@ final class PartnerModel: ObservableObject {
     @Published private(set) var feedback: PartnerCopy.Key?
     @Published var email: [PartnerRole: String] = [:]
     @Published var code = ""
+    /// Runs once this Mac is paired, so the first check-in needn't wait for the hour.
+    var onPaired: (() -> Void)?
 
     private let store: RuleStore?
     private let allowLoopbackHTTP: Bool
@@ -117,6 +119,7 @@ final class PartnerModel: ObservableObject {
             code = ""
             feedback = nil
             show(status)
+            onPaired?()
         } catch {
             // Another copy of Clearpath may have paired first; otherwise say the save failed.
             await load()
