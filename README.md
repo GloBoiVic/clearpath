@@ -36,7 +36,7 @@ swift test --package-path native --scratch-path artifacts/native-build
 
 ## Partner service (in development)
 
-`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins, with synthetic email written to local files. Partner accountability is in development ([milestone](https://github.com/GloBoiVic/clearpath/milestone/2)), and the app doesn't connect to the service yet. Its tests still run with the Python suite.
+`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins. It writes each email to a local outbox and, when given SMTP settings, sends it ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#partner-email)). Partner accountability is in development ([milestone](https://github.com/GloBoiVic/clearpath/milestone/2)), and the app doesn't connect to the service yet. Its tests still run with the Python suite.
 
 ## Contributing
 

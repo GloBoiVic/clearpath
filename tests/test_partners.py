@@ -114,6 +114,17 @@ class PartnerInvitationTests(unittest.TestCase):
     def test_wrong_content_type_refuses_invitation(self):
         self.assert_invite_refused(400, content_type="text/plain")
 
+    def test_invalid_addresses_are_refused_and_domains_are_normalized(self):
+        for invalid in ("partner", "partner@localhost", "first last@example.test",
+                        "partner@example.test\r\nBcc: other@example.test"):
+            with self.subTest(email=invalid):
+                status, _ = self.request("POST", "/partners/primary", {"email": invalid, "revision": 0})
+                self.assertEqual(status, 400)
+        self.assertFalse(list((self.state / "mail").iterdir()))
+        status, _ = self.request("POST", "/partners/primary", {"email": "Partner@Example.Test", "revision": 0})
+        self.assertEqual(status, 201)
+        self.assertEqual(self.slots()["primary"]["email"], "Partner@example.test")
+
     def test_both_invitations_correction_acceptance_and_link_rejections(self):
         self.assertEqual(self.invite("primary", "initial"), 201)
         initial = self.link("initial")
