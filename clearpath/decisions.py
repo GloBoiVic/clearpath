@@ -357,7 +357,13 @@ class Decisions:
         token = secrets.token_urlsafe(32)
         # The slot may have been resent to, or accepted by, the same person meanwhile.
         if removal:
-            # The slot empties. Its invitation link, if any, goes with the row.
+            # The slot empties and keeps its revision for the next invitation. Its invitation
+            # link, if any, goes with the row.
+            db.execute("""
+                INSERT INTO emptied_slots (role, revision)
+                SELECT role, revision FROM invites WHERE role = ? AND email = ? AND (token_hash IS NULL OR approved)
+                ON CONFLICT (role) DO UPDATE SET revision = excluded.revision
+            """, (role, current))
             changed = db.execute("""
                 DELETE FROM invites WHERE role = ? AND email = ? AND (token_hash IS NULL OR approved)
             """, (role, current))

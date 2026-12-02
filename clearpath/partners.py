@@ -129,6 +129,15 @@ class Pairing:
             if "approved" not in {column[1] for column in db.execute("PRAGMA table_info(invites)")}:
                 db.execute("ALTER TABLE invites ADD COLUMN approved INTEGER NOT NULL DEFAULT 0"
                            " CHECK (approved IN (0, 1))")
+            # The revision a slot had when an approved removal emptied it. The next invitation
+            # continues from it, so a request made from a screen that still shows the removed
+            # partner can't match the new one. No row means the slot never held anyone: revision 0.
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS emptied_slots (
+                    role TEXT PRIMARY KEY CHECK (role IN ('primary', 'backup')),
+                    revision INTEGER NOT NULL CHECK (revision > 0)
+                )
+            """)
             # Finishing setup is recorded once and cannot be undone.
             db.execute("""
                 CREATE TABLE IF NOT EXISTS setup (
@@ -147,6 +156,8 @@ class Pairing:
     def status(self):
         slots = {role: {"status": "empty", "revision": 0} for role in ROLES}
         with closing(self.connect()) as db:
+            for role, revision in db.execute("SELECT role, revision FROM emptied_slots"):
+                slots[role]["revision"] = revision
             for role, email, revision, expires, approved in db.execute(
                 "SELECT role, email, revision, expires_at, approved FROM invites"
             ):
@@ -184,7 +195,8 @@ class Pairing:
                 "SELECT revision, token_hash, email, approved FROM invites WHERE role = ?", (role,)
             ).fetchone()
             if current is None:
-                if revision != 0:
+                emptied = db.execute("SELECT revision FROM emptied_slots WHERE role = ?", (role,)).fetchone()
+                if revision != (emptied[0] if emptied else 0):
                     return False
             elif current[0] != revision or current[1] is None:
                 return False

@@ -347,7 +347,8 @@ class PartnerChanges(unittest.TestCase):
         status, page = self.vote(primary_request, "approve")
         self.assertEqual(status, 200)
         self.assertIn("Request approved", page)
-        self.assertEqual(self.slots()["backup"], {"status": "empty", "revision": 0})
+        # The emptied slot keeps its revision, so the next partner's revisions continue from it.
+        self.assertEqual(self.slots()["backup"], {"status": "empty", "revision": revision})
         self.assertEqual(self.slots()["primary"]["status"], "accepted")
         notices = self.notices(self.change_id())
         self.assertEqual(set(notices), {"removed-partner"})
@@ -370,9 +371,15 @@ class PartnerChanges(unittest.TestCase):
         # The open removal still belongs to the remaining partner.
         self.assertEqual(self.vote(self.link("primary", "Clearpath site removal request"), "deny")[0], 200)
         self.assertEqual(self.removal(removal_id), "denied")
-        # Filling the empty slot is an ordinary invitation.
-        self.assertEqual(self.invite("backup", "next"), 201)
+        # Filling the empty slot is an ordinary invitation. A request made from a screen that
+        # still shows the removed partner can't match the next one.
+        self.assertEqual(self.invite("backup", "next", 0), 409)
+        self.assertEqual(self.invite("backup", "next", revision), 201)
         self.assertEqual(self.slots()["backup"]["status"], "pending")
+        self.assertEqual(self.accept(self.link("next", "Clearpath partner invitation")), 200)
+        self.assertEqual(self.slots()["backup"]["revision"], revision + 2)
+        self.assertEqual(self.remove("backup", revision), 409)
+        self.assertEqual(self.change("backup", "other", revision), 409)
 
     def test_the_only_partner_can_deny_or_approve_their_own_removal(self):
         self.partner("primary", "only")
@@ -389,8 +396,9 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(self.remove("primary", revision), 201)
         links = self.links("only", "Clearpath partner removal request")
         self.assertEqual(len(links), 2)
-        self.assertEqual(self.vote(links[0], "approve")[0] + self.vote(links[1], "approve")[0], 403 + 200)
-        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": 0})
+        # The first request's link died when it was denied.
+        self.assertEqual(sorted(self.vote(link, "approve")[0] for link in links), [200, 403])
+        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": revision})
         self.assertEqual(set(self.notices(self.change_id())), {"removed-partner"})
         # With no partner left, a site removal waits the full seven days, and setup stays complete.
         self.assertEqual(self.setup_state(), {"complete": True, "solo": False})
@@ -403,7 +411,8 @@ class PartnerChanges(unittest.TestCase):
     def test_unanswered_removal_applies_after_seven_days_and_the_other_partner_is_told(self):
         self.partner("primary", "old")
         self.partner("backup", "backup")
-        self.assertEqual(self.remove("primary", self.slots()["primary"]["revision"]), 201)
+        revision = self.slots()["primary"]["revision"]
+        self.assertEqual(self.remove("primary", revision), 201)
         late = self.link("backup", "Clearpath partner removal request")
         # Until the mail server accepts both partners' email, the removal can't time out.
         self.now += 4 * WEEK
@@ -413,7 +422,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(self.slots()["primary"]["status"], "accepted")
         self.now += 1
         slots = self.slots()
-        self.assertEqual(slots["primary"], {"status": "empty", "revision": 0})
+        self.assertEqual(slots["primary"], {"status": "empty", "revision": revision})
         # The backup stays the backup.
         self.assertEqual((slots["backup"]["email"], slots["backup"]["status"]), ("backup@example.test", "accepted"))
         notices = self.notices(self.change_id())
@@ -447,9 +456,10 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(self.change("primary", "new", self.slots()["primary"]["revision"]), 201)
         self.assertEqual(self.vote(self.link("backup", "Clearpath partner change request"), "approve")[0], 200)
         invitation = self.link("new", "Clearpath partner invitation")
-        self.assertEqual(self.remove("primary", self.slots()["primary"]["revision"]), 201)
+        revision = self.slots()["primary"]["revision"]
+        self.assertEqual(self.remove("primary", revision), 201)
         self.assertEqual(self.vote(self.link("backup", "Clearpath partner removal request"), "approve")[0], 200)
-        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": 0})
+        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": revision})
         self.assertEqual(self.notices(self.change_id())["removed-partner"]["To"], "new@example.test")
         self.assertEqual(self.accept(invitation), 403)
 
@@ -457,6 +467,21 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(self.invite("primary", "pending"), 201)
         self.assertEqual(self.remove("primary", self.slots()["primary"]["revision"]), 409)
         self.assertEqual(self.remove("primary", 0), 409)
+
+    def test_a_database_from_before_removals_gains_emptied_slots_and_keeps_its_partners(self):
+        self.partner("primary", "primary")
+        with sqlite3.connect(self.state / "pairing.sqlite3") as db:
+            db.execute("DROP TABLE emptied_slots")
+        # Opening the older database adds the table; nothing in it changes.
+        self.start()
+        slots = self.slots()
+        self.assertEqual((slots["primary"]["email"], slots["primary"]["status"]), ("primary@example.test", "accepted"))
+        self.assertEqual(slots["backup"], {"status": "empty", "revision": 0})
+        revision = slots["primary"]["revision"]
+        self.assertEqual(self.remove("primary", revision), 201)
+        self.assertEqual(self.vote(self.link("primary", "Clearpath partner removal request"), "approve")[0], 200)
+        self.assertEqual(self.slots()["primary"], {"status": "empty", "revision": revision})
+        self.assertEqual(self.invite("primary", "next", revision), 201)
 
     def test_uninstall_notice_closes_an_open_removal_with_nobody_removed(self):
         self.partner("primary", "primary")

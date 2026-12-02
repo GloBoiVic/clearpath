@@ -83,6 +83,12 @@ final class PartnerServiceTests: XCTestCase {
         XCTAssertEqual(removed.slots[.primary]?.status, .empty)
         XCTAssertNil(removed.slots[.primary]?.email)
         XCTAssertNil(removed.slots[.primary]?.change)
+        // The emptied slot keeps the removed partner's revision, and the next invitation continues from it.
+        XCTAssertEqual(removed.slots[.primary]?.revision, primary.revision)
+        await XCTAssertThrows(.conflict) {
+            try await self.client.invite(.primary, email: "next@example.test", revision: 0)
+        }
+        try await client.invite(.primary, email: "next@example.test", revision: primary.revision)
     }
 
     func test_a_change_must_name_an_address_exactly_when_it_is_not_a_removal() throws {
