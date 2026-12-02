@@ -5,12 +5,15 @@ mouse or key event to this Mac. The OCR helper runs on an image the test draws i
 temp folder.
 Nothing here starts a VM or touches DNS, profiles or credentials.
 """
+import importlib.util
 import os
 from pathlib import Path
 import platform
 import pty
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 
 
@@ -119,6 +122,39 @@ class VMHelperTests(unittest.TestCase):
 
             self.assertEqual(run("vm-ocr", "--find", "no such words", str(image)).returncode, 1)
             self.assertEqual(run("vm-ocr", str(Path(folder) / "missing.png")).returncode, 2)
+
+
+
+class PartnerServiceClockTests(unittest.TestCase):
+    """The fixture-clock launcher for the VM check of partner email timing."""
+
+    def test_the_clock_moves_by_the_offset_file(self):
+        spec = importlib.util.spec_from_file_location("partner_service_clock", ROOT / "scripts/vm/partner-service-clock.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as folder:
+            offset = Path(folder) / "offset"
+            clock = module.fixture_clock(offset)
+            self.assertLess(abs(clock() - time.time()), 5)
+            offset.write_text("86400", encoding="ascii")
+            self.assertLess(abs(clock() - time.time() - 86400), 5)
+            offset.write_text("not a number", encoding="ascii")
+            with self.assertRaises(ValueError):
+                clock()
+
+    def test_starts_the_service_on_loopback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            service = subprocess.Popen(
+                [sys.executable, str(ROOT / "scripts/vm/partner-service-clock.py"), "--state-dir",
+                 str(Path(folder) / "state"), "--port", "0", "--offset-file", str(Path(folder) / "offset")],
+                env={**os.environ, "PYTHONPATH": str(ROOT)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            try:
+                self.assertRegex(service.stdout.readline(), r"^Pairing service listening at http://127\.0\.0\.1:[0-9]+$")
+                self.assertEqual((Path(folder) / "state").stat().st_mode & 0o777, 0o700)
+            finally:
+                service.terminate()
+                service.wait(timeout=5)
+                service.stdout.close()
 
 
 if __name__ == "__main__":

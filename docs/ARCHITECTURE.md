@@ -9,10 +9,12 @@ flowchart LR
         Decision --> Store[(Block list\n~/Library/Application Support/Clearpath)]
         Updater[Weekly list update] --> Store
         Partners[Partner screens] --> Pairing[(pairing.json)]
+        CheckIns[Hourly check-in] --> Pairing
     end
     Monitor <-- Apple Events --> Safari & Chrome & Brave
     Updater -- one HTTPS GET a week --> HaGeZi[HaGeZi NSFW list on GitHub]
     Partners -- HTTPS with the owner key, once paired --> Service[The user's partner service]
+    CheckIns -- running, and whether protection is complete --> Service
 ~~~
 
 ## Blocking
@@ -67,17 +69,20 @@ Every write takes an exclusive lock on the folder, validates the whole edited li
 
 ## Partners
 
-Partner accountability is in development. The app pairs once with the partner service in `clearpath/` and manages partners. Removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)) and check-ins ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) don't reach the service yet.
+Partner accountability is in development. The app pairs once with the partner service in `clearpath/`, manages partners and checks in. Removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)) don't reach the service yet.
 
 - **Pairing.** The pairing code is the service's HTTPS origin, `#` and its owner key, printed on the service's machine by `python3 -m clearpath.pairing_code`. **Connect** checks the code with the service before saving it, so a code that is refused or can't be checked saves nothing. Once a pairing exists, a new code is never sent anywhere. `PartnerPairing` accepts only an origin written as `https://host` with an optional port: no credentials, path, query or fragment. `http://127.0.0.1:<port>` is accepted only when a test asks for it, or in the build for the disposable-VM check, which is compiled with `-DCLEARPATH_LOOPBACK_PARTNER_SERVICE` ([TESTING.md](TESTING.md#partner-screens-in-the-vm)). `build.sh` and CI never set that switch, so the shipping app never accepts HTTP.
 - **Stored once.** The pairing is saved in `pairing.json`, mode 0600, and never replaced. The screens offer no way to unpair or pair with another service, so a weak moment can't point the app elsewhere. A pairing file that can't be read, isn't private to the user or isn't valid is reported and kept. Leave Clearpath deletes it with the folder. The owner key never appears in a description, log or status text.
 - **Requests.** `PartnerClient` sends the owner key as a bearer token to the paired origin only: no redirects, proxies, cookies, caches or stored credentials, only server trust is answered, timeouts are 5 seconds and an answer may be at most 16 KB. It accepts only the service's own shapes: both roles, the known statuses, and an address on every slot except an empty one.
 - **Screens.** **Partner settings** and **Setup → Partners** share one model and read partner status when they open and after each change. A service that can't be reached, refuses the owner key or answers unexpectedly shows one unavailable state with **Refresh**, never empty partner sections. A slot that changed since it was shown (409) keeps what is shown with a note, and so does an address the service refuses (400).
 - **Status.** Partner state never feeds the shield. **Protection is on** covers browser blocking only.
+- **Check-ins.** While paired, `PartnerCheckIns` checks in when the app starts, right after pairing, and then every hour on the continuous clock, which counts sleep, so an hour that passed asleep checks in on waking. A check-in at start first waits up to a minute for **Checking protection…** to settle. It is a `GET /check-in` for a single-use revision, then a `POST` of `{"revision", "complete"}`: arriving says Clearpath is running, and `complete` is the shield's own judgement, so any problem, including **Checking protection…**, counts as incomplete. Nothing else is sent: no addresses, browsers, site names or counts. The service refuses any other body. A failed check-in leaves no status or log and is tried again at the next hour.
+- **Alerts.** The service emails the accepted partners when 24 hours pass with no check-in, and when every check-in for 24 hours reported incomplete protection. That second alert is checked as each check-in arrives, so a Mac that is off gets the missed-check-in alert instead. It is sent once per stretch, and a complete check-in ends the stretch. A gap with no check-ins doesn't end it. The first accepted partner gets a full 24 hours before either alert.
+- **Weekly note.** Every seven days while a partner is accepted, the service emails a note that says only whether Clearpath checked in during the last seven days. It is sent by the service, so a stopped service stops the note, which is how partners notice. After a stopped service, one note covers the last seven days.
 
 ## Privacy
 
-Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. Clearpath's network requests are the weekly list download and, once paired, requests to the user's own partner service for partner status and the changes the user makes. Neither carries a tab address. It keeps no history, counts or attempts.
+Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. Clearpath's network requests are the weekly list download and, once paired, requests to the user's own partner service for partner status, the changes the user makes and the hourly check-in. None carries a tab address. It keeps no history, counts or attempts.
 
 ## Install and uninstall
 
@@ -91,7 +96,7 @@ Tab addresses exist only in memory for one scan. They are never stored, logged, 
 
 ## Partner email
 
-The pairing service writes each email as an `.eml` file in the `mail/` outbox of its state directory: an invitation at the top level, and a removal request, decision or alert as a folder per batch. Without SMTP settings that is all it does, which is how the tests and local runs work.
+The pairing service writes each email as an `.eml` file in the `mail/` outbox of its state directory: an invitation at the top level, and a removal request, decision, alert or weekly note as a folder per batch. Without SMTP settings that is all it does, which is how the tests and local runs work.
 
 With `--smtp-config <file>`, a background thread also sends the outbox over SMTP. The file is JSON:
 
@@ -115,7 +120,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 - **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core. On the trial Mac, about 47 MB and 0.5% of one core on average once the list had loaded, with a peak of about 180 MB at install.
 - **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. The two-day trial reported no problems, but no blocked sites were opened there, so it didn't really exercise this.
 - **Coverage.** Firefox and other browsers can't be checked. Brave's Tor windows are left as they are and their protection is unverified.
-- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction is deferred. Partner alerts are in development ([#92](https://github.com/GloBoiVic/clearpath/issues/92)).
+- **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Moving the Mac's clock forward shortens the seven-day wait. Honest status is the counterweight. Stronger removal friction is deferred. Once paired, partners hear after 24 hours without a check-in or of incomplete protection. A check-in is the app's own report, so a user with the owner key from `pairing.json` could send check-ins without Clearpath running.
 - **Undelivered partner email.** A decision window starts when its email reaches the outbox, not when the mail server accepts it, so a long sending failure can let a request time out unseen ([#96](https://github.com/GloBoiVic/clearpath/issues/96)).
 - **Pasted addresses.** **Block a site** keeps only the host of a pasted address, so an address that points to one page blocks the whole site. Kept as a known issue ([#87](https://github.com/GloBoiVic/clearpath/issues/87)).
 - **Pairing once.** If the partner service's owner key changes, the screens show the service as unavailable, and the app can pair again only after `pairing.json` is deleted by hand.
@@ -127,7 +132,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 |---|---|
 | `native/Sources/ClearpathCore` | Block list format and matching, the user's store, removals, community list, partner pairing and client |
 | `native/Sources/ClearpathBrowser` | Browser scripts, tab decisions, the monitor and the status report |
-| `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup, partner screens and Leave Clearpath |
+| `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup, partner screens, the hourly check-in and Leave Clearpath |
 | `app/` | Bundle resources: `Info.plist`, icon and block page. The build also bundles `clearpath/partner-copy.json` |
 | `clearpath/` | The partner pairing service in Python and its approved copy. `mail.py` holds partner addresses and SMTP delivery, and `pairing_code.py` prints the code the app pairs with |
 | `scripts/vm/` | Helpers for driving a disposable VM |
