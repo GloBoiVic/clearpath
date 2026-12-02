@@ -137,6 +137,18 @@ With `--smtp-config <file>`, a background thread also sends the outbox over SMTP
 - **Duplicates.** Delivery is at least once. A crash after the server accepts a message and before its file is removed sends the file again: the same text and the same single-use link, so the partner sees a repeated email and nothing else changes. An empty batch folder stays for seven days, so a batch whose database transaction failed after the folder was written is not written and sent again.
 - **Addresses.** A partner address is a plain `local@domain`: an unquoted local part of up to 64 characters, and a domain with at least two labels, stored in lower case, with international names in their ASCII form. Addresses with spaces, quotes, IP literals or a display name are refused.
 
+## Hosting
+
+The partner service runs on a Google Cloud Always Free `e2-micro` VM with Debian 13. [DEPLOY.md](DEPLOY.md) sets it up step by step and [RUNBOOK.md](RUNBOOK.md) runs it.
+
+- **No public IPv4.** Google charges for an external IPv4 address on a VM, free tier included, so the VM has only a free external IPv6 address and an internal IPv4 one. It can't reach IPv4-only hosts such as `github.com`, so the installer fetches the files listed in `deploy/files.txt` from `raw.githubusercontent.com` at one pinned commit.
+- **Public HTTPS through Tailscale Funnel.** Funnel publishes `https://clearpath.<tailnet>.ts.net` over IPv4 and IPv6, so partners and the app need nothing installed. TLS ends in `tailscaled` on the VM, and Funnel's relays carry encrypted traffic they can't read. Funnel forwards to the service on `127.0.0.1:8765` and keeps the request's Host, so the service's trusted-host check holds and `--public-origin` names the `ts.net` address. The VM sits alone in a tailnet of its own, and `tailscaled` uploads no logs (`TS_NO_LOGS_NO_SUPPORT`).
+- **Nothing listens on the internet.** The VM's only firewall rule allows SSH from Google's Identity-Aware Proxy, which requires the owner's Google login. Tailscale's connections are outbound.
+- **The service** runs as the unprivileged `clearpath` user under a sandboxed systemd unit (`deploy/clearpath.service`): the code and `/etc/clearpath` are read-only to it, and only `/var/lib/clearpath`, its state folder, is writable. Its SMTP file is owned by that user with mode `600`, as the service requires.
+- **Secrets** reach the server only through `sudo clearpath-admin`: the Gmail app password is typed at a hidden prompt and passed on standard input, never as an argument. The owner key is made by the service and printed only by `clearpath-admin pairing-code`.
+- **Backups** run daily: the service stops for about a second while `deploy/ops.py` writes the owner key, database and outbox to a root-only archive. A restore accepts only those files, checks the key and the database, and keeps the replaced state beside it.
+- **Updates.** Debian's security and stable updates and Tailscale's packages install daily through `unattended-upgrades`, rebooting at 04:00 UTC when needed. Clearpath itself updates only when the owner runs the installer with a new commit.
+
 ## Known limits
 
 Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 158 ([#84](https://github.com/GloBoiVic/clearpath/pull/84)). Items that mention the trial come from a daily-use Mac in the real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)):
@@ -161,6 +173,7 @@ Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 15
 | `native/Sources/Clearpath` | The menu-bar app: panel, windows, setup, partner screens, the hourly check-in and Leave Clearpath |
 | `app/` | Bundle resources: `Info.plist`, icon and block page. The build also bundles `clearpath/partner-copy.json` |
 | `clearpath/` | The partner pairing service in Python and its approved copy. `mail.py` holds partner addresses and SMTP delivery, and `pairing_code.py` prints the code the app pairs with |
+| `deploy/` | The server deployment: installer, systemd units, `clearpath-admin` and its Python helpers ([Hosting](#hosting)) |
 | `scripts/vm/` | Helpers for driving a disposable VM |
 
 The adapter and registry shape in `Browsers.swift` follows [AppJail](https://github.com/devsemih/appjail) (MIT, Semih Aslan). Digital Habits' `dh-blocker` has no license, so only its ideas were used, not its code.

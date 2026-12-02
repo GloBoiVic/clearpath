@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 import unittest
 
+from clearpath import mail
 from clearpath.decisions import TOKEN
 from clearpath.mail import load_config
 from clearpath.partners import Pairing
@@ -231,6 +232,34 @@ class StateArchiveTests(TemporaryState):
         self.assertEqual(stat.S_IMODE((state / "owner-key").stat().st_mode), 0o600)
         self.assertEqual(Pairing(state).owner_key, new)
         self.assertEqual(sorted(entry.name for entry in state.iterdir()), ["mail", "owner-key", "pairing.sqlite3"])
+
+
+class TestEmailTests(TemporaryState):
+    def test_queues_one_message_the_sender_would_send_and_its_gate_allows(self):
+        state = self.root / "state"
+        pairing = Pairing(state)
+        result = run_ops("test-email", str(state), "owner@example.test",
+                         "--uid", str(os.getuid()), "--gid", str(os.getgid()))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        queued = mail.queued(state / "mail")
+        self.assertEqual(len(queued), 1)
+        path = queued[0][1]
+        self.assertRegex(path.name, r"^test-[0-9a-f]{16}\.eml$")
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        config = mail.Config("smtp.example.test", 587, "starttls", "sender@example.test", "sender@example.test", "x")
+        message, recipient = mail.Sender(config, state / "mail").envelope(path)
+        self.assertEqual(recipient, "owner@example.test")
+        self.assertEqual(message["Subject"], "Clearpath test email")
+        self.assertTrue(pairing.wanted(path, recipient))
+        self.assertEqual(sorted(entry.name for entry in (state / "mail").iterdir()), [path.name])
+
+    def test_refuses_an_address_the_service_would_not_send_to(self):
+        state = self.root / "state"
+        Pairing(state)
+        for recipient in ("not an address", "Name <owner@example.test>", "owner@localhost"):
+            with self.assertRaises(ops.Refused):
+                ops.test_email(state, recipient, os.getuid(), os.getgid())
+        self.assertEqual(list((state / "mail").iterdir()), [])
 
 
 class MailStatusTests(TemporaryState):

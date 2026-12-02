@@ -105,6 +105,22 @@ rotate_owner_key() {
     echo "The owner key changed. Print the new pairing code with: sudo clearpath-admin pairing-code"
 }
 
+test_email() {
+    local recipient=${1:-} status
+    [[ -n $recipient ]] || die "Usage: sudo clearpath-admin test-email <an address you own>"
+    ops test-email "$STATE" "$recipient" --uid "$(id -u clearpath)" --gid "$(id -g clearpath)"
+    echo "Queued. It usually leaves within a minute."
+    for _ in $(seq 12); do
+        sleep 5
+        if ! find "$STATE/mail" -maxdepth 1 -name 'test-*.eml' | grep -q .; then
+            echo "Gmail accepted it. Check the inbox (and spam folder) of $recipient."
+            return
+        fi
+    done
+    status=$(mail_status)
+    die "It hasn't gone yet (email is $status). See: sudo journalctl -u clearpath -n 20"
+}
+
 pairing_code() {
     echo "Anyone with this code can manage your partners. Paste it into Clearpath and keep it nowhere else." >&2
     (cd "$CODE" && runuser -u clearpath -- /usr/bin/python3 -B -E -s -m clearpath.pairing_code \
@@ -117,7 +133,7 @@ status() {
     echo "Address:  $(origin)"
     echo "Email:    $(mail_status)"
     echo "Release:  $(basename "$(readlink -f "$CODE")")"
-    latest=$(find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f 2>/dev/null | sort | tail -n 1)
+    latest=$(find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f 2>/dev/null | sort | tail -n 1) || true
     echo "Backup:   ${latest:-none yet}"
     echo "Funnel:"
     tailscale funnel status
@@ -130,7 +146,8 @@ case ${1:-} in
     backup) backup ;;
     restore) restore "${2:-}" ;;
     rotate-owner-key) rotate_owner_key ;;
+    test-email) test_email "${2:-}" ;;
     pairing-code) pairing_code ;;
     status) status ;;
-    *) die "Usage: sudo clearpath-admin start|status|smtp|backup|restore <file>|rotate-owner-key|pairing-code" ;;
+    *) die "Usage: sudo clearpath-admin start|status|smtp|backup|restore <file>|test-email <address>|rotate-owner-key|pairing-code" ;;
 esac

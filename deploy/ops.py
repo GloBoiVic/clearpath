@@ -6,6 +6,7 @@ Nothing here prints a password, an owner key or partner data.
 
 import argparse
 from contextlib import closing
+from email.message import EmailMessage
 import io
 import json
 import os
@@ -194,6 +195,25 @@ def remove_tree(path):
     os.rmdir(path)
 
 
+def test_email(state, recipient, uid, gid):
+    """Queue one plain test message in the outbox. The running service sends it like any other."""
+    if address(recipient) != recipient:
+        raise Refused("That isn't an email address the service would send to.")
+    message = EmailMessage()
+    message["To"] = recipient
+    message["Subject"] = "Clearpath test email"
+    message.set_content("Your Clearpath partner service can send email. You can delete this message.\n")
+    outbox = Path(state) / "mail"
+    name = "test-" + secrets.token_hex(8)
+    # Written under another name first, so the sender never sees half a message.
+    draft = outbox / (name + ".draft")
+    descriptor = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(bytes(message))
+    os.chown(draft, uid, gid)
+    os.replace(draft, outbox / (name + ".eml"))
+
+
 def mail_status(state, origin, port=8765):
     """Ask the running service how its email is doing: sending, failing or off."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -224,6 +244,11 @@ def main():
     command.add_argument("state", type=Path)
     command.add_argument("--uid", type=int, required=True)
     command.add_argument("--gid", type=int, required=True)
+    command = commands.add_parser("test-email")
+    command.add_argument("state", type=Path)
+    command.add_argument("recipient")
+    command.add_argument("--uid", type=int, required=True)
+    command.add_argument("--gid", type=int, required=True)
     command = commands.add_parser("mail-status")
     command.add_argument("state", type=Path)
     command.add_argument("origin")
@@ -239,6 +264,8 @@ def main():
             archive(args.state, args.destination)
         elif args.command == "restore":
             restore(args.source, args.state, args.uid, args.gid)
+        elif args.command == "test-email":
+            test_email(args.state, args.recipient, args.uid, args.gid)
         else:
             print(mail_status(args.state, args.origin, args.port))
     except Refused as reason:

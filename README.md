@@ -47,6 +47,8 @@ python3 -m clearpath.pairing_code --state-dir <state folder> --public-origin htt
 
 Anyone with the code can manage your partners, so keep it nowhere else.
 
+To put the service online at no cost, on Google Cloud's free tier behind Tailscale Funnel, follow the step-by-step [deployment guide](docs/DEPLOY.md). The [runbook](docs/RUNBOOK.md) covers updates, backups, key rotation and tearing it down.
+
 ## Contributing
 
 Work from a GitHub issue and deliver changes through pull requests. `AGENTS.md` holds the project's rules for agents and people alike.

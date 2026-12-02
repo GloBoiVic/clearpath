@@ -227,3 +227,145 @@ Send back, for each step, either "OK" or the exact message you saw, plus:
 - the output of `curl -4` before and after the reboot.
 
 Never include a password, a verification code or a Tailscale login link. If something fails, stop at that step and report it; don't work around it.
+
+## Part 2: Install the service
+
+Do this once Part 1 has passed and the deployment pull request is merged. You'll need the Clearpath Gmail account's password and about half an hour.
+
+### 17. Create the Gmail app password
+
+1. In a private window, sign in to the **Clearpath Gmail account** and go to `myaccount.google.com/apppasswords`.
+2. **App name:** `Clearpath server`. Click **Create**.
+3. Google shows a 16-letter password in a box. Leave this window open; you'll paste it in step 20. Don't save it anywhere else.
+
+If the page says app passwords aren't available, check that 2-Step Verification is on for this account (step 1).
+
+### 18. Pick the version to install
+
+1. Go to `github.com/GloBoiVic/clearpath/commits/main`.
+2. Next to the top commit, click the copy icon. That copies its full 40-character commit SHA.
+
+Every install and update names the exact commit it installs, so the server only ever runs code you chose.
+
+### 19. Install
+
+In the VM's SSH window (Part 1, step 8), paste this with your commit in place of `PASTE-THE-SHA`:
+
+```bash
+c=PASTE-THE-SHA
+curl -fsSL "https://raw.githubusercontent.com/GloBoiVic/clearpath/$c/deploy/install.sh" -o install.sh
+sudo bash install.sh "$c"
+```
+
+It takes a few minutes. You should see `Installed. Next, set up email: sudo clearpath-admin smtp`.
+
+The installer adds the `clearpath` user that runs the service, installs the service and a daily backup, turns on automatic security updates (for Debian and for Tailscale), and records the public address from Tailscale. It never asks for a password.
+
+### 20. Enter the Gmail details
+
+```bash
+sudo clearpath-admin smtp
+```
+
+1. At `Clearpath Gmail address:`, type the Clearpath Gmail address and press Return.
+2. At `App password`, paste the 16-letter password from step 17 and press Return. Nothing appears as you paste; that's expected.
+
+You should see `Saved. Only the service can read it.` and then `The service is running at https://clearpath.<your tailnet>.ts.net`. Close the app-password window; Google won't show that password again, and you don't need it again.
+
+### 21. Check the service
+
+```bash
+sudo clearpath-admin status
+```
+
+You should see `Service: active`, `Email: sending`, your address, and `Funnel` pointing at `http://127.0.0.1:8765`.
+
+Then, on your Mac:
+
+1. Open `https://clearpath.<your tailnet>.ts.net/invitation.js` in Safari. You should see a few lines of JavaScript with a normal padlock. That page comes from the Clearpath service through Funnel.
+2. In Terminal, run this with your address:
+
+   ```bash
+   curl -4 -sS -o /dev/null -w '%{http_code}\n' https://clearpath.tail1234.ts.net/invitation.js
+   ```
+
+   You should see `200`.
+
+### 22. Send yourself a test email
+
+Use an address you own, such as your personal email.
+
+```bash
+sudo clearpath-admin test-email you@example.com
+```
+
+You should see `Gmail accepted it.` within a minute, then find an email titled **Clearpath test email** from **Clearpath** in that inbox. Check the spam folder too. If it landed in spam, mark it **Not spam**, so partners' email is less likely to land there too.
+
+### 23. Check a reboot
+
+1. Run `sudo reboot`. Wait two minutes, then click **SSH** on the VM again.
+2. Run `sudo clearpath-admin status`.
+
+You should see the same output as step 21: the service and Funnel came back on their own.
+
+### 24. Make your first backup copy
+
+The server backs itself up every night and keeps two weeks of copies, but those copies live on the same disk. Keep one copy off the server:
+
+1. Make a backup now and put a copy where the SSH window can download it:
+
+   ```bash
+   b=$(sudo clearpath-admin backup) && sudo install -m 600 -o "$USER" "$b" ~/ && echo "$HOME/$(basename "$b")"
+   ```
+
+2. Copy the path it prints. In the SSH window's toolbar, click **Download file** (the down-arrow button), paste the path, and click **Download**.
+3. Delete the server-side copy in your home folder: `rm ~/clearpath-*.tar.gz`
+4. On your Mac, move the downloaded file out of Downloads into your password manager (as an attachment) or an encrypted folder.
+
+The backup holds the owner key and your partners' addresses, so treat it like a password. Repeat this once a month; [RUNBOOK.md](RUNBOOK.md#back-up) has the details.
+
+## Part 3: Pair your Mac
+
+Pair only once Parts 1 and 2 have passed. Pairing is permanent: Clearpath never lets the app pair with a different address.
+
+1. In the SSH window:
+
+   ```bash
+   sudo clearpath-admin pairing-code
+   ```
+
+2. It prints one line: your address, `#` and the owner key. Select and copy it.
+3. In Clearpath on your Mac, open **Partners**, paste the code and click **Connect**.
+4. Clear the line from the SSH window: run `clear`, then close the window.
+
+You should see the partner slots in **Partners**, with no warning that email isn't going out.
+
+## Part 4: Check everything with addresses you own
+
+Before you invite a real partner, run the whole partner flow with your own addresses. Gmail ignores anything after a `+`, so `yourname+primary@gmail.com` and `yourname+backup@gmail.com` both reach your own inbox. For sites, use test domains such as `example.com`, `example.net` and `example.org`.
+
+Some checks take real time, up to seven days, so start them together and tick them off as they arrive.
+
+| Check | What to do | What you should see |
+| --- | --- | --- |
+| Invitation | In **Partners**, invite `yourname+primary@gmail.com` as primary and `yourname+backup@gmail.com` as backup. | Two invitation emails. |
+| Acceptance | Open each invitation and accept. | Both partners shown as accepted in **Partners**. |
+| Approve | Block `example.com`, then ask to remove it. Approve from one of the emails. | The block is removed. |
+| Deny | Block `example.net`, ask to remove it, and deny. | The block stays, and the request closes. |
+| Timeout | Block `example.org`, ask to remove it, and answer neither email. | After seven days, the block is removed and both partners get a notice. |
+| Missed check-in | Quit Clearpath for 25 hours. | Both partners get a missed check-in alert. Reopen Clearpath afterwards. |
+| Incomplete protection | Leave Clearpath running with protection incomplete for 25 hours, for example with Firefox open. | Both partners get an incomplete-protection alert. |
+| Weekly note | Wait a week from acceptance. | Both partners get the weekly note. |
+| Restart | While the `example.org` request is waiting, run `sudo systemctl restart clearpath`, and on another day `sudo reboot`. | The request, its links and the partner list are unchanged. |
+
+When everything has passed, replace the test partners with real ones through **Partners**. Each change emails your test address for approval, which you can approve yourself.
+
+## Part 5: Check the first bill is $0
+
+After the first full calendar month:
+
+1. Open ☰ → **Billing** → **Reports**.
+2. On the right: **Time range** = last month, **Projects** = `clearpath`, **Group by** = SKU. Untick **Promotions and others** under **Credits**, so the free-trial credit doesn't hide anything.
+3. Look at **Cost** for the month.
+
+You should see $0.00, or only lines whose cost is cancelled by a free-tier line. Look in particular for **External IP** charges (there should be none, since the VM has no IPv4 address), **Balanced PD** (there should be none), and network egress beyond 1 GB. Send a screenshot of the report if you're unsure. The `Clearpath $1` budget also emails you the moment anything costs more than 50 cents.
