@@ -234,7 +234,7 @@ public struct PartnerClient: Sendable {
         do {
             (bytes, response) = try await PartnerSession.shared.bytes(for: request)
         } catch {
-            throw PartnerServiceError.unreachable
+            throw Self.cancelled(error) ? CancellationError() : PartnerServiceError.unreachable
         }
         guard let http = response as? HTTPURLResponse,
               http.expectedContentLength <= Int64(Self.responseLimit) else {
@@ -253,9 +253,15 @@ public struct PartnerClient: Sendable {
         } catch let error as PartnerServiceError {
             throw error
         } catch {
-            throw PartnerServiceError.unreachable
+            throw Self.cancelled(error) ? CancellationError() : PartnerServiceError.unreachable
         }
         return (http.statusCode, data, http.mimeType)
+    }
+
+    /// The caller's task was cancelled, for example because its window closed. That says nothing
+    /// about the service, so it isn't reported as unreachable.
+    private static func cancelled(_ error: Error) -> Bool {
+        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 }
 

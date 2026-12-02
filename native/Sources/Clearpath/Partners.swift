@@ -8,6 +8,7 @@ struct PartnerCopy {
         case failure, invalidEmail, conflict, changeEmail, requestChange, changeRule, changePending, changeDenied
         case partners, soloWarning, soloAcknowledge, finish, complete
         case title, service, pairingIntro, pairingCode, connect, pairingInvalid, pairingRefused, pairingUnreachable
+        case pairingNotSaved
         case checking, unavailableTitle, unavailableUnreachable, unavailableRefused, unavailablePairing
     }
 
@@ -76,11 +77,21 @@ final class PartnerModel: ObservableObject {
         await perform { _ in }
     }
 
-    /// Checks the code with the service and saves it only if the service accepts it.
+    /// Checks the code with the service and saves it only if the service accepts it. Once a
+    /// pairing exists, a new code is never sent anywhere.
     func pair() async {
         guard !busy, let store else { return }
         busy = true
         defer { busy = false }
+        let allowLoopbackHTTP = allowLoopbackHTTP
+        let existing = await Task.detached(priority: .userInitiated) {
+            Result { try store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP) }
+        }.value
+        guard case .success(nil) = existing else {
+            code = ""
+            await load()
+            return
+        }
         let pairing: PartnerPairing
         do {
             pairing = try PartnerPairing(code: code, allowLoopbackHTTP: allowLoopbackHTTP)
@@ -88,19 +99,27 @@ final class PartnerModel: ObservableObject {
             feedback = .pairingInvalid
             return
         }
+        let status: PartnerStatus
         do {
-            let status = try await PartnerClient(pairing: pairing).status()
-            try await Task.detached(priority: .userInitiated) { try store.savePartnerPairing(pairing) }.value
-            code = ""
-            show(status)
+            status = try await PartnerClient(pairing: pairing).status()
         } catch PartnerServiceError.refused {
             feedback = .pairingRefused
-        } catch is PartnerServiceError {
-            feedback = .pairingUnreachable
+            return
+        } catch is CancellationError {
+            return
         } catch {
-            // Saving failed, for example because another copy of Clearpath paired first.
+            feedback = .pairingUnreachable
+            return
+        }
+        do {
+            try await Task.detached(priority: .userInitiated) { try store.savePartnerPairing(pairing) }.value
             code = ""
+            feedback = nil
+            show(status)
+        } catch {
+            // Another copy of Clearpath may have paired first; otherwise say the save failed.
             await load()
+            if phase == .unpaired { feedback = .pairingNotSaved } else { code = "" }
         }
     }
 
@@ -146,6 +165,8 @@ final class PartnerModel: ObservableObject {
             feedback = .conflict
         } catch PartnerServiceError.invalidInput {
             feedback = .invalidEmail
+        } catch is CancellationError {
+            // The window that asked closed; what is shown stays until the next refresh.
         } catch {
             phase = .unavailable(Self.unavailable(error))
         }
@@ -181,14 +202,19 @@ final class PartnerModel: ObservableObject {
         }
         do {
             show(try await PartnerClient(pairing: pairing).status())
+        } catch is CancellationError {
+            // The window that asked closed; what is shown stays until the next refresh.
         } catch {
             phase = .unavailable(Self.unavailable(error))
         }
     }
 
+    /// Shows the status. A field keeps what was typed unless its slot changed.
     private func show(_ status: PartnerStatus) {
+        let previous = self.status
         for role in PartnerRole.allCases {
             let slot = status.slots[role]
+            guard previous == nil || previous?.slots[role] != slot else { continue }
             email[role] = slot?.locked == true ? "" : slot?.email ?? ""
         }
         phase = .ready(status)
@@ -232,7 +258,7 @@ private struct PartnerRow: View {
                     Task { await model.submit(role, slot: slot) }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(address.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(address.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if slot.locked {
                 Text(copy[.changeRule]).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

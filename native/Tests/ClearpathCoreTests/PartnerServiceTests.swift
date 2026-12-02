@@ -155,6 +155,10 @@ final class PartnerClientResponseTests: XCTestCase {
             ("200 OK", String(repeating: " ", count: 20_000) + empty, "application/json"),
             ("500 Internal Server Error", "", "text/plain"),
         ]
+        // An answer with no Content-Length is cut off at the limit while it streams.
+        http.setResponse(Data("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n".utf8)
+                         + Data(repeating: 32, count: 20_000) + Data(empty.utf8))
+        await XCTAssertThrows(.unavailable, "streamed") { _ = try await self.client.status() }
         for (status, body, type) in answers {
             reply(status, body, type: type)
             await XCTAssertThrows(.unavailable, body.prefix(80).description) { _ = try await self.client.status() }

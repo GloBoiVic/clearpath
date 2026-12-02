@@ -38,6 +38,7 @@
     "pairingInvalid": "That isn’t a pairing code. Paste the whole code, starting with https://.",
     "pairingRefused": "The partner service didn’t accept this pairing code.",
     "pairingUnreachable": "Clearpath can’t reach the partner service. Check that it’s running, then try again.",
+    "pairingNotSaved": "Clearpath couldn’t save the pairing. Try again.",
     "checking": "Checking the partner service…",
     "unavailableTitle": "Partner service unavailable",
     "unavailableUnreachable": "Clearpath can’t reach the partner service, so it can’t show your partners. Check your connection, then refresh.",

@@ -32,7 +32,11 @@ class PairingCodeTests(unittest.TestCase):
     def test_refuses_origins_the_app_would_refuse_without_printing_the_key(self):
         for origin in ("http://partners.example.test", "https://partners.example.test/",
                        "https://user@partners.example.test", "https://partners.example.test/path",
-                       "https://partners.example.test:0", "https://", "partners.example.test"):
+                       "https://partners.example.test:0", "https://", "partners.example.test",
+                       "https://[::1]", "https://partners_1.example.test", "https://pärtners.example.test",
+                       "https://partners.example.test:", "https://partners.example.test:08443",
+                       "https://partners.example.test:65536", "https://partners..example.test",
+                       "https://-partners.example.test", "HTTPS://partners.example.test"):
             with self.subTest(origin=origin):
                 result = self.run_command(origin)
                 self.assertEqual(result.returncode, 1)
@@ -40,6 +44,9 @@ class PairingCodeTests(unittest.TestCase):
                 self.assertNotIn(self.key, result.stderr)
 
     def test_refuses_a_missing_or_invalid_owner_key(self):
+        (self.state / "owner-key").write_bytes(b"\xff" * 43)
+        result = self.run_command("https://partners.example.test")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", "Invalid owner key.\n"))
         (self.state / "owner-key").write_text("short")
         result = self.run_command("https://partners.example.test")
         self.assertEqual((result.returncode, result.stdout), (1, ""))

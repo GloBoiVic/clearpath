@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import Network
 import XCTest
 @testable import Clearpath
 @testable import ClearpathCore
@@ -53,6 +55,7 @@ final class PartnerModelTests: XCTestCase {
         model.code = try code()
         await model.pair()
         XCTAssertNotNil(model.status)
+        XCTAssertNil(model.feedback, "the earlier refusal must not stay on screen")
         XCTAssertEqual(model.code, "")
         XCTAssertEqual(try store.partnerPairing(allowLoopbackHTTP: true)?.origin.port, service.port)
 
@@ -135,6 +138,46 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .unavailable(.unavailableUnreachable))
     }
 
+    func test_a_pairing_that_cant_be_saved_says_so() async throws {
+        await model.refresh()
+        XCTAssertEqual(model.phase, .unpaired)
+        chmod(folder.path, 0o500)
+        defer { chmod(folder.path, 0o700) }
+        model.code = try code()
+        await model.pair()
+        XCTAssertEqual(model.phase, .unpaired)
+        XCTAssertEqual(model.feedback, .pairingNotSaved)
+        XCTAssertFalse(model.code.isEmpty, "the code stays so the owner can try again")
+    }
+
+    func test_pairing_again_while_paired_sends_nothing() async throws {
+        model.code = try code()
+        await model.pair()
+        let listener = try NWListener(using: .tcp, on: .any)
+        let connections = ConnectionCount()
+        listener.newConnectionHandler = { connection in connections.add(); connection.cancel() }
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.start(queue: .global())
+        defer { listener.cancel() }
+        XCTAssertEqual(ready.wait(timeout: .now() + 3), .success)
+        model.code = "http://127.0.0.1:\(listener.port!.rawValue)#\(String(repeating: "k", count: 43))"
+        await model.pair()
+        XCTAssertEqual(connections.value, 0)
+        XCTAssertEqual(try store.partnerPairing(allowLoopbackHTTP: true)?.origin.port, service.port)
+        XCTAssertNotNil(model.status)
+    }
+
+    func test_typed_addresses_survive_a_reload_of_an_unchanged_slot() async throws {
+        model.code = try code()
+        await model.pair()
+        model.email[.backup] = "typed@example.test"
+        model.email[.primary] = "primary@example.test"
+        await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]))
+        XCTAssertEqual(model.status?.slots[.primary]?.status, .pending)
+        XCTAssertEqual(model.email[.backup], "typed@example.test")
+    }
+
     func test_pairing_with_an_unreachable_service_saves_nothing() async throws {
         let pairing = try code()
         service.stop()
@@ -152,4 +195,11 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .unavailable(.unavailableRefused))
         XCTAssertEqual(try store.partnerPairing(allowLoopbackHTTP: true), other)
     }
+}
+
+private final class ConnectionCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func add() { lock.withLock { count += 1 } }
+    var value: Int { lock.withLock { count } }
 }
