@@ -236,7 +236,8 @@ class Pairing:
             self.decisions.accepted(path.parent.name, path.stem, recipient)
 
     def mail_status(self, sender):
-        """`sending`, `failing` or `off`. `sending` only when nothing has failed and nothing waits."""
+        """`sending`, `failing` or `off`. `sending` only when nothing has failed and nothing has waited
+        longer than STALE."""
         if sender is None:
             return "off"
         if sender.ok is not True:

@@ -714,6 +714,12 @@ class ServiceTests(MailTestCase):
         process = self.start_service(server, password=password)
         start = process.stdout.readline()
         port = int(re.fullmatch(r"Pairing service listening at http://127\.0\.0\.1:(\d+)\n", start)[1])
+        # With nothing to send, the first pass needs no server, so the status starts as `sending`.
+        # A `failing` read later comes from the server, not from the sender not having run yet.
+        deadline = time.monotonic() + 10
+        while self.mail_status(port) != "sending" and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(self.mail_status(port), "sending")
         self.assertEqual(self.invite(port, "invited@example.test"), 201)
         # Read the status only once the sender has tried the server with the invitation. It
         # waits up to IDLE (10 seconds) between passes.
