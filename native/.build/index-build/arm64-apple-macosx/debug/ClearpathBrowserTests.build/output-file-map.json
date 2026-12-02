@@ -1,0 +1,11 @@
+{
+  "": {
+    "swift-dependencies": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathBrowserTests.build/primary.swiftdeps"
+  },
+  "/Users/vike/Developer/clearpath/native/Tests/ClearpathBrowserTests/BrowserTests.swift": {
+    "dependencies": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathBrowserTests.build/BrowserTests.d",
+    "object": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathBrowserTests.build/BrowserTests.swift.o",
+    "swiftmodule": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathBrowserTests.build/BrowserTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathBrowserTests.build/BrowserTests.swiftdeps",
+    "diagnostics": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathBrowserTests.build/BrowserTests.dia"  }
+}

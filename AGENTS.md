@@ -1,6 +1,8 @@
 # Clearpath
 
-A personal macOS menu-bar app that blocks adult websites on Victor's own Mac, with no spyware. It blocks through browser automation in Safari, Chrome and Brave, which changes nothing in the Mac's networking (Victor, 2026-11-29).
+A personal macOS menu-bar app that blocks adult websites on its owner's own Mac, with no spyware. It blocks through browser automation in Safari, Chrome and Brave, which changes nothing in the Mac's networking.
+
+**The owner** is the person who owns this repository and runs Clearpath on their own Mac. Every approval in this file comes from the owner in chat.
 
 This project uses Victor-kit (`victor-kit` plugin for Claude Code and Codex). Its skills carry the workflow below; this file holds the project's own rules.
 
@@ -25,9 +27,9 @@ When documentation and implementation disagree, investigate the discrepancy. Cor
 - Use `victor-kit:vk-plan` to plan substantial work.
 - Use `victor-kit:vk-ship` to implement and deliver changes.
 - Keep GitHub issues and pull requests accurate. Put out-of-scope problems in a new issue instead of widening the change.
-- Record consequential decisions in the relevant pull request, with the `decision` label, and in the governing documentation.
+- Record consequential decisions in the relevant pull request, with the `decision` label, and state the resulting rule in the governing documentation. The pull request is the record of who decided and when: docs and code name no people and carry no decision dates.
 - The goal is to finish Clearpath and use it. The pull request is the record: no planning documents, status files, new milestones or a standing lead role.
-- The real-world trial passed and Clearpath stays installed on Victor's Mac (#54, 2026-12-01). Partner accountability is parked until Victor restarts it; the work starts with #88.
+- Partner accountability is in development in the Partner accountability milestone.
 
 ## Engineering Standards
 
@@ -70,13 +72,13 @@ Explicit approval is required for:
 - Changing repository visibility or access permissions.
 - Weakening, bypassing or expanding security controls.
 
-Also ask Victor in chat first, every time. An approval covers only the action it names.
+Also ask the owner in chat first, every time. An approval covers only the action it names.
 
-- **Victor's own Mac.** Installing, launching or changing anything on it beyond this repository's own build and Verification commands: apps such as Clearpath itself, login items, privacy permissions such as Automation, configuration profiles, system extensions, certificates, browser settings or policies, DNS or network settings, and any command with `sudo`.
-- **Acting for Victor.** Sending anything on his behalf, and logging in to or changing any account.
-- **Victor's real data.** Using his real data or personal records, including his own block list. Use synthetic data.
+- **The owner's Mac.** Installing, launching or changing anything on it beyond this repository's own build and Verification commands: apps such as Clearpath itself, login items, privacy permissions such as Automation, configuration profiles, system extensions, certificates, browser settings or policies, DNS or network settings, and any command with `sudo`.
+- **Acting for the owner.** Sending anything on their behalf, and logging in to or changing any account.
+- **The owner's real data.** Using their real data or personal records, including their own block list. Use synthetic data.
 - **Disposable VMs.** Each VM run needs an approved plan. The approval covers that run's guest `sudo` and deleting its clone. Allowing a permission dialog in the guest is its own yes, given only by a plan that names that dialog.
-- **Browsing test websites vs DNS experiments.** Inside an approved disposable-VM run, browsers may load the test websites the plan names. That is ordinary browsing, not a DNS experiment (Victor, 2026-11-29). Direct DNS infrastructure experiments always need their own approval:
+- **Browsing test websites vs DNS experiments.** Inside an approved disposable-VM run, browsers may load the test websites the plan names. That is ordinary browsing, not a DNS experiment. Direct DNS infrastructure experiments always need their own approval:
   - querying a public or other non-fixture DNS server directly
   - running a resolver
   - changing DNS settings on any machine
@@ -103,11 +105,11 @@ Changes to authorization boundaries or their enforcement require security review
 
 **Merge policy:**
 - **Agents merge** routine PRs with `gh pr merge <n> --squash --delete-branch --match-head-commit <reviewed sha>`, once CI and any required review pass on the head commit.
-- **Victor merges** changes to `AGENTS.md`, `.claude/`, `.githooks/` and `.github/`, and anything that changes what Clearpath installs on, removes from or is permitted to do on a Mac.
+- **The owner merges** changes to `AGENTS.md`, `.claude/`, `.githooks/` and `.github/`, and anything that changes what Clearpath installs on, removes from or is permitted to do on a Mac.
 
 Deliver changes through pull requests. Do not merge until applicable verification, review and authorization requirements are satisfied on the final revision.
 
-Agents act on GitHub with the owner's credentials, so GitHub cannot tell who merged. Claude Code allows the agent merge form above without asking, so which PRs Victor merges is enforced by this instruction alone.
+Agents act on GitHub with the owner's credentials, so GitHub cannot tell who merged. Claude Code allows the agent merge form above without asking, so which PRs the owner merges is enforced by this instruction alone.
 
 ## Verification
 
@@ -120,7 +122,7 @@ Run the checks applicable to the change before declaring work complete.
 | `.venv/bin/python -m unittest discover -s tests -v` | Every change | Yes |
 | `./build.sh --build-only` | Every change | Yes |
 | `gitleaks git --redact` | Every change | Yes (`scan`) |
-| The running app in light and dark appearance, checked against `docs/DESIGN.md`, in the disposable VM unless Victor approves his Mac | Interface changes | No: record the results in the PR |
+| The running app in light and dark appearance, checked against `docs/DESIGN.md`, in the disposable VM unless the owner approves their Mac | Interface changes | No: record the results in the PR |
 | The real app in a disposable macOS VM (`docs/TESTING.md` → Browser blocking in the VM) | Changes to browser automation, install, uninstall or permissions | No: record the results in the PR |
 
 Set up once with `python3 -m venv .venv`.

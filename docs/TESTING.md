@@ -18,16 +18,16 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - snapshot parsing, the compiled browser scripts and redirect pacing;
   - the stale-status check and the status report;
   - panel placement and the uninstall confirmation.
-- **Python tests** cover the parked partner pairing service on loopback with synthetic `@example.test` email, and the VM helpers (see [Helpers](#helpers)).
+- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, and the VM helpers (see [Helpers](#helpers)).
 - **`./build.sh --build-only`** builds and signs the app bundle. It changes nothing on the Mac.
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.
 
 ## Working in the VM
 
-How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) macOS VM. The **host** is Victor's Mac and the **guest** is the VM. Only `tart` and the host-side helpers run on the host, and nothing here changes the host's settings. On Victor's Mac Tart is at `~/Applications/tart.app/Contents/MacOS/tart` and is not on `PATH`, so start with `export PATH="$HOME/Applications/tart.app/Contents/MacOS:$PATH"`.
+How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) macOS VM. The **host** is the developer's Mac and the **guest** is the VM. Only `tart` and the host-side helpers run on the host, and nothing here changes the host's settings. When Tart is installed as an app in `~/Applications`, it is not on `PATH`, so start with `export PATH="$HOME/Applications/tart.app/Contents/MacOS:$PATH"`.
 
-`AGENTS.md` → Authorization applies. Each run needs Victor's yes in chat on its plan. That yes covers the run's `sudo` in the guest and deleting its clone, and nothing else. Allowing a permission dialog in the guest is its own yes, given only by a plan that names that dialog. Guest browsers may load the test websites the plan names; that is ordinary browsing. A direct DNS experiment is not covered and needs its own yes: querying a public or other non-fixture DNS server directly, running a resolver, or changing DNS settings in the guest.
+`AGENTS.md` → Authorization applies. Each run needs the owner's yes in chat on its plan. That yes covers the run's `sudo` in the guest and deleting its clone, and nothing else. Allowing a permission dialog in the guest is its own yes, given only by a plan that names that dialog. Guest browsers may load the test websites the plan names; that is ordinary browsing. A direct DNS experiment is not covered and needs its own yes: querying a public or other non-fixture DNS server directly, running a resolver, or changing DNS settings in the guest.
 
 ### Helpers
 
@@ -64,7 +64,7 @@ Use a lab folder `artifacts/<lab>` for the share and for evidence, and name the 
 
    The guest sees the share at `/Volumes/My Shared Files/clearpath-proof`. Put only built apps and tools in the lab folder.
 
-3. **Run commands in the guest.** `tart exec <vm> <command>` uses the image's guest agent, so no SSH is needed. Commands run as `admin`, and `sudo -n` is passwordless there, which is why each `sudo` run needs Victor's approval first. `open` works. Don't use `osascript`: it raises a hidden Automation permission prompt and hangs. Copy files out of the share before use, and bring files back through `base64`:
+3. **Run commands in the guest.** `tart exec <vm> <command>` uses the image's guest agent, so no SSH is needed. Commands run as `admin`, and `sudo -n` is passwordless there, which is why each `sudo` run needs the owner's approval first. `open` works. Don't use `osascript`: it raises a hidden Automation permission prompt and hangs. Copy files out of the share before use, and bring files back through `base64`:
 
    ```sh
    tart exec <vm> sh -c 'cp /Volumes/My\ Shared\ Files/clearpath-proof/vm-* /tmp/'

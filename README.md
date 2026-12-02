@@ -12,7 +12,7 @@ On macOS 15 or later with the Swift toolchain:
 ./build.sh --build-only
 ```
 
-This builds `artifacts/Clearpath.app`, ad-hoc signed, and changes nothing else. `./build.sh` without the flag also opens it. Opening the app starts protection: it creates `~/Library/Application Support/Clearpath`, downloads the community list and asks macOS for Automation permission for any open supported browser. Moving it to Applications and opening it at login are steps in its setup window. On Victor's Mac, opening the app and each of those steps needs his yes first (`AGENTS.md` → Authorization).
+This builds `artifacts/Clearpath.app`, ad-hoc signed, and changes nothing else. `./build.sh` without the flag also opens it. Opening the app starts protection: it creates `~/Library/Application Support/Clearpath`, downloads the community list and asks macOS for Automation permission for any open supported browser. Moving it to Applications and opening it at login are steps in its setup window. Agents ask the owner before doing any of this on a real Mac (`AGENTS.md` → Authorization).
 
 ## Use
 
@@ -34,9 +34,9 @@ swift test --package-path native --scratch-path artifacts/native-build
 
 `AGENTS.md` → Verification lists the checks each change needs. Anything that touches browsers, permissions, install or uninstall is checked in a disposable macOS VM first ([docs/TESTING.md](docs/TESTING.md)), never on a real Mac.
 
-## Partner service (parked)
+## Partner service (in development)
 
-`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins, with synthetic email written to local files. Partner work is parked until Victor restarts it, and the app doesn't connect to it yet ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). Its tests still run with the Python suite.
+`clearpath/` holds a Python pairing service for accountability partners: invitations, removal approvals and missed check-ins, with synthetic email written to local files. Partner accountability is in development ([milestone](https://github.com/GloBoiVic/clearpath/milestone/2)), and the app doesn't connect to the service yet. Its tests still run with the Python suite.
 
 ## Contributing
 

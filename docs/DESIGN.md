@@ -94,9 +94,9 @@ Use native grouped sections for **Clearpath**, **Browsers** and **Community bloc
 
 **Leave Clearpath** explains what uninstall removes and shows the exact confirmation sentence, **I understand I am removing Clearpath**, above the text input. Show the 60-second countdown when the sentence matches and reset it when the text changes. Enable **Uninstall now** when the countdown finishes. Show progress and any step the user must finish by hand in the window. Confirm completion before quitting.
 
-## Parked: partner screens
+## Partner screens (in development)
 
-Partner accountability is parked until Victor restarts it, and the app has no partner screens. When it resumes ([#88](https://github.com/GloBoiVic/clearpath/issues/88)), the approved design is the one below, with the copy in `clearpath/partner-copy.json`.
+The app has no partner screens yet ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). The approved design is the one below, with the copy in `clearpath/partner-copy.json`.
 
 - **Setup → Partners** repeats the Partner settings rows for each role, then **A backup partner is strongly recommended.** and the solo warning: **Without a partner, nobody is told when you remove a block or undo Clearpath. You can undo Clearpath without anyone knowing.** With no invited or accepted partner, **Finish setup** stays disabled until the user checks **I understand I can undo Clearpath without anyone knowing**.
 - **Partner settings** has grouped sections for **Primary partner** and **Backup partner**, with a labeled email input and an invitation status. Use **Send invitation** for an empty slot and **Replace invitation** for an unaccepted invite. Accepted slots show their status and address, a **New partner email** input, **Request change**, and **Changing an accepted partner needs approval from the other partner or the one being replaced, or 7 days with no answer. The replaced partner is told.** A pending request shows **Change requested**; a denied one shows **Change denied**.
@@ -104,21 +104,20 @@ Partner accountability is parked until Victor restarts it, and the app has no pa
 
 ## Main screen
 
-Menu-bar panel. SwiftUI screen in `native/Sources/Clearpath/Clearpath.swift`. Approved by Victor on 2026-11-21. Victor approved the visual direction of the light and dark mockup on 2026-11-21.
+Menu-bar panel. SwiftUI screen in `native/Sources/Clearpath/Clearpath.swift`.
 
 ## Decisions
 
-| Decision | Made by | Why |
-|---|---|---|
-| Clearpath identity, native controls and path-in-a-shield mark | Victor accepted the recommendation | Recognizable in the menu bar and familiar to operate |
-| Blue Finder icon with a winding path through a white shield | Victor approved on 2026-11-21 | Carries the approved menu-bar mark into the app icon |
-| Control Center and System Settings references, comfortable density | Victor accepted the recommendation | Protection, partner status and the primary action are visible at a glance |
-| System appearance and accent | Victor accepted the recommendation | Respects the Mac’s preferences |
-| Initial dimensions and reference colors | Agent | Gives the first SwiftUI panel measurable starting values |
-| Setup Partners section, solo warning and acknowledgement, partner change controls, and partner-change email copy, as written above and in `clearpath/partner-copy.json` | Victor approved as drafted on 2026-11-25 | Finishes setup with or without a partner and changes an accepted partner through approval |
-| Panel opens below the menu bar, extending right from the shield, and flips left near the screen edge | Victor chose on 2026-11-22 | Opens beside the shield rather than straight down, without covering the menu bar |
-| Settings windows close with Cmd-W, not Escape, and Escape is silent | Victor decided on 2026-11-22 | Follows the Mac convention and avoids losing half-typed text |
-| **Protection is on through your VPN** and **Your VPN is bypassing Clearpath** with its note (#76) | Victor approved the exact text on 2026-11-26 | Retired with DNS filtering on 2026-11-29: browser automation works the same with or without a VPN |
-| Browser status rows, **Protection is incomplete**, the problem lines in `native/Sources/ClearpathBrowser/Protection.swift`, the setup sections and the Leave Clearpath text above | Agent, 2026-11-29; Victor reviews them with the migration PR | Status for browser automation says per browser what is protected and how to fix what isn't |
+Who decided and when is recorded in the pull requests with the [`decision` label](https://github.com/GloBoiVic/clearpath/pulls?q=label%3Adecision).
 
-Approved by Victor on 2026-11-21.
+| Decision | Why |
+|---|---|
+| Clearpath identity, native controls and path-in-a-shield mark | Recognizable in the menu bar and familiar to operate |
+| Blue Finder icon with a winding path through a white shield | Carries the menu-bar mark into the app icon |
+| Control Center and System Settings references, comfortable density | Protection, partner status and the primary action are visible at a glance |
+| System appearance and accent | Respects the Mac’s preferences |
+| Initial dimensions and reference colors | Gives the first SwiftUI panel measurable starting values |
+| Setup Partners section, solo warning and acknowledgement, partner change controls, and partner-change email copy, as written above and in `clearpath/partner-copy.json` | Finishes setup with or without a partner and changes an accepted partner through approval |
+| Panel opens below the menu bar, extending right from the shield, and flips left near the screen edge | Opens beside the shield rather than straight down, without covering the menu bar |
+| Settings windows close with Cmd-W, not Escape, and Escape is silent | Follows the Mac convention and avoids losing half-typed text |
+| Browser status rows, **Protection is incomplete**, the problem lines in `native/Sources/ClearpathBrowser/Protection.swift`, the setup sections and the Leave Clearpath text above | Status for browser automation says per browser what is protected and how to fix what isn't |

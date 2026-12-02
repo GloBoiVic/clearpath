@@ -1,0 +1,11 @@
+{
+  "": {
+    "swift-dependencies": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathTests.build/primary.swiftdeps"
+  },
+  "/Users/vike/Developer/clearpath/native/Tests/ClearpathTests/AppTests.swift": {
+    "dependencies": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathTests.build/AppTests.d",
+    "object": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathTests.build/AppTests.swift.o",
+    "swiftmodule": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathTests.build/AppTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathTests.build/AppTests.swiftdeps",
+    "diagnostics": "/Users/vike/Developer/clearpath/native/.build/index-build/arm64-apple-macosx/debug/ClearpathTests.build/AppTests.dia"  }
+}
