@@ -295,6 +295,7 @@ class ConfigTests(unittest.TestCase):
             {**self.values, "host": "smtp example"}, {**self.values, "host": ""},
             {**self.values, "from": "Clearpath <x@example.test>"}, {**self.values, "password": ""},
             {**self.values, "password": PASSWORD + "\n"}, {**self.values, "username": None},
+            {**self.values, "password": "pässword"},
             [self.values],
         ]
         for values in broken:
@@ -304,6 +305,8 @@ class ConfigTests(unittest.TestCase):
         self.path.write_text("{" + json.dumps(PASSWORD))
         self.assert_refused()
         self.path.write_text(json.dumps({**self.values, "username": "x" * 5000}))
+        self.assert_refused()
+        self.path.write_text("[" * 2000 + "]" * 2000)
         self.assert_refused()
 
     def test_an_ip_literal_host_is_accepted(self):
@@ -331,6 +334,8 @@ class DeliveryTests(MailTestCase):
         for _, recipients, data in server.received:
             delivered = email.message_from_bytes(data, policy=policy.default)
             self.assertEqual(delivered["From"], f"Clearpath <{SENDER}>")
+            self.assertIsNotNone(delivered["Date"])
+            self.assertTrue(delivered["Message-ID"].endswith("@example.test>"))
             self.assertEqual(delivered["To"], recipients[0])
             self.assertNotIn(PASSWORD.encode(), data)
 
@@ -342,7 +347,7 @@ class DeliveryTests(MailTestCase):
         self.assertEqual(server.logins, [(USERNAME, PASSWORD, True)])
         self.assertEqual(self.remaining(), [])
 
-    def test_a_refused_message_stays_and_is_sent_on_the_next_pass(self):
+    def test_a_refused_message_waits_on_its_own_and_is_sent_once_due(self):
         server = self.fixture(fail_data=1)
         self.queue("first.eml", "first@example.test")
         os.utime(self.outbox / "first.eml", (1, 1))
@@ -350,10 +355,16 @@ class DeliveryTests(MailTestCase):
         sender = self.sender(server)
         self.assertEqual(sender.send_pending(), 1)
         self.assertEqual(self.remaining(), ["first.eml"])
+        # Not due yet: the next pass leaves it alone, and new mail still goes out.
+        self.queue("third.eml", "third@example.test")
         self.assertEqual(sender.send_pending(), 0)
+        self.assertEqual(self.remaining(), ["first.eml"])
+        with patch("clearpath.mail.time.monotonic", return_value=time.monotonic() + mail.FIRST_WAIT):
+            self.assertEqual(sender.send_pending(), 0)
         self.assertEqual(self.remaining(), [])
+        self.assertEqual(sender.retry, {})
         self.assertEqual([recipients for _, recipients, _ in server.received],
-                         [["second@example.test"], ["first@example.test"]])
+                         [["second@example.test"], ["third@example.test"], ["first@example.test"]])
 
     def test_a_dropped_connection_keeps_every_message(self):
         server = self.fixture(drop=True)
@@ -435,11 +446,11 @@ class RetryLoopTests(MailTestCase):
         server = self.fixture(fail_data=1)
         self.queue("invite.eml")
         lines = []
-        with patch.object(mail, "FIRST_WAIT", 0.05):
+        with patch.object(mail, "FIRST_WAIT", 0.05), patch.object(mail, "IDLE", 0.05):
             self.run_sender(self.sender(server, log=lines.append))
             self.assertTrue(server.wait_for(1))
         self.assertEqual(lines, ["Email delivery failed: the mail server refused 1 message(s). "
-                                 "Retrying in 0.05 seconds."])
+                                 "Each is retried later, and other mail keeps sending."])
         self.assertEqual(len(server.received), 1)
 
     def test_a_refused_login_is_retried_and_logged_without_secrets(self):
@@ -535,13 +546,14 @@ class ServiceTests(MailTestCase):
         start = process.stdout.readline()
         port = int(re.fullmatch(r"Pairing service listening at http://127\.0\.0\.1:(\d+)\n", start)[1])
         self.assertEqual(self.invite(port, "invited@example.test"), 201)
-        deadline = time.monotonic() + 20
-        while not server.logins and time.monotonic() < deadline:
-            time.sleep(0.05)
+        lines = []
+        reader = threading.Thread(target=lambda: lines.append(process.stdout.readline()), daemon=True)
+        reader.start()
+        reader.join(20)
+        self.assertEqual(lines, ["Email delivery failed: the mail server refused the login. "
+                                 "Retrying in 60 seconds.\n"])
         self.assertTrue(server.logins)
-        output = self.stop(process)
-        self.assertEqual(output, "Email delivery failed: the mail server refused the login. "
-                                 "Retrying in 60 seconds.\n")
+        output = lines[0] + self.stop(process)
         self.assert_no_secrets(start + output)
         self.assertEqual(server.received, [])
         self.assertEqual(len(self.remaining()), 1)
@@ -566,6 +578,8 @@ class OutboxOnlyTests(unittest.TestCase):
                 patch("builtins.print"):
             Path(directory).chmod(0o700)
             from clearpath.partners import main
+            umask = os.umask(0o022)
+            self.addCleanup(os.umask, umask)
             self.assertEqual(main(), 0)
         start.assert_not_called()
 

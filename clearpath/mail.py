@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 from email import message_from_bytes, policy
-from email.utils import formataddr, getaddresses
+from email.utils import formataddr, formatdate, getaddresses, make_msgid
 import ipaddress
 import json
 import os
@@ -57,7 +57,8 @@ class Config:
 
 
 def text(value, limit):
-    return isinstance(value, str) and 0 < len(value) <= limit and value.isprintable()
+    # smtplib sends the login as ASCII.
+    return isinstance(value, str) and 0 < len(value) <= limit and value.isascii() and value.isprintable()
 
 
 def valid_host(value):
@@ -87,7 +88,7 @@ def load_config(path):
         try:
             content = os.read(descriptor, 4097)
             values = json.loads(content.decode("utf-8")) if len(content) <= 4096 else None
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             raise ConfigError from None
     finally:
         os.close(descriptor)
@@ -101,6 +102,10 @@ def load_config(path):
         raise ConfigError
     return Config(values["host"], port, values["security"], values["username"],
                   values["from"], values["password"])
+
+
+def backoff(failures):
+    return min(FIRST_WAIT * 2 ** (failures - 1), LONGEST_WAIT)
 
 
 def failure(error):
@@ -126,7 +131,10 @@ class Sender:
         self.config = config
         self.outbox = outbox
         self.context = context if context is not None else ssl.create_default_context()
+        self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.log = log if log is not None else (lambda line: print(line, file=sys.stderr, flush=True))
+        # Refused messages wait on their own schedule, so one cannot hold back the rest.
+        self.retry = {}
 
     def pending(self):
         found = []
@@ -178,29 +186,43 @@ class Sender:
             raise ValueError("The message needs exactly one valid recipient.")
         del message["From"]
         message["From"] = formataddr(("Clearpath", self.config.sender))
+        if message["Date"] is None:
+            message["Date"] = formatdate(usegmt=True)
+        if message["Message-ID"] is None:
+            # An explicit domain avoids the DNS lookup make_msgid would make for this host.
+            message["Message-ID"] = make_msgid(domain=self.config.sender.split("@")[1])
         return message, recipients[0][1]
 
     def send_pending(self):
         """Send what the outbox holds. Returns the number of messages the server refused."""
         self.prune()
-        paths = self.pending()
+        pending = self.pending()
+        self.retry = {path: due for path, due in self.retry.items() if path in pending}
+        now = time.monotonic()
+        paths = [path for path in pending if self.retry.get(path, (0, 0))[1] <= now]
         if not paths:
             return 0
         refused = 0
         with self.connect() as smtp:
             for path in paths:
-                # A refused or unreadable message stays for the next pass, after the others are sent.
+                # A refused or unreadable message stays and is tried again after its own wait.
+                # A connection failure still ends the pass.
                 try:
                     message, recipient = self.envelope(path)
                 except Exception:
-                    refused += 1
-                    continue
-                try:
-                    smtp.send_message(message, self.config.sender, [recipient])
-                except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError):
+                    message = None
+                if message is not None:
+                    try:
+                        smtp.send_message(message, self.config.sender, [recipient])
+                    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError):
+                        message = None
+                if message is None:
+                    failures = self.retry.get(path, (0, 0))[0] + 1
+                    self.retry[path] = (failures, time.monotonic() + backoff(failures))
                     refused += 1
                     continue
                 path.unlink()
+                self.retry.pop(path, None)
         return refused
 
     def start(self):
@@ -210,18 +232,18 @@ class Sender:
         return stop
 
     def run(self, stop):
-        """Send until stop is set, waiting longer after each failed pass, up to an hour."""
+        """Send until stop is set. A failed connection or login waits longer each time, up to an hour."""
         failures = 0
         while not stop.is_set():
+            wait = IDLE
             try:
                 refused = self.send_pending()
-                problem = f"the mail server refused {refused} message(s)" if refused else None
+                failures = 0
+                if refused:
+                    self.log(f"Email delivery failed: the mail server refused {refused} message(s)."
+                             " Each is retried later, and other mail keeps sending.")
             except Exception as error:  # Every failure is retried and reported without detail.
-                problem = failure(error)
-            if problem is None:
-                failures, wait = 0, IDLE
-            else:
                 failures += 1
-                wait = min(FIRST_WAIT * 2 ** (failures - 1), LONGEST_WAIT)
-                self.log(f"Email delivery failed: {problem}. Retrying in {wait} seconds.")
+                wait = backoff(failures)
+                self.log(f"Email delivery failed: {failure(error)}. Retrying in {wait} seconds.")
             stop.wait(wait)
