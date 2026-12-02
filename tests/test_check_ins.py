@@ -278,7 +278,7 @@ class CheckInTests(unittest.TestCase):
         notes = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath weekly note"]
         self.assertCountEqual([mail["To"] for mail in notes], ["primary@example.test", "backup@example.test"])
         for mail in notes:
-            self.assertEqual(mail.get_content().strip(), "Clearpath is working. It checked in this week.")
+            self.assertEqual(mail.get_content().strip(), "Clearpath checked in this week.")
 
         # A week with no check-in says so, alongside the missed-check-in alert.
         self.now += 7 * DAY

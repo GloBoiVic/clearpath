@@ -55,7 +55,7 @@
   },
   "weeklyNote": {
     "subject": "Clearpath weekly note",
-    "checkedIn": "Clearpath is working. It checked in this week.",
+    "checkedIn": "Clearpath checked in this week.",
     "notCheckedIn": "Clearpath didn't check in this week."
   },
   "change": {
