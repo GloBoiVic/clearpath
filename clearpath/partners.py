@@ -19,7 +19,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from .check_ins import CheckIns
-from .decisions import COPY, LIFETIME, Decisions, TOKEN, digest, invitation, valid_domain, valid_id
+from .decisions import COPY, LIFETIME, REMOVAL, Decisions, TOKEN, digest, invitation, valid_domain, valid_id
 from .mail import ConfigError, Sender, address, load_config, queued
 
 
@@ -70,6 +70,10 @@ function showRequest() {
             } else if (form.dataset.kind === "partner-change" && typeof request.email === "string") {
                 description.textContent = "Confirm your decision on the request to replace the " + request.role +
                     " partner " + request.current + " with " + request.email + ".";
+            } else if (form.dataset.kind === "partner-removal" && typeof request.current === "string" &&
+                       !("email" in request)) {
+                description.textContent = "Confirm your decision on the request to remove the " + request.role +
+                    " partner " + request.current + ", with nobody in their place.";
             } else {
                 throw new Error();
             }
@@ -392,6 +396,8 @@ class Handler(BaseHTTPRequestHandler):
             self.decision_page("Review site removal", "site-removal")
         elif self.path == "/partner-change":
             self.decision_page(COPY["change"]["page"], "partner-change")
+        elif self.path == "/partner-removal":
+            self.decision_page(COPY["removal"]["page"], "partner-removal")
         elif self.path.startswith("/requests/site-removal/"):
             self.removal_status(self.path.removeprefix("/requests/site-removal/"))
         elif role := self.role("/invite/"):
@@ -432,6 +438,10 @@ class Handler(BaseHTTPRequestHandler):
         role = self.role("/partners/", "/change")
         if role:
             self.submit_invite(role, change=True)
+            return
+        role = self.role("/partners/", "/remove")
+        if role:
+            self.submit_removal_of_partner(role)
             return
         role = self.role("/invite/")
         if role:
@@ -518,6 +528,26 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
         else:
             self.respond(HTTPStatus.CREATED if changed else HTTPStatus.CONFLICT)
+
+    def submit_removal_of_partner(self, role):
+        """Asks the accepted partners to approve removing a partner with nobody in their place."""
+        if not self.owner():
+            self.respond(HTTPStatus.UNAUTHORIZED)
+            return
+        try:
+            revision = self.json_form({"revision"})["revision"]
+            if type(revision) is not int or not 0 <= revision < 2**63 - 1:
+                raise ValueError
+            pairing = self.server.pairing
+            requested = pairing.decisions.change_partner(role, REMOVAL, revision, self.server.origin)
+            if requested:
+                self.server.advance()
+        except ValueError:
+            self.respond(HTTPStatus.BAD_REQUEST)
+        except (OSError, sqlite3.Error):
+            self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
+        else:
+            self.respond(HTTPStatus.CREATED if requested else HTTPStatus.CONFLICT)
 
     def submit_acceptance(self, role):
         try:

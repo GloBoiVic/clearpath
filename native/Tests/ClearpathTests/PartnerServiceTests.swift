@@ -57,6 +57,46 @@ final class PartnerServiceTests: XCTestCase {
         await XCTAssertThrows(.conflict) { try await self.client.requestChange(.primary, email: "y@example.test", revision: primary.revision) }
     }
 
+    func test_an_accepted_partner_is_removed_only_through_approval() async throws {
+        await XCTAssertThrows(.conflict) { try await self.client.requestRemoval(.primary, revision: 0) }
+        try await client.invite(.primary, email: "primary@example.test", revision: 0)
+        let pending = try await client.status()
+        let invited = try XCTUnwrap(pending.slots[.primary])
+        await XCTAssertThrows(.conflict) { try await self.client.requestRemoval(.primary, revision: invited.revision) }
+        try service.accept(.primary)
+        var status = try await client.status()
+        var primary = try XCTUnwrap(status.slots[.primary])
+
+        await XCTAssertThrows(.conflict) { try await self.client.requestRemoval(.primary, revision: primary.revision - 1) }
+        try await client.requestRemoval(.primary, revision: primary.revision)
+        status = try await client.status()
+        primary = try XCTUnwrap(status.slots[.primary])
+        XCTAssertEqual(primary.status, .accepted)
+        XCTAssertEqual(primary.change, try JSONDecoder().decode(PartnerSlot.Change.self,
+                                                                from: Data(#"{"remove":true,"outcome":"pending"}"#.utf8)))
+        XCTAssertNil(primary.change?.email)
+        await XCTAssertThrows(.conflict) { try await self.client.requestRemoval(.primary, revision: primary.revision) }
+
+        // The partner being removed approves, and the slot empties.
+        XCTAssertEqual(try service.decidePartnerRemoval(role: .primary, approve: true), 200)
+        let removed = try await client.status()
+        XCTAssertEqual(removed.slots[.primary]?.status, .empty)
+        XCTAssertNil(removed.slots[.primary]?.email)
+        XCTAssertNil(removed.slots[.primary]?.change)
+    }
+
+    func test_a_change_must_name_an_address_exactly_when_it_is_not_a_removal() throws {
+        func slot(_ change: String) throws -> PartnerSlot {
+            try JSONDecoder().decode(PartnerSlot.self, from: Data(
+                #"{"email":"p@example.test","revision":2,"status":"accepted","approved":false,"change":\#(change)}"#.utf8))
+        }
+        XCTAssertTrue(try slot(#"{"email":"n@example.test","outcome":"pending"}"#).plausible)
+        XCTAssertTrue(try slot(#"{"remove":true,"outcome":"denied"}"#).plausible)
+        XCTAssertFalse(try slot(#"{"remove":true,"email":"n@example.test","outcome":"pending"}"#).plausible)
+        XCTAssertFalse(try slot(#"{"outcome":"pending"}"#).plausible)
+        XCTAssertFalse(try slot(#"{"remove":false,"outcome":"pending"}"#).plausible)
+    }
+
     func test_finishes_setup_once_solo_only_without_a_partner() async throws {
         await XCTAssertThrows(.conflict) { try await self.client.finishSetup(solo: false) }
         try await client.invite(.backup, email: "backup@example.test", revision: 0)
@@ -204,6 +244,23 @@ final class PartnerServiceProcess {
     func decide(_ id: UUID, role: PartnerRole, approve: Bool) throws -> Int {
         let text = try XCTUnwrap(removalMail(id)[role.rawValue])
         let token = try XCTUnwrap(text.firstMatch(of: try Regex("/decision#([A-Za-z0-9_-]{43})"))?.output[1].substring)
+        return post("/decision/confirm", form: "token=\(token)&choice=\(approve ? "approve" : "deny")")
+    }
+
+    /// Approves or denies the newest partner removal the way a partner's browser does, with the
+    /// token from the synthetic email to `role`. Returns the HTTP status.
+    @discardableResult
+    func decidePartnerRemoval(role: PartnerRole, approve: Bool) throws -> Int {
+        let mail = state.appendingPathComponent("mail")
+        let date = { (url: URL) in try! url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate! }
+        let files = FileManager.default.enumerator(at: mail, includingPropertiesForKeys: [.contentModificationDateKey])!
+            .compactMap { $0 as? URL }.filter { $0.lastPathComponent == role.rawValue + ".eml" }
+            .sorted { date($0) < date($1) }
+        let tokens = try files.compactMap { url -> String? in
+            let text = try String(contentsOf: url, encoding: .utf8)
+            return text.firstMatch(of: try Regex("/partner-removal#([A-Za-z0-9_-]{43})"))?.output[1].substring.map(String.init)
+        }
+        let token = try XCTUnwrap(tokens.last)
         return post("/decision/confirm", form: "token=\(token)&choice=\(approve ? "approve" : "deny")")
     }
 

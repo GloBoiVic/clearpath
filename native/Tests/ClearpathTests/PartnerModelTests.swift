@@ -115,6 +115,37 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertEqual(model.status?.slots[.primary]?.change?.outcome, .pending)
     }
 
+    func test_requests_removal_of_an_accepted_partner() async throws {
+        model.code = try code()
+        await model.pair()
+        model.email[.backup] = "backup@example.test"
+        await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
+        // An unaccepted invitation isn't removed through approval.
+        await model.remove(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
+        XCTAssertNil(model.status?.slots[.backup]?.change)
+
+        try service.accept(.backup)
+        await model.refresh()
+        let backup = try XCTUnwrap(model.status?.slots[.backup])
+        await model.remove(.backup, slot: backup)
+        XCTAssertNil(model.feedback)
+        XCTAssertEqual(model.status?.slots[.backup]?.change?.remove, true)
+        XCTAssertEqual(model.status?.slots[.backup]?.change?.outcome, .pending)
+        XCTAssertEqual(model.status?.slots[.backup]?.status, .accepted)
+        // A second request while one is open is a conflict.
+        await model.remove(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
+        XCTAssertEqual(model.feedback, .conflict)
+
+        XCTAssertEqual(try service.decidePartnerRemoval(role: .backup, approve: false), 200)
+        await model.refresh()
+        XCTAssertEqual(model.status?.slots[.backup]?.change?.outcome, .denied)
+        await model.remove(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
+        XCTAssertEqual(try service.decidePartnerRemoval(role: .backup, approve: true), 200)
+        await model.refresh()
+        XCTAssertEqual(model.status?.slots[.backup]?.status, .empty)
+        XCTAssertEqual(model.status?.solo, true)
+    }
+
     func test_finishes_setup_solo_or_with_a_partner() async throws {
         model.code = try code()
         await model.pair()

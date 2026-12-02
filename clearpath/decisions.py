@@ -22,6 +22,8 @@ LIFETIME = 7 * 24 * 60 * 60
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
 # Partner changes reuse the request record. Their subject lives in partner_changes.
 PENDING = "SELECT id FROM requests WHERE outcome = 'pending'"
+# The partner_changes address of a removal. No partner address is empty.
+REMOVAL = ""
 
 
 def message(address, subject, content):
@@ -143,6 +145,7 @@ class Decisions:
                     deadline REAL,
                     outcome TEXT NOT NULL CHECK (outcome IN ('pending', 'approved', 'denied', 'timed_out'))
                 );
+                -- An empty email is a removal: the partner leaves and nobody is invited in their place.
                 CREATE TABLE IF NOT EXISTS partner_changes (
                     request_id TEXT PRIMARY KEY REFERENCES requests(id),
                     role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
@@ -250,7 +253,8 @@ class Decisions:
             self.queue_mail(db, request_id, role, 0, compose(address, token))
 
     def change_partner(self, role, email, revision, origin):
-        """Ask the accepted partners to approve replacing an accepted partner."""
+        """Ask the accepted partners to approve replacing an accepted partner, or removing them when
+        `email` is REMOVAL."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             # An accepted partner, or an invitation an earlier change approved.
@@ -261,11 +265,15 @@ class Decisions:
             if current is None or self.change_open(db):
                 return False
             request_id = str(uuid4())
+            if email == REMOVAL:
+                copy, page = COPY["removal"], "partner-removal"
+                text = copy["request"].format(role=role, current=current[0])
+            else:
+                copy, page = COPY["change"], "partner-change"
+                text = copy["request"].format(role=role, current=current[0], email=email)
             # The accepted partners decide. With none, the request waits seven days.
             self.open(db, request_id, "partner-change", "", lambda address, token: message(
-                address, COPY["change"]["subject"],
-                COPY["change"]["request"].format(role=role, current=current[0], email=email)
-                + f"\n\n{origin}/partner-change#{token}"))
+                address, copy["subject"], text + f"\n\n{origin}/{page}#{token}"))
             db.execute("INSERT INTO partner_changes VALUES (?, ?, ?, ?, ?)",
                        (request_id, role, revision, current[0], email))
         return True
@@ -276,8 +284,9 @@ class Decisions:
 
     @staticmethod
     def changes(db):
-        """The latest partner change per role that has not been applied."""
-        return {role: {"email": email, "outcome": outcome} for role, email, outcome in db.execute("""
+        """The latest partner change or removal per role that has not been applied."""
+        return {role: {"remove": True, "outcome": outcome} if email == REMOVAL else
+                {"email": email, "outcome": outcome} for role, email, outcome in db.execute("""
             SELECT role, email, outcome FROM partner_changes JOIN requests ON id = request_id
             WHERE partner_changes.rowid IN (SELECT MAX(rowid) FROM partner_changes GROUP BY role)
                 AND outcome IN ('pending', 'denied')
@@ -302,6 +311,8 @@ class Decisions:
                 return None
             if row[1] is None:
                 return {"domain": row[0]}
+            if row[3] == REMOVAL:
+                return {"role": row[1], "current": row[2]}
             return {"role": row[1], "current": row[2], "email": row[3]}
 
     def decide(self, token, outcome, origin):
@@ -342,35 +353,49 @@ class Decisions:
         role, current, email = db.execute(
             "SELECT role, current, email FROM partner_changes WHERE request_id = ?", (request_id,)
         ).fetchone()
+        removal = email == REMOVAL
         token = secrets.token_urlsafe(32)
         # The slot may have been resent to, or accepted by, the same person meanwhile.
-        replaced = db.execute("""
-            UPDATE invites SET email = ?, revision = revision + 1, token_hash = ?, expires_at = ?, approved = 1
-            WHERE role = ? AND email = ? AND (token_hash IS NULL OR approved)
-        """, (email, digest(token), int(time.time()) + LIFETIME, role, current))
-        if replaced.rowcount != 1:
+        if removal:
+            # The slot empties. Its invitation link, if any, goes with the row.
+            changed = db.execute("""
+                DELETE FROM invites WHERE role = ? AND email = ? AND (token_hash IS NULL OR approved)
+            """, (role, current))
+        else:
+            changed = db.execute("""
+                UPDATE invites SET email = ?, revision = revision + 1, token_hash = ?, expires_at = ?, approved = 1
+                WHERE role = ? AND email = ? AND (token_hash IS NULL OR approved)
+            """, (email, digest(token), int(time.time()) + LIFETIME, role, current))
+        if changed.rowcount != 1:
             # Unreachable: only an applied change alters the address of an accepted or approved slot,
             # and one change is open at a time. Failing here rolls back the whole pass, which
             # also holds site-removal timeouts, so the guard fails closed.
             raise sqlite3.IntegrityError("The partner changed while the request was open.")
-        # The replaced partner loses every open link and stops receiving request mail.
+        # The replaced or removed partner loses every open link and stops receiving request mail.
         db.execute(f"DELETE FROM decision_mail WHERE expired = 0 AND role = ? AND request_id IN ({PENDING})",
                    (role,))
         db.execute(f"DELETE FROM decision_recipients WHERE role = ? AND email = ? AND request_id IN ({PENDING})",
                    (role, current))
-        # A request left waiting only on the replaced partner's email starts its window now.
+        # A request left waiting only on that partner's email starts its window now.
         self.start_windows(db, self.clock())
-        copy = COPY["change"]
-        self.queue_mail(db, request_id, "new-partner", 1,
-                        invitation(role, email, f"{origin}/invite/{role}#{token}"))
-        self.queue_mail(db, request_id, "replaced-partner", 1, message(
-            current, copy["appliedSubject"], copy["replaced"].format(role=role, email=email)))
+        if removal:
+            copy = COPY["removal"]
+            self.queue_mail(db, request_id, "removed-partner", 1, message(
+                current, copy["appliedSubject"], copy["removed"].format(role=role)))
+            other = copy["timedOut"].format(role=role, current=current)
+        else:
+            copy = COPY["change"]
+            self.queue_mail(db, request_id, "new-partner", 1,
+                            invitation(role, email, f"{origin}/invite/{role}#{token}"))
+            self.queue_mail(db, request_id, "replaced-partner", 1, message(
+                current, copy["appliedSubject"], copy["replaced"].format(role=role, email=email)))
+            other = copy["timedOut"].format(role=role, email=email)
         if timed_out:
             for (address,) in db.execute(
                 "SELECT email FROM decision_recipients WHERE request_id = ? AND role != ?", (request_id, role)
             ).fetchall():
                 self.queue_mail(db, request_id, "other-partner", 1, message(
-                    address, copy["appliedSubject"], copy["timedOut"].format(role=role, email=email)))
+                    address, copy["appliedSubject"], other))
 
     def advance(self, origin):
         with closing(self.connect()) as db, db:

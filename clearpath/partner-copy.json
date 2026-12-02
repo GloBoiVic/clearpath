@@ -22,9 +22,14 @@
     "conflict": "Invitation status changed. Refresh before making another change.",
     "changeEmail": "New partner email",
     "requestChange": "Request change",
-    "changeRule": "Changing an accepted partner needs approval from the other partner or the one being replaced, or 7 days with no answer. The replaced partner is told.",
+    "changeRule": "Changing or removing an accepted partner needs approval from the other partner or the one being replaced or removed, or 7 days with no answer. That partner is told.",
     "changePending": "Change requested",
     "changeDenied": "Change denied",
+    "requestRemoval": "Request removal",
+    "removalConfirm": "Request removal of this partner?",
+    "removalDetail": "Your partners are emailed now to approve it, and you can't take the request back. Nobody is invited in their place.",
+    "removalPending": "Removal requested",
+    "removalDenied": "Removal denied",
     "partners": "Partners",
     "soloWarning": "Without a partner, nobody is told when you remove a block or undo Clearpath. You can undo Clearpath without anyone knowing.",
     "soloAcknowledge": "I understand I can undo Clearpath without anyone knowing",
@@ -72,5 +77,13 @@
     "appliedSubject": "Clearpath partner changed",
     "replaced": "You are no longer the Clearpath {role} partner. {email} has been invited in your place.",
     "timedOut": "Seven days passed without a decision, so Clearpath replaced the {role} partner with {email}."
+  },
+  "removal": {
+    "subject": "Clearpath partner removal request",
+    "request": "Clearpath received a request to remove the {role} partner {current}, with nobody in their place.\nOpen the link to confirm your decision within seven days. If nobody responds, Clearpath will apply the removal.",
+    "page": "Review partner removal",
+    "appliedSubject": "Clearpath partner removed",
+    "removed": "You are no longer the Clearpath {role} partner. You won't get any more requests, alerts or weekly notes from Clearpath.",
+    "timedOut": "Seven days passed without a decision, so Clearpath removed the {role} partner {current}."
   }
 }
