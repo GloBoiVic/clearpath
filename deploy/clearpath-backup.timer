@@ -1,0 +1,11 @@
+# Runs clearpath-backup.service once a day, before unattended upgrades may reboot at 04:00 UTC.
+[Unit]
+Description=Daily backup of the Clearpath partner service's state
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 UTC
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

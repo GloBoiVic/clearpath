@@ -1,0 +1,8 @@
+// Installed by deploy/install.sh as /etc/apt/apt.conf.d/52clearpath-upgrades.
+// Debian's security updates install every day. Tailscale's own packages too, since Funnel faces
+// the internet. A kernel or library update that needs a restart reboots the server at 04:00 UTC.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Origins-Pattern { "origin=Tailscale,codename=${distro_codename}"; };
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";

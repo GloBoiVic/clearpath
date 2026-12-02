@@ -1,0 +1,133 @@
+#!/bin/bash
+# Day-to-day administration of the deployed Clearpath partner service.
+# Installed as /usr/local/sbin/clearpath-admin. Run it with sudo. See docs/RUNBOOK.md.
+set -euo pipefail
+umask 077
+
+CODE=/opt/clearpath/current
+CONFIG=/etc/clearpath
+STATE=/var/lib/clearpath
+BACKUPS=/var/backups/clearpath
+PORT=8765
+KEEP_BACKUPS=14
+
+die() { echo "clearpath-admin: $*" >&2; exit 1; }
+
+ops() { (cd "$CODE" && /usr/bin/python3 -B -E -s -m deploy.ops "$@"); }
+
+origin() {
+    local line
+    line=$(grep -E '^CLEARPATH_PUBLIC_ORIGIN=https://' "$CONFIG/clearpath.env" 2>/dev/null) ||
+        die "No public address is recorded. Run the installer first."
+    echo "${line#CLEARPATH_PUBLIC_ORIGIN=}"
+}
+
+mail_status() {
+    (cd "$CODE" && runuser -u clearpath -- /usr/bin/python3 -B -E -s -m deploy.ops mail-status "$STATE" "$(origin)")
+}
+
+start() {
+    [[ -f $CONFIG/smtp.json ]] || die "Email isn't set up yet. Run: sudo clearpath-admin smtp"
+    origin >/dev/null
+    systemctl enable --quiet clearpath.service clearpath-backup.timer
+    systemctl restart clearpath.service
+    systemctl start clearpath-backup.timer
+    sleep 2
+    if ! systemctl is-active --quiet clearpath.service ||
+            [[ $(mail_status) == "not answering" ]]; then
+        die "The service didn't start. See: sudo journalctl -u clearpath -n 20"
+    fi
+    tailscale funnel --bg --yes "$PORT" >/dev/null
+    echo "The service is running at $(origin)"
+}
+
+smtp() {
+    local sender password
+    read -rp "Clearpath Gmail address: " sender
+    read -rsp "App password (hidden as you type): " password
+    echo
+    install -d -m 0750 -o root -g root "$CONFIG"
+    printf '%s\n%s\n' "$sender" "$password" | ops smtp-config "$CONFIG/smtp.json" ||
+        die "Nothing was saved."
+    password=
+    echo "Saved. Only root can read it."
+    if [[ -f /etc/systemd/system/clearpath.service ]]; then start; fi
+}
+
+backup() {
+    local stamp destination
+    install -d -m 0700 -o root -g root "$BACKUPS"
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    destination=$BACKUPS/clearpath-$stamp.tar.gz
+    # A stopped service gives a consistent copy of the database and the outbox together.
+    systemctl stop clearpath.service
+    trap 'systemctl start clearpath.service' EXIT
+    ops archive "$STATE" "$destination"
+    systemctl start clearpath.service
+    trap - EXIT
+    find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f -printf '%T@ %p\n' |
+        sort -rn | tail -n +$((KEEP_BACKUPS + 1)) | cut -d' ' -f2- | xargs -r rm -f --
+    echo "$destination"
+}
+
+restore() {
+    local source=${1:-} aside
+    [[ -f $source ]] || die "Usage: sudo clearpath-admin restore <backup file>"
+    id clearpath >/dev/null 2>&1 || die "Run the installer first."
+    aside=$STATE.before-restore-$(date -u +%Y%m%dT%H%M%SZ)
+    systemctl stop clearpath.service
+    rm -rf "$STATE.restoring"
+    ops restore "$source" "$STATE.restoring" --uid "$(id -u clearpath)" --gid "$(id -g clearpath)" || {
+        systemctl start clearpath.service || true
+        die "Nothing was changed."
+    }
+    if [[ -e $STATE ]]; then mv "$STATE" "$aside"; fi
+    mv "$STATE.restoring" "$STATE"
+    echo "Restored. The previous state is kept at $aside"
+    if [[ -f $CONFIG/smtp.json ]]; then start; else echo "Next: sudo clearpath-admin smtp"; fi
+}
+
+rotate_owner_key() {
+    local answer
+    echo "A new owner key stops your paired Mac from reaching the service until you pair it again,"
+    echo "which needs pairing.json deleted on the Mac first (docs/RUNBOOK.md, Rotate the owner key)."
+    read -rp "Type rotate to continue: " answer
+    [[ $answer == rotate ]] || die "Nothing was changed."
+    backup >/dev/null
+    systemctl stop clearpath.service
+    trap 'systemctl start clearpath.service' EXIT
+    ops new-owner-key "$STATE"
+    trap - EXIT
+    start
+    echo "The owner key changed. Print the new pairing code with: sudo clearpath-admin pairing-code"
+}
+
+pairing_code() {
+    echo "Anyone with this code can manage your partners. Paste it into Clearpath and keep it nowhere else." >&2
+    (cd "$CODE" && runuser -u clearpath -- /usr/bin/python3 -B -E -s -m clearpath.pairing_code \
+        --state-dir "$STATE" --public-origin "$(origin)")
+}
+
+status() {
+    local latest
+    echo "Service:  $(systemctl is-active clearpath.service || true)"
+    echo "Address:  $(origin)"
+    echo "Email:    $(mail_status)"
+    echo "Release:  $(basename "$(readlink -f "$CODE")")"
+    latest=$(find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f 2>/dev/null | sort | tail -n 1)
+    echo "Backup:   ${latest:-none yet}"
+    echo "Funnel:"
+    tailscale funnel status
+}
+
+[[ $EUID -eq 0 ]] || die "Run it with sudo."
+case ${1:-} in
+    start) start ;;
+    smtp) smtp ;;
+    backup) backup ;;
+    restore) restore "${2:-}" ;;
+    rotate-owner-key) rotate_owner_key ;;
+    pairing-code) pairing_code ;;
+    status) status ;;
+    *) die "Usage: sudo clearpath-admin start|status|smtp|backup|restore <file>|rotate-owner-key|pairing-code" ;;
+esac

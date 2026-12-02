@@ -1,0 +1,18 @@
+# Every file the server needs, fetched by deploy/install.sh at one pinned commit.
+# tests/test_deploy.py checks this list against the repository.
+clearpath/__init__.py
+clearpath/check_ins.py
+clearpath/decisions.py
+clearpath/mail.py
+clearpath/pairing_code.py
+clearpath/partner-copy.json
+clearpath/partners.py
+deploy/52clearpath-upgrades
+deploy/admin.sh
+deploy/clearpath-backup.service
+deploy/clearpath-backup.timer
+deploy/clearpath.service
+deploy/files.txt
+deploy/install.sh
+deploy/ops.py
+deploy/tailscaled.conf
