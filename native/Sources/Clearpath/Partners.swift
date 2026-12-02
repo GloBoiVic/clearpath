@@ -6,6 +6,7 @@ struct PartnerCopy {
     enum Key: String, CaseIterable {
         case primary, backup, recommendation, send, replace, refresh, empty, pending, expired, accepted, email
         case failure, invalidEmail, conflict, changeEmail, requestChange, changeRule, changePending, changeDenied
+        case requestRemoval, removalConfirm, removalDetail, removalPending, removalDenied
         case partners, soloWarning, soloAcknowledge, finish, complete
         case title, service, pairingIntro, pairingCode, connect, pairingInvalid, pairingRefused, pairingUnreachable
         case pairingNotSaved
@@ -141,6 +142,12 @@ final class PartnerModel: ObservableObject {
         }
     }
 
+    /// Asks to remove an accepted partner, with nobody in their place.
+    func remove(_ role: PartnerRole, slot: PartnerSlot) async {
+        guard slot.locked else { return }
+        await perform { try await $0.requestRemoval(role, revision: slot.revision) }
+    }
+
     /// Sends an approved invitation again to the same address.
     func resend(_ role: PartnerRole, slot: PartnerSlot) async {
         guard let address = slot.email else { return }
@@ -232,12 +239,13 @@ final class PartnerModel: ObservableObject {
     }
 }
 
-/// One partner's status, with the invitation or change request that fits it.
+/// One partner's status, with the invitation, change or removal request that fits it.
 private struct PartnerRow: View {
     @ObservedObject var model: PartnerModel
     let role: PartnerRole
     let slot: PartnerSlot
     let copy: PartnerCopy
+    @State private var confirmingRemoval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -252,24 +260,52 @@ private struct PartnerRow: View {
                 }
             }
             if let change = slot.change {
-                Label(copy[change.outcome == .pending ? .changePending : .changeDenied],
-                      systemImage: change.outcome == .pending ? "clock" : "xmark.circle")
+                Label(copy[changeKey(change)], systemImage: change.outcome == .pending ? "clock" : "xmark.circle")
                     .foregroundStyle(.secondary)
-                Text(change.email).foregroundStyle(.secondary)
+                if let address = change.email {
+                    Text(address).foregroundStyle(.secondary)
+                }
             }
             if slot.change?.outcome != .pending {
                 let address = Binding(get: { model.email[role] ?? "" }, set: { model.email[role] = $0 })
                 TextField(copy[slot.locked ? .changeEmail : .email], text: address)
                     .textContentType(.emailAddress)
-                Button(copy[slot.locked ? .requestChange : slot.status == .empty ? .send : .replace]) {
-                    Task { await model.submit(role, slot: slot) }
+                HStack {
+                    Button(copy[slot.locked ? .requestChange : slot.status == .empty ? .send : .replace]) {
+                        Task { await model.submit(role, slot: slot) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(address.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if slot.locked {
+                        Button(copy[.requestRemoval]) { confirmingRemoval = true }
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(address.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             if slot.locked {
                 Text(copy[.changeRule]).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .confirmationDialog(copy[.removalConfirm], isPresented: $confirmingRemoval) {
+            Button(copy[.requestRemoval], role: .destructive) {
+                Task { await model.remove(role, slot: slot) }
+            }
+        } message: {
+            Text(removalMessage)
+        }
+    }
+
+    /// Removing the last accepted partner also repeats the solo warning.
+    private var removalMessage: String {
+        let others = model.status?.slots.contains { $0.key != role && $0.value.status == .accepted } ?? false
+        return others ? copy[.removalDetail] : copy[.removalDetail] + " " + copy[.soloWarning]
+    }
+
+    private func changeKey(_ change: PartnerSlot.Change) -> PartnerCopy.Key {
+        switch (change.remove, change.outcome) {
+        case (false, .pending): return .changePending
+        case (false, .denied): return .changeDenied
+        case (true, .pending): return .removalPending
+        case (true, .denied): return .removalDenied
         }
     }
 

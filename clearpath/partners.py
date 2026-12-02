@@ -19,7 +19,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from .check_ins import CheckIns
-from .decisions import COPY, LIFETIME, Decisions, TOKEN, digest, invitation, valid_domain, valid_id
+from .decisions import COPY, LIFETIME, REMOVAL, Decisions, TOKEN, digest, invitation, valid_domain, valid_id
 from .mail import ConfigError, Sender, address, load_config, queued
 
 
@@ -70,6 +70,10 @@ function showRequest() {
             } else if (form.dataset.kind === "partner-change" && typeof request.email === "string") {
                 description.textContent = "Confirm your decision on the request to replace the " + request.role +
                     " partner " + request.current + " with " + request.email + ".";
+            } else if (form.dataset.kind === "partner-removal" && typeof request.current === "string" &&
+                       !("email" in request)) {
+                description.textContent = "Confirm your decision on the request to remove the " + request.role +
+                    " partner " + request.current + ", with nobody in their place.";
             } else {
                 throw new Error();
             }
@@ -125,6 +129,15 @@ class Pairing:
             if "approved" not in {column[1] for column in db.execute("PRAGMA table_info(invites)")}:
                 db.execute("ALTER TABLE invites ADD COLUMN approved INTEGER NOT NULL DEFAULT 0"
                            " CHECK (approved IN (0, 1))")
+            # The revision a slot had when an approved removal emptied it. The next invitation
+            # continues from it, so a request made from a screen that still shows the removed
+            # partner can't match the new one. No row means the slot never held anyone: revision 0.
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS emptied_slots (
+                    role TEXT PRIMARY KEY CHECK (role IN ('primary', 'backup')),
+                    revision INTEGER NOT NULL CHECK (revision > 0)
+                )
+            """)
             # Finishing setup is recorded once and cannot be undone.
             db.execute("""
                 CREATE TABLE IF NOT EXISTS setup (
@@ -143,6 +156,8 @@ class Pairing:
     def status(self):
         slots = {role: {"status": "empty", "revision": 0} for role in ROLES}
         with closing(self.connect()) as db:
+            for role, revision in db.execute("SELECT role, revision FROM emptied_slots"):
+                slots[role]["revision"] = revision
             for role, email, revision, expires, approved in db.execute(
                 "SELECT role, email, revision, expires_at, approved FROM invites"
             ):
@@ -180,7 +195,8 @@ class Pairing:
                 "SELECT revision, token_hash, email, approved FROM invites WHERE role = ?", (role,)
             ).fetchone()
             if current is None:
-                if revision != 0:
+                emptied = db.execute("SELECT revision FROM emptied_slots WHERE role = ?", (role,)).fetchone()
+                if revision != (emptied[0] if emptied else 0):
                     return False
             elif current[0] != revision or current[1] is None:
                 return False
@@ -392,6 +408,8 @@ class Handler(BaseHTTPRequestHandler):
             self.decision_page("Review site removal", "site-removal")
         elif self.path == "/partner-change":
             self.decision_page(COPY["change"]["page"], "partner-change")
+        elif self.path == "/partner-removal":
+            self.decision_page(COPY["removal"]["page"], "partner-removal")
         elif self.path.startswith("/requests/site-removal/"):
             self.removal_status(self.path.removeprefix("/requests/site-removal/"))
         elif role := self.role("/invite/"):
@@ -432,6 +450,10 @@ class Handler(BaseHTTPRequestHandler):
         role = self.role("/partners/", "/change")
         if role:
             self.submit_invite(role, change=True)
+            return
+        role = self.role("/partners/", "/remove")
+        if role:
+            self.submit_removal_of_partner(role)
             return
         role = self.role("/invite/")
         if role:
@@ -518,6 +540,26 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
         else:
             self.respond(HTTPStatus.CREATED if changed else HTTPStatus.CONFLICT)
+
+    def submit_removal_of_partner(self, role):
+        """Asks the accepted partners to approve removing a partner with nobody in their place."""
+        if not self.owner():
+            self.respond(HTTPStatus.UNAUTHORIZED)
+            return
+        try:
+            revision = self.json_form({"revision"})["revision"]
+            if type(revision) is not int or not 0 <= revision < 2**63 - 1:
+                raise ValueError
+            pairing = self.server.pairing
+            requested = pairing.decisions.change_partner(role, REMOVAL, revision, self.server.origin)
+            if requested:
+                self.server.advance()
+        except ValueError:
+            self.respond(HTTPStatus.BAD_REQUEST)
+        except (OSError, sqlite3.Error):
+            self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
+        else:
+            self.respond(HTTPStatus.CREATED if requested else HTTPStatus.CONFLICT)
 
     def submit_acceptance(self, role):
         try:
