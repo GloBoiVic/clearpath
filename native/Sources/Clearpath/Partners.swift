@@ -89,6 +89,7 @@ final class PartnerModel: ObservableObject {
         }.value
         guard case .success(nil) = existing else {
             code = ""
+            feedback = nil
             await load()
             return
         }
@@ -119,7 +120,7 @@ final class PartnerModel: ObservableObject {
         } catch {
             // Another copy of Clearpath may have paired first; otherwise say the save failed.
             await load()
-            if phase == .unpaired { feedback = .pairingNotSaved } else { code = "" }
+            if phase == .unpaired { feedback = .pairingNotSaved } else { code = ""; feedback = nil }
         }
     }
 
@@ -203,7 +204,9 @@ final class PartnerModel: ObservableObject {
         do {
             show(try await PartnerClient(pairing: pairing).status())
         } catch is CancellationError {
-            // The window that asked closed; what is shown stays until the next refresh.
+            // The window that asked closed. What is shown stays, but a first check that never
+            // finished runs again, so another open window doesn't keep a spinner.
+            if phase == .checking { Task { [weak self] in await self?.refresh() } }
         } catch {
             phase = .unavailable(Self.unavailable(error))
         }

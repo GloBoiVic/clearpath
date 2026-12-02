@@ -178,6 +178,17 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertEqual(model.email[.backup], "typed@example.test")
     }
 
+    func test_a_cancelled_first_check_runs_again() async throws {
+        try store.savePartnerPairing(try PartnerPairing(code: try code(), allowLoopbackHTTP: true))
+        let closed = Task { await model.refresh() }
+        closed.cancel()
+        await closed.value
+        for _ in 0..<50 where model.status == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(model.status?.slots[.primary]?.status, .empty)
+    }
+
     func test_pairing_with_an_unreachable_service_saves_nothing() async throws {
         let pairing = try code()
         service.stop()

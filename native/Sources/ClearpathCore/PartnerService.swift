@@ -259,9 +259,10 @@ public struct PartnerClient: Sendable {
     }
 
     /// The caller's task was cancelled, for example because its window closed. That says nothing
-    /// about the service, so it isn't reported as unreachable.
+    /// about the service, so it isn't reported as unreachable. A request the session cancelled
+    /// itself, such as a refused password or certificate challenge, is a failure, not this.
     private static func cancelled(_ error: Error) -> Bool {
-        Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+        Task.isCancelled || error is CancellationError
     }
 }
 

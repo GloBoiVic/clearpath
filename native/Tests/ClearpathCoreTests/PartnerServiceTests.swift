@@ -136,6 +136,16 @@ final class PartnerClientResponseTests: XCTestCase {
         XCTAssertFalse(request.lowercased().contains("cookie"))
     }
 
+    func test_an_auth_challenge_is_an_error_not_a_cancellation() async throws {
+        reply("401 Unauthorized", "", type: "text/plain", extra: "WWW-Authenticate: Basic realm=\"x\"\r\n")
+        do {
+            _ = try await client.status()
+            XCTFail("Expected an error")
+        } catch {
+            XCTAssertNotNil(error as? PartnerServiceError, "\(error)")
+        }
+    }
+
     func test_never_follows_a_redirect() async throws {
         reply("302 Found", "", extra: "Location: http://127.0.0.1:\(http.source.url.port!)/elsewhere\r\n")
         await XCTAssertThrows(.unavailable) { _ = try await self.client.status() }
