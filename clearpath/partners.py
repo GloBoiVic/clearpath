@@ -213,17 +213,22 @@ class Pairing:
     def wanted(self, path, recipient):
         """Whether an outbox message should still be sent, just before sending it.
 
-        A replaced partner gets neither an alert nor a decision link queued before the change.
+        A replaced partner gets neither an alert nor a decision email queued before the change.
         Invitations and notices always go.
         """
+        # The kind of message follows from where it was published: check_ins.py writes
+        # `check-in-<id>/`, decisions.py writes `<request id>/<role>.eml` for decision emails and
+        # `<request id>-expired/` or `-applied/` for notices, and invitations sit at the top level.
         batch = path.parent.name if path.parent.parent == self.mail else None
+        if batch is None or not (batch.startswith("check-in-") or valid_id(batch)):
+            return True
         with closing(self.connect()) as db:
-            if batch is not None and batch.startswith("check-in-"):
-                return db.execute("SELECT 1 FROM invites WHERE token_hash IS NULL AND email = ?",
-                                  (recipient,)).fetchone() is not None
-            if batch is not None and valid_id(batch):
-                return self.decisions.recipient(db, batch, path.stem, recipient)
-        return True
+            partner = db.execute("SELECT 1 FROM invites WHERE token_hash IS NULL AND email = ?",
+                                 (recipient,)).fetchone() is not None
+            if batch.startswith("check-in-"):
+                return partner
+            # Still this request's recipient, and still a partner, even if the request was decided.
+            return partner and self.decisions.recipient(db, batch, path.stem, recipient)
 
     def accepted(self, path, recipient):
         """The mail server accepted an outbox message. A decision email can start its window."""
@@ -231,7 +236,7 @@ class Pairing:
             self.decisions.accepted(path.parent.name, path.stem, recipient)
 
     def mail_status(self, sender):
-        """`sending`, `failing` or `off`. Anything short of a known good state is `failing`."""
+        """`sending`, `failing` or `off`. `sending` only when nothing has failed and nothing waits."""
         if sender is None:
             return "off"
         if sender.ok is not True:

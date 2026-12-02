@@ -569,8 +569,9 @@ class GateTests(MailTestCase):
         self.assertEqual(self.sender(server, gate=self.pairing).send_pending(), 0)
         self.assertEqual(self.remaining(), [])
         old = sorted(subject for recipient, subject in self.received(server) if recipient == "old@example.test")
-        # The old partner hears only about the change: no alert and no removal link.
-        self.assertEqual(old, ["Clearpath partner change request", "Clearpath partner changed"])
+        # The old partner hears only that they were replaced: no alert, no removal link naming a
+        # site, and no link to the change request that has already been decided.
+        self.assertEqual(old, ["Clearpath partner changed"])
         self.assertIn(("backup@example.test", "Clearpath hasn't checked in"), self.received(server))
         self.assertIn(("backup@example.test", "Clearpath site removal request"), self.received(server))
         # The backup's email was the last one the removal waited on.
@@ -696,6 +697,42 @@ class ServiceTests(MailTestCase):
         self.assert_no_secrets(start + output)
         self.assertEqual(server.received, [])
         self.assertEqual(len(self.remaining()), 1)
+
+    def mail_status(self, port):
+        connection = HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            connection.request("GET", "/mail", headers={
+                "Authorization": "Bearer " + (self.state / "owner-key").read_text()})
+            result = connection.getresponse()
+            self.assertEqual(result.status, 200)
+            return json.loads(result.read())["status"]
+        finally:
+            connection.close()
+
+    def assert_mail_status(self, password, expected):
+        server = self.fixture()
+        process = self.start_service(server, password=password)
+        start = process.stdout.readline()
+        port = int(re.fullmatch(r"Pairing service listening at http://127\.0\.0\.1:(\d+)\n", start)[1])
+        self.assertEqual(self.invite(port, "invited@example.test"), 201)
+        # Read the status only once the sender has tried the server with the invitation. It
+        # waits up to IDLE (10 seconds) between passes.
+        deadline = time.monotonic() + 30
+        while (not server.logins or expected == "sending" and self.remaining()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        deadline = time.monotonic() + 10
+        status = self.mail_status(port)
+        while status != expected and time.monotonic() < deadline:
+            time.sleep(0.05)
+            status = self.mail_status(port)
+        self.assertEqual(status, expected)
+        self.stop(process)
+
+    def test_the_service_says_its_email_is_going_out_once_mail_is_accepted(self):
+        self.assert_mail_status(PASSWORD, "sending")
+
+    def test_the_service_says_its_email_is_failing_after_a_refused_login(self):
+        self.assert_mail_status("wrong-password-value", "failing")
 
     def test_an_unsafe_configuration_stops_startup_without_revealing_it(self):
         server = self.fixture()
