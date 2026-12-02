@@ -33,7 +33,7 @@ final class PartnerServiceTests: XCTestCase {
         // Replacing an unaccepted invitation uses its revision; a stale one is a conflict.
         try await client.invite(.primary, email: "other@example.test", revision: primary.revision)
         await XCTAssertThrows(.conflict) { try await self.client.invite(.primary, email: "x@example.test", revision: primary.revision) }
-        await XCTAssertThrows(.invalidInput) { try await self.client.invite(.backup, email: "backup@example.com", revision: 0) }
+        await XCTAssertThrows(.invalidInput) { try await self.client.invite(.backup, email: "not an address", revision: 0) }
         let replaced = try await client.status()
         XCTAssertEqual(replaced.slots[.primary]?.email, "other@example.test")
     }

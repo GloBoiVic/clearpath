@@ -1,4 +1,4 @@
-"""Single-pairing service with local, synthetic email delivery."""
+"""Single-pairing service. Email goes to a local outbox and, when configured, out over SMTP."""
 
 import argparse
 from contextlib import closing
@@ -20,10 +20,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from .check_ins import CheckIns
 from .decisions import COPY, LIFETIME, Decisions, TOKEN, digest, invitation, valid_domain, valid_id
+from .mail import ConfigError, Sender, address, load_config
 
 
 ROLES = ("primary", "backup")
-ADDRESS = re.compile(r"[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@example\.test")
 # Fragments stay in the browser. Only the explicit form submit sends the token.
 INVITE_SCRIPT = b"""
 const token = location.hash.slice(1);
@@ -416,9 +416,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             form = self.json_form({"email", "revision"})
-            email, revision = form["email"], form["revision"]
-            if (not isinstance(email, str) or len(email) > 77 or not ADDRESS.fullmatch(email)
-                    or type(revision) is not int or not 0 <= revision < 2**63 - 1):
+            email, revision = address(form["email"]), form["revision"]
+            if email is None or type(revision) is not int or not 0 <= revision < 2**63 - 1:
                 raise ValueError
             pairing, origin = self.server.pairing, self.server.origin
             if change:
@@ -555,6 +554,8 @@ def main():
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--public-origin", help="HTTPS origin supplied by a trusted reverse proxy")
+    parser.add_argument("--smtp-config", type=Path,
+                        help="JSON file, readable only by this user, for sending the outbox over SMTP")
     args = parser.parse_args()
     if not 0 <= args.port <= 65535:
         parser.error("Port must be between 0 and 65535.")
@@ -569,9 +570,21 @@ def main():
             parser.error("Public origin must be an HTTPS origin without credentials or a path.")
     os.umask(0o077)
     try:
+        config = load_config(args.smtp_config) if args.smtp_config is not None else None
+    except ConfigError:
+        print("Could not read the SMTP configuration. It must be a valid JSON file"
+              " owned by this user and readable by no one else.", file=sys.stderr)
+        return 1
+    try:
         with PairingServer(args.port, Pairing(args.state_dir), args.public_origin) as server:
+            # Without SMTP configuration, mail stays in the outbox.
+            stop = Sender(config, server.pairing.mail).start() if config is not None else None
             print(f"Pairing service listening at {server.origin}", flush=True)
-            server.serve_forever()
+            try:
+                server.serve_forever()
+            finally:
+                if stop is not None:
+                    stop.set()
     except (OSError, ValueError, sqlite3.Error):
         print("Could not start the pairing service.", file=sys.stderr)
         return 1

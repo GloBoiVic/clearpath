@@ -21,7 +21,7 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
   - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data;
   - the partner client and the partner screens' model against the real partner service (`clearpath/partners.py`) on loopback with synthetic `@example.test` partners. These start the service with `.venv/bin/python`, so create `.venv` first.
-- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)).
+- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)). SMTP delivery is tested against a loopback SMTP fixture whose throwaway certificate authority the `openssl` command makes for each run: delivery over STARTTLS and TLS, retry after a failure, a refused login, a server without STARTTLS, an untrusted certificate and no secrets in output. No test contacts a real mail server.
 - **`./build.sh --build-only`** builds and signs the app bundle. It changes nothing on the Mac.
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.

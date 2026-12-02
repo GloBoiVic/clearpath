@@ -85,7 +85,7 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertEqual(primary.status, .pending)
         XCTAssertEqual(model.email[.primary], "primary@example.test")
 
-        model.email[.backup] = "backup@example.com"
+        model.email[.backup] = "not an address"
         await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
         XCTAssertEqual(model.feedback, .invalidEmail)
         XCTAssertEqual(model.status?.slots[.backup]?.status, .empty)
