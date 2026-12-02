@@ -51,7 +51,17 @@ final class PartnerModel: ObservableObject {
     private let store: RuleStore?
     private let allowLoopbackHTTP: Bool
 
-    /// `allowLoopbackHTTP` is for tests only. The app never passes it.
+    /// A build for the disposable-VM check sets `CLEARPATH_LOOPBACK_PARTNER_SERVICE` so it can pair
+    /// with the service on the guest's loopback. `build.sh` and CI never set it, so the app refuses HTTP.
+    static let loopbackForVMCheck: Bool = {
+        #if CLEARPATH_LOOPBACK_PARTNER_SERVICE
+        return true
+        #else
+        return false
+        #endif
+    }()
+
+    /// `allowLoopbackHTTP` is for tests and the VM-check build only.
     init(store: RuleStore?, allowLoopbackHTTP: Bool = false) {
         self.store = store
         self.allowLoopbackHTTP = allowLoopbackHTTP

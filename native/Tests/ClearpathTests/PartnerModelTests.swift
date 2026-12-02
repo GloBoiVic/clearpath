@@ -63,6 +63,7 @@ final class PartnerModelTests: XCTestCase {
     }
 
     func test_the_shipping_app_refuses_a_loopback_pairing() async throws {
+        XCTAssertFalse(PartnerModel.loopbackForVMCheck)
         let app = PartnerModel(store: store)
         app.code = try code()
         await app.pair()
