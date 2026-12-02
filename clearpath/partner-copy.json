@@ -49,6 +49,15 @@
     "subject": "Clearpath hasn't checked in",
     "body": "This Mac hasn't checked in for 24 hours. The Mac may simply be off. Please check in with the person you support."
   },
+  "incompleteProtection": {
+    "subject": "Clearpath protection is incomplete",
+    "body": "Clearpath has reported incomplete protection on this Mac for 24 hours, for example because a browser's permission is off. Please check in with the person you support."
+  },
+  "weeklyNote": {
+    "subject": "Clearpath weekly note",
+    "checkedIn": "Clearpath checked in this week.",
+    "notCheckedIn": "Clearpath didn't check in this week."
+  },
   "change": {
     "subject": "Clearpath partner change request",
     "request": "Clearpath received a request to replace the {role} partner {current} with {email}.\nOpen the link to confirm your decision within seven days. If nobody responds, Clearpath will apply the change.",

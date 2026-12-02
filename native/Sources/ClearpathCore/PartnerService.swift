@@ -183,6 +183,25 @@ public struct PartnerClient: Sendable {
         try await post("/setup", ["solo": solo])
     }
 
+    /// Checks in with two facts only: arriving says Clearpath is running, and `complete` says
+    /// whether protection is complete. The service hands out a single-use revision first, so a
+    /// replayed check-in can't reset its clock.
+    public func checkIn(complete: Bool) async throws {
+        let revision = try await get("/check-in", as: CheckInRevision.self).revision
+        try await post("/check-in", CheckIn(revision: revision.uuidString.lowercased(), complete: complete),
+                       expecting: 204)
+    }
+
+    private struct CheckInRevision: Decodable {
+        let revision: UUID
+    }
+
+    /// The whole check-in. Nothing else is sent: no addresses, browsers, sites or counts.
+    struct CheckIn: Encodable, Equatable {
+        let revision: String
+        let complete: Bool
+    }
+
     private struct Submission: Encodable {
         let email: String
         let revision: Int
@@ -201,13 +220,13 @@ public struct PartnerClient: Sendable {
         return value
     }
 
-    private func post(_ path: String, _ body: some Encodable) async throws {
+    private func post(_ path: String, _ body: some Encodable, expecting success: Int = 201) async throws {
         var request = request(path)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
         switch try await send(request).status {
-        case 201: return
+        case success: return
         case 400: throw PartnerServiceError.invalidInput
         case 401: throw PartnerServiceError.refused
         case 409: throw PartnerServiceError.conflict

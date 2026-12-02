@@ -65,16 +65,25 @@ final class PartnerServiceTests: XCTestCase {
         await XCTAssertThrows(.conflict) { try await self.client.finishSetup(solo: false) }
     }
 
+    func test_checks_in_with_the_service() async throws {
+        // Each check-in uses the revision the service just handed out, so repeats keep working.
+        try await client.checkIn(complete: false)
+        try await client.checkIn(complete: true)
+        try await client.checkIn(complete: true)
+    }
+
     func test_a_wrong_owner_key_is_refused_and_a_stopped_service_is_unreachable() async throws {
         let origin = try service.pairing().origin.absoluteString
         let stranger = PartnerClient(pairing: try PartnerPairing(code: "\(origin)#\(key)", allowLoopbackHTTP: true))
         await XCTAssertThrows(.refused) { _ = try await stranger.status() }
         await XCTAssertThrows(.refused) { try await stranger.invite(.primary, email: "p@example.test", revision: 0) }
+        await XCTAssertThrows(.refused) { try await stranger.checkIn(complete: true) }
         let unchanged = try await client.status()
         XCTAssertEqual(unchanged.slots[.primary]?.status, .empty)
 
         service.stop()
         await XCTAssertThrows(.unreachable) { _ = try await self.client.status() }
+        await XCTAssertThrows(.unreachable) { try await self.client.checkIn(complete: true) }
     }
 }
 

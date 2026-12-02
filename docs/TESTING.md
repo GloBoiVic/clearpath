@@ -19,10 +19,11 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - the stale-status check and the status report;
   - panel placement and the uninstall confirmation;
   - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
-  - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data;
+  - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data, and the exact check-in it sends;
+  - what a check-in reports: complete only when the shield says protection is on;
   - the partner client and the partner screens' model against the real partner service (`clearpath/partners.py`) on loopback with synthetic `@example.test` partners. These start the service with `.venv/bin/python`, so create `.venv` first;
   - removal requests against the same real service, run by `tests/fixtures/pairing_clock.py` with a fixture decision clock: approval and denial through the links in the local outbox, a timeout after seven days on the service's clock, an unreachable or refusing service, an id the service holds for another site, an unreadable pairing, requests made before pairing, adding a site back, and saved requests from before partner removals.
-- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)). SMTP delivery is tested against a loopback SMTP fixture whose throwaway certificate authority the `openssl` command makes for each run: delivery over STARTTLS and TLS, retry after a failure, a refused login, a server without STARTTLS, an untrusted certificate and no secrets in output. No test contacts a real mail server.
+- **Python tests** cover the partner pairing service on loopback with synthetic `@example.test` email, the pairing code command, and the VM helpers (see [Helpers](#helpers)). Check-ins, their alerts and the weekly note run on a fixture clock, with the local outbox as the evidence. SMTP delivery is tested against a loopback SMTP fixture whose throwaway certificate authority the `openssl` command makes for each run: delivery over STARTTLS and TLS, retry after a failure, a refused login, a server without STARTTLS, an untrusted certificate and no secrets in output. No test contacts a real mail server.
 - **`./build.sh --build-only`** builds and signs the app bundle. It changes nothing on the Mac.
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.
@@ -44,6 +45,7 @@ How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) mac
 | `vm-windowid APP [TITLE]` | guest | Print `ID X Y W H` for an app's front window, for `screencapture -l`. |
 | `vm-typepw` | guest | Type one line read from stdin. The text is never an argument and is never printed. |
 | `vm-ocr IMAGE` | host | Print each text line in a screenshot with its centre point. `--find TEXT` keeps matching lines. |
+| `partner-service-clock.py` | guest | Run the partner service with a clock moved forward by the seconds in `--offset-file`. Copy it next to the `clearpath` package. |
 
 `vm-click`, `vm-key` and `vm-typepw` accept `--dry-run`, which prints what they would do and posts nothing. `tests/test_vm_helpers.py` checks the helpers on the host with `--dry-run`, bad input and a synthetic image. It never posts an event. `vm-key` has no `[` or `,`: use `cmd+left` for Back and the app menu for Settings.
 
@@ -151,6 +153,16 @@ Required for changes to how removal requests reach the partner service. Use the 
 5. **Timeout.** Move the clock file seven days and a second ahead. `example.com` shows **Removed**. Moving the guest's own clock changes nothing for a paired request.
 6. **Unavailable.** Request removal of another site, stop the service and **Refresh**: it shows **Waiting to reach the partner service** and stays blocked.
 7. Check each screen in light and dark, that `log show --predicate 'process == "Clearpath"'` holds neither the owner key nor a decision token, and that the shipping build still pastes the loopback code as **That isn’t a pairing code**.
+
+## Partner check-ins in the VM
+
+Required for changes to check-ins and the email they drive. It uses the loopback build from [Partner screens in the VM](#partner-screens-in-the-vm). The service's own clock ignores the system date, so the service runs under `partner-service-clock.py` and the check moves that clock instead.
+
+1. In the guest, run `python3 partner-service-clock.py --state-dir /tmp/<state> --port 8765 --offset-file /tmp/<state>-offset` next to the copied package. Invite and accept a synthetic `@example.test` partner with `curl` on loopback.
+2. Pair the loopback build. Make protection incomplete, for example by making `policy.json` invalid, and open the app. Check in the service's database that a check-in arrived and an incomplete stretch began.
+3. Quit the app and write `86460` to the offset file. Within a minute the missed-check-in alert is in `/tmp/<state>/mail`.
+4. Open the app again. Its check-in at start reports incomplete protection, and the incomplete-protection alert reaches the outbox.
+5. Move the offset past seven days and check the weekly note. Check that the mail and the app's log hold no tab address, site name or owner key.
 
 ## Rollback
 

@@ -217,7 +217,7 @@ final class CommunityLoopback {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, ended, error in
             guard let data, error == nil else { connection.cancel(); return }
             let request = received + data
-            if request.suffix(4).elementsEqual("\r\n\r\n".utf8) {
+            if complete(request) {
                 connection.send(content: reply(request), completion: .contentProcessed { _ in connection.cancel() })
             } else if request.count < 8192 && !ended {
                 receiveHTTP(connection, received: request, reply: reply)
@@ -225,6 +225,16 @@ final class CommunityLoopback {
                 connection.cancel()
             }
         }
+    }
+
+    /// The headers have ended and so has the body that `Content-Length` announces, if any.
+    private static func complete(_ request: Data) -> Bool {
+        guard let end = request.range(of: Data("\r\n\r\n".utf8)) else { return false }
+        let headers = String(decoding: request[..<end.lowerBound], as: UTF8.self).lowercased()
+        let length = headers.components(separatedBy: "\r\n")
+            .first { $0.hasPrefix("content-length:") }
+            .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
+        return request.count - end.upperBound >= length
     }
 
     func stop() { queue.sync { listener.cancel() } }
