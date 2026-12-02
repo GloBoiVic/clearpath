@@ -20,6 +20,8 @@ public enum PartnerServiceError: Error, Equatable, Sendable {
     case invalidInput
     /// The service answered with something the app doesn't accept.
     case unavailable
+    /// The service has no record of something it was sent before.
+    case notFound
 }
 
 /// Where the partner service is and the owner key that authorizes this Mac. The key is never
