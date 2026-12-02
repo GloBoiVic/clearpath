@@ -128,7 +128,8 @@ def archive(state, destination):
                     member.uid = member.gid = 0
                     member.uname = member.gname = ""
                     if member.isfile():
-                        with path.open("rb") as content:
+                        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+                        with os.fdopen(descriptor, "rb") as content:
                             tar.addfile(member, content)
                     else:
                         tar.addfile(member)

@@ -53,7 +53,7 @@ The service logs only fixed sentences, such as *Email delivery failed: the mail 
 
 ## Back up
 
-The server makes a backup every night and keeps 14. Each backup stops the service for about a second, so the database and the outbox are copied together. A service you stopped on purpose stays stopped. If the state folder holds anything unexpected, the backup stops with a message rather than making a copy that couldn't be restored.
+The server makes a backup every night and keeps 14. Each backup stops the service for about a second, so the database and the outbox are copied together. A service you stopped on purpose stays stopped. If the state folder holds anything unexpected, the backup stops with a message rather than making a copy that couldn't be restored. `sudo clearpath-admin status` shows the latest backup's age and says so when the nightly backup has stopped working.
 
 **Make one now:** `sudo clearpath-admin backup` prints the new file's path.
 

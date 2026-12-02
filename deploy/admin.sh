@@ -70,29 +70,38 @@ archive_stopped() {
     echo "$destination"
 }
 
+# Whether the service is running or about to: active, or waiting to restart after a failure.
+running() {
+    case $(systemctl is-active clearpath.service || true) in
+        active | activating | reloading) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 backup() {
-    # A stopped service gives a consistent copy of the database and the outbox together.
-    # A service someone stopped on purpose stays stopped afterwards.
-    if systemctl is-active --quiet clearpath.service; then
-        systemctl stop clearpath.service
-        trap 'systemctl start clearpath.service' EXIT
-        archive_stopped
+    # A stopped service gives a consistent copy of the database and the outbox together. Stopping
+    # also cancels a pending restart. A service someone stopped on purpose stays stopped afterwards.
+    local was_running=false
+    if running; then was_running=true; fi
+    systemctl stop clearpath.service
+    if $was_running; then trap 'systemctl start clearpath.service' EXIT; fi
+    archive_stopped
+    if $was_running; then
         systemctl start clearpath.service
         trap - EXIT
-    else
-        archive_stopped
     fi
 }
 
 restore() {
-    local source=${1:-} aside
+    local source=${1:-} aside was_running=false
     [[ -f $source ]] || die "Usage: sudo clearpath-admin restore <backup file>"
     id clearpath >/dev/null 2>&1 || die "Run the installer first."
     aside=$STATE.before-restore-$(date -u +%Y%m%dT%H%M%SZ)
+    if running; then was_running=true; fi
     systemctl stop clearpath.service
     rm -rf "$STATE.restoring"
     ops restore "$source" "$STATE.restoring" --uid "$(id -u clearpath)" --gid "$(id -g clearpath)" || {
-        systemctl start clearpath.service || true
+        if $was_running; then systemctl start clearpath.service || true; fi
         die "Nothing was changed."
     }
     if [[ -e $STATE ]]; then
@@ -145,13 +154,21 @@ pairing_code() {
 }
 
 status() {
-    local latest
+    local latest age
     echo "Service:  $(systemctl is-active clearpath.service || true)"
     echo "Address:  $(origin)"
     echo "Email:    $(mail_status)"
     echo "Release:  $(basename "$(readlink -f "$CODE")")"
     latest=$(find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f 2>/dev/null | sort | tail -n 1) || true
-    echo "Backup:   ${latest:-none yet}"
+    if [[ -n $latest ]]; then
+        age=$(( ($(date +%s) - $(stat -c %Y "$latest")) / 3600 ))
+        echo "Backup:   $latest, $age hours old"
+        if (( age > 36 )); then
+            echo "          The nightly backup is failing. See: sudo journalctl -u clearpath-backup -n 20"
+        fi
+    else
+        echo "Backup:   none yet"
+    fi
     echo "Funnel:"
     tailscale funnel status
 }
