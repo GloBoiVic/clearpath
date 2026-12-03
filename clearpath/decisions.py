@@ -31,7 +31,7 @@ QUIET = 60
 # How often, in seconds on the decision clock, the running service records that it is running.
 ALIVE = 30
 # Seconds the running service may go unseen before it counts as stopped: a frozen process or a
-# suspended VM. Its loop looks every half second, and a pause shorter than this only delays answers,
+# suspended VM. Its loop looks every half second, and a single shorter pause mostly delays answers,
 # since connections wait for it.
 GAP = 10
 
@@ -205,7 +205,9 @@ class Hold:
     def alive(self, *, stopping=False):
         """Records, every ALIVE seconds or when the service stops, that it is running now, so a
         later start holds only the time it was stopped. Raises sqlite3.Error."""
-        if not stopping and not self.alive_due():
+        # Look for a pause first, and write any hold before this record, or a crash could lose it.
+        self.tick()
+        if self.unsaved() or not stopping and not self.alive_due():
             return
         now = self.base()
         with closing(self.connect()) as db, db:
