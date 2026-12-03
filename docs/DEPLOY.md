@@ -139,7 +139,7 @@ If you created the VM before this guide asked for **No service account**, fix it
 1. In the `clearpath` row, click **SSH**.
 2. A new browser window opens. If it asks to authorize SSH-in-browser, click **Authorize**. It may say it is connecting through Cloud Identity-Aware Proxy; that is expected.
 
-You should see a prompt ending in `@clearpath:~$`. Every command below is pasted into this window. To paste, use ⌘V, or the clipboard button if ⌘V doesn't work. Only you can type here: an assistant helping you can't type into this window, so paste each command yourself and copy back what it prints.
+You should see a prompt ending in `@clearpath:~$`. Every command below is pasted into this window. To paste, use ⌘V, or the clipboard button if ⌘V doesn't work. Paste each command yourself. When you report what a command printed, leave out any password, verification code, Tailscale login link (step 10) and the pairing code (Part 3): never share those with anyone.
 
 ### 9. Check what the VM can reach
 
@@ -314,7 +314,7 @@ You should see:
 - `Address:` your `https://clearpath.<your tailnet>.ts.net` address
 - `Email: sending`
 - `Release:` the commit you installed
-- `Backup: none yet`, until step 24 makes the first one. After that it shows the latest backup and its age, and warns if the nightly backup stops working.
+- `Backup: none yet`, until the first backup, from step 24 or the nightly run. After that it shows the latest backup and its age, and warns if the nightly backup stops working.
 - `Funnel` pointing at `http://127.0.0.1:8765`
 
 Then, on your Mac:
@@ -358,10 +358,10 @@ The server backs itself up every night and keeps two weeks of copies, but those 
 2. Copy the path it prints. In the SSH window's toolbar, click **Download file** (the down-arrow button), paste the path, and click **Download**.
 3. Delete the server-side copy in your home folder: `rm ~/clearpath-*.tar.gz`
 4. On your Mac, put the downloaded file somewhere encrypted, then delete it from Downloads and empty the Trash. Either:
-   - **An encrypted disk image.** Open **Disk Utility** → **File** → **New Image** → **Blank Image…**. Name it `Clearpath backups`, set **Size** to `100 MB` and **Encryption** to **256-bit AES (recommended)**, choose a password and save that password in your password manager, then click **Save**. Double-click the image to open it, drag the backup in, and eject it. Next time, double-click the image, enter its password and add the new backup.
+   - **An encrypted disk image.** Open **Disk Utility** → **File** → **New Image** → **Blank Image…**. Name it `Clearpath backups`, set **Size** to `100 MB` and **Encryption** to **256-bit AES (recommended)**, choose a password and save that password in your password manager, then click **Save**. Double-click the image to open it, drag the backup in, and eject it. Next time, double-click the image, enter its password and add the new backup. When it asks for the password, leave **Remember password in my keychain** unticked, so the image stays locked behind its own password.
    - **Your password manager**, if it can store files, for example as a document or an attachment to an item.
 
-The backup holds the owner key and your partners' addresses, so treat it like a password. Repeat this once a month; [RUNBOOK.md](RUNBOOK.md#back-up) has the details.
+The backup holds the owner key and your partners' addresses, so treat it like a password. Deleting the Downloads copy doesn't reach traces on the Mac's disk or copies Time Machine may already have made, so keep FileVault on (System Settings → Privacy & Security → FileVault) and use an encrypted Time Machine disk. Repeat this once a month; [RUNBOOK.md](RUNBOOK.md#back-up) has the details.
 
 ## Part 3: Pair your Mac
 
@@ -397,9 +397,9 @@ Some checks take real time, up to seven days, so start them together and tick th
 | Weekly note | Wait a week from acceptance. | Both partners get the weekly note. |
 | Restart | While the `example.org` request is waiting, run `sudo systemctl restart clearpath`, and on another day `sudo reboot`. | The request, its links and the partner list are unchanged. |
 
-When everything has passed, replace the test partners with real ones through **Partners**. Each change emails your test address for approval, which you can approve yourself.
-
 **Before you invite a real partner, tell them to expect email from the Clearpath Gmail address.** Ask them to look in their spam or junk folder if the invitation doesn't arrive, mark it as not spam, and add the address to their contacts so later emails reach the inbox. A removal request or alert that sits unread in spam is one they never answer: a removal request then applies on its own after seven days.
+
+When everything has passed, replace the test partners with real ones through **Partners**. Each change emails your test address for approval, which you can approve yourself.
 
 ## Part 5: Check the first bill is $0
 
