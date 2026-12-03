@@ -30,8 +30,9 @@ public enum UncheckedBrowsers: Equatable, Sendable {
 /// named by its file, and an empty or missing list is `.unknown`.
 public enum BrowserDetection {
     /// Apps that register for web addresses only to pass each link on to a browser the user picks.
-    /// They show no web pages, so a running one leaves nothing unchecked. Add an app here only after
-    /// confirming it has no web view of its own.
+    /// They never load the addresses they are handed, so a running one leaves nothing unchecked. Add an
+    /// app here only after review confirms it never shows the pages it is handed. Matching is by bundle
+    /// identifier alone, so an app that copies one of these identifiers isn't detected.
     public static let linkForwarders: [String: String] = [
         "com.sindresorhus.Velja": "Velja",
         "com.choosyosx.Choosy": "Choosy",
@@ -60,6 +61,21 @@ public enum BrowserDetection {
         return .found(names(browsers.filter(isUnchecked)))
     }
 
+    /// Merges Launch Services' answers for `http` and `https`, one list of apps per scheme. Nil when any
+    /// answer is empty: Safari is always registered, so an empty answer means macOS didn't answer.
+    public static func merge(_ answers: [[AppIdentity]]) -> [AppIdentity]? {
+        var found: [AppIdentity] = []
+        var seen = Set<String>()
+        for answer in answers {
+            guard !answer.isEmpty else { return nil }
+            for app in answer {
+                let key = app.bundleURL.map(location) ?? app.bundleIdentifier ?? app.name
+                if seen.insert(key).inserted { found.append(app) }
+            }
+        }
+        return found.isEmpty ? nil : found
+    }
+
     /// A path without a trailing slash or symbolic links, so both sources name a bundle the same way.
     private static func location(_ url: URL) -> String {
         url.standardizedFileURL.resolvingSymlinksInPath().path
@@ -79,21 +95,19 @@ public enum BrowserDetection {
 
 /// Reads Launch Services and the running apps on this Mac.
 public enum LaunchServices {
-    /// Apps registered to open `http` or `https` addresses, or nil when macOS returns none: Safari is
-    /// always registered, so an empty list means macOS didn't answer.
+    /// Apps registered to open `http` or `https` addresses, or nil when macOS doesn't answer for either.
+    /// Read on every refresh rather than cached, so a browser registered a moment ago is never missed.
     public static func webApps() -> [AppIdentity]? {
-        var found: [URL: AppIdentity] = [:]
+        var answers: [[AppIdentity]] = []
         for scheme in ["http", "https"] {
             // Launch Services matches on the scheme only. Nothing is loaded or looked up.
             guard let address = URL(string: "\(scheme)://example.com/") else { return nil }
-            let apps = NSWorkspace.shared.urlsForApplications(toOpen: address)
-            guard !apps.isEmpty else { return nil }
-            for url in apps where found[url] == nil {
-                found[url] = AppIdentity(bundleIdentifier: Bundle(url: url)?.bundleIdentifier, bundleURL: url,
-                                         name: url.deletingPathExtension().lastPathComponent)
-            }
+            answers.append(NSWorkspace.shared.urlsForApplications(toOpen: address).map { url in
+                AppIdentity(bundleIdentifier: Bundle(url: url)?.bundleIdentifier, bundleURL: url,
+                            name: url.deletingPathExtension().lastPathComponent)
+            })
         }
-        return Array(found.values)
+        return BrowserDetection.merge(answers)
     }
 
     public static func runningApps() -> [AppIdentity] {

@@ -47,7 +47,7 @@ How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) mac
 | `vm-windowid APP [TITLE]` | guest | Print `ID X Y W H` for an app's front window, for `screencapture -l`. |
 | `vm-typepw` | guest | Type one line read from stdin. The text is never an argument and is never printed. |
 | `vm-ocr IMAGE` | host | Print each text line in a screenshot with its centre point. `--find TEXT` keeps matching lines. |
-| `vm-testbrowser install FOLDER` | guest | Write **Clearpath Test Browser.app**, a synthetic browser that registers for `http` and `https` and shows one empty window. Make it only in the guest: on any other Mac, Launch Services would list it as a browser. `--print-plist` prints its Info.plist. |
+| `vm-testbrowser install FOLDER` | guest | Write **Clearpath Test Browser.app**, a synthetic browser that registers for `http` and `https` and shows one empty window. Make it only in the guest: on any other Mac, Launch Services would list it as a browser, so `install` refuses outside a virtual machine (`kern.hv_vmm_present`). `--print-plist` prints its Info.plist. |
 | `partner-service-clock.py` | guest | Run the partner service with a clock moved forward by the seconds in `--offset-file`. Copy it next to the `clearpath` package. |
 
 `vm-click`, `vm-key` and `vm-typepw` accept `--dry-run`, which prints what they would do and posts nothing. `tests/test_vm_helpers.py` checks the helpers on the host with `--dry-run`, bad input and a synthetic image. It never posts an event. `vm-key` has no `[` or `,`: use `cmd+left` for Back and the app menu for Settings.

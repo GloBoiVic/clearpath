@@ -218,5 +218,9 @@ extension Browser {
         "com.google.Chrome.canary": "Chrome Canary",
         "com.brave.Browser.beta": "Brave Beta",
         "com.brave.Browser.nightly": "Brave Nightly",
+        "com.microsoft.edgemac.Beta": "Edge Beta",
+        "com.microsoft.edgemac.Dev": "Edge Dev",
+        "com.microsoft.edgemac.Canary": "Edge Canary",
+        "com.vivaldi.Vivaldi.snapshot": "Vivaldi Snapshot",
     ]
 }

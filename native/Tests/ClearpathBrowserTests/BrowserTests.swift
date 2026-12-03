@@ -246,6 +246,9 @@ final class ProtectionStatusTests: XCTestCase {
             (report([.protected, .notRunning, .notRunning], blockPage: false), .appIncomplete),
             (report([.protected, .notRunning, .notRunning], unchecked: .found(["Firefox"])), .unsupported("Firefox")),
             (report([.protected, .notRunning, .notRunning], unchecked: .unknown), .browsersUnknown),
+            (report([.notRunning, .notRunning, .notRunning, .denied, .protected]), .denied(.edge)),
+            (report([.notRunning, .notRunning, .notRunning, .protected, .failing("x")]), .notChecking(.vivaldi, "x")),
+            (report([.notRunning, .notRunning, .notRunning, .needsPermission, .notInstalled]), .needsPermission(.edge)),
         ]
         for (report, problem) in cases {
             XCTAssertFalse(report.isOn)
@@ -305,6 +308,21 @@ final class BrowserDetectionTests: XCTestCase {
     func testAnUnreadableBundleIsABrowserNamedByItsFile() {
         let unreadable = app(nil, "Mystery")
         XCTAssertEqual(BrowserDetection.installed(webApps: [safari, unreadable]), .found(["Mystery"]))
+    }
+
+    func testAnEmptyAnswerForEitherSchemeMeansMacOSDidntAnswer() {
+        XCTAssertNil(BrowserDetection.merge([[], [safari]]))
+        XCTAssertNil(BrowserDetection.merge([[safari], []]))
+        XCTAssertNil(BrowserDetection.merge([]))
+        let copy = AppIdentity(bundleIdentifier: "com.apple.Safari", bundleURL: URL(fileURLWithPath: "/Applications/Safari.app/"),
+                               name: "Safari")
+        XCTAssertEqual(BrowserDetection.merge([[safari, chrome], [copy, firefox]]), [safari, chrome, firefox])
+        XCTAssertEqual(BrowserDetection.installed(webApps: BrowserDetection.merge([[safari], []])), .unknown)
+    }
+
+    func testEdgeAndVivaldiPreviewChannelsAreNamedUnsupported() {
+        let beta = app("com.microsoft.edgemac.Beta", "Microsoft Edge Beta")
+        XCTAssertEqual(BrowserDetection.running([beta], webApps: [safari]), .found(["Edge Beta"]))
     }
 
     func testAnUnreadableOrEmptyAnswerIsUnknownNeverNone() {
