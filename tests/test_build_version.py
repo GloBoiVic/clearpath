@@ -35,11 +35,11 @@ class BuildVersionTests(unittest.TestCase):
 
     def repository(self, commits):
         folder = self.root / "repository"
-        folder.mkdir()
+        (folder / "native").mkdir(parents=True)
         self.git(folder, "init", "-q", "-b", "main")
         for number in range(commits):
-            (folder / "file").write_text(str(number))
-            self.git(folder, "add", "file")
+            (folder / "native" / "file").write_text(str(number))
+            self.git(folder, "add", "native/file")
             self.git(folder, "commit", "-q", "-m", f"Commit {number}")
         return folder
 
@@ -47,17 +47,26 @@ class BuildVersionTests(unittest.TestCase):
         folder = self.repository(3)
         commit = self.git(folder, "rev-parse", "--short=12", "HEAD")
         self.assertEqual(self.version(folder), f"3 {commit}\n")
-        (folder / "file").write_text("next")
+        (folder / "native" / "file").write_text("next")
         self.git(folder, "commit", "-qam", "Next")
         self.assertEqual(self.version(folder).split()[0], "4")
 
-    def test_tracked_changes_mark_the_commit_modified_and_untracked_files_do_not(self):
+    def test_changes_to_the_apps_sources_mark_the_commit_modified(self):
         folder = self.repository(2)
         commit = self.git(folder, "rev-parse", "--short=12", "HEAD")
-        (folder / "untracked").write_text("x")
+        # A file outside the app's sources isn't built into it.
+        (folder / "notes.txt").write_text("x")
         self.assertEqual(self.version(folder), f"2 {commit}\n")
-        (folder / "file").write_text("changed")
+        # An untracked source file is compiled in, so it counts.
+        (folder / "native" / "new.swift").write_text("x")
         self.assertEqual(self.version(folder), f"2 {commit}-modified\n")
+        (folder / "native" / "new.swift").unlink()
+        (folder / "native" / "file").write_text("changed")
+        self.assertEqual(self.version(folder), f"2 {commit}-modified\n")
+
+    def test_a_folder_inside_another_checkout_builds_number_zero(self):
+        folder = self.repository(3)
+        self.assertEqual(self.version(folder / "native"), "0 unknown\n")
 
     def test_a_shallow_clone_builds_number_zero(self):
         folder = self.repository(3)
