@@ -6,15 +6,18 @@ from html import escape
 from hmac import compare_digest
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import io
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import sqlite3
 import stat
 import sys
 import tempfile
+import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -27,6 +30,8 @@ ROLES = ("primary", "backup")
 # Mail that has waited this long in the outbox means sending isn't working, whatever the
 # sending thread last reported.
 STALE = 15 * 60
+# Seconds an answer may take to send.
+SEND_TIMEOUT = 5
 # Fragments stay in the browser. Only the explicit form submit sends the token.
 INVITE_SCRIPT = b"""
 const token = location.hash.slice(1);
@@ -298,13 +303,57 @@ class Pairing:
             return True
 
 
+class RequestReader(io.RawIOBase):
+    """Reads a connection until a fixed deadline, however the bytes are spread out."""
+
+    def __init__(self, connection, deadline):
+        super().__init__()
+        self.connection = connection
+        self.deadline = deadline
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise socket.timeout("The request took too long to arrive.")
+        self.connection.settimeout(remaining)
+        try:
+            return self.connection.recv_into(buffer)
+        finally:
+            self.connection.settimeout(SEND_TIMEOUT)
+
+
 class Handler(BaseHTTPRequestHandler):
+    # HTTP/1.0: a connection carries one request, so the connection's deadline is the request's.
     def log_message(self, *_args):
         pass
 
     def setup(self):
-        self.request.settimeout(5)
+        self.request.settimeout(SEND_TIMEOUT)
         super().setup()
+        # The request line, headers and body must all arrive before the deadline, so a client
+        # that sends a byte every few seconds can't keep its connection.
+        self.rfile.close()
+        self.rfile = io.BufferedReader(
+            RequestReader(self.connection, time.monotonic() + self.server.request_deadline)
+        )
+        self.payload = None
+
+    def serialized(self, handle):
+        """Do the request's work alone, as one request at a time always has.
+
+        The request has been read before this, and the answer is sent after, so a slow client
+        holds only its own connection while the database and outbox see one request at a time.
+        """
+        connection_writer, self.wfile = self.wfile, io.BytesIO()
+        try:
+            with self.server.lock:
+                handle()
+        finally:
+            answer, self.wfile = self.wfile.getvalue(), connection_writer
+        self.wfile.write(answer)
 
     def trusted_host(self):
         # The server never uses Host to generate links.
@@ -343,14 +392,19 @@ class Handler(BaseHTTPRequestHandler):
             values[0][len(prefix):].encode("latin-1"), self.server.owner_key
         )
 
-    def body(self, content_type):
+    def read_payload(self):
+        """Read a body of an accepted length. Any other body is left unread, and refused later."""
         lengths = self.headers.get_all("Content-Length", [])
         if (self.headers.get("Transfer-Encoding") or len(lengths) != 1
                 or not re.fullmatch(r"[0-9]{1,4}", lengths[0])
-                or not 0 < int(lengths[0]) <= 2048
-                or self.headers.get_content_type() != content_type):
+                or not 0 < int(lengths[0]) <= 2048):
+            return None
+        return self.rfile.read(int(lengths[0]))
+
+    def body(self, content_type):
+        if self.payload is None or self.headers.get_content_type() != content_type:
             raise ValueError
-        return self.rfile.read(int(lengths[0])).decode("utf-8")
+        return self.payload.decode("utf-8")
 
     def role(self, prefix, suffix=""):
         return next((role for role in ROLES if self.path == prefix + role + suffix), None)
@@ -376,6 +430,18 @@ class Handler(BaseHTTPRequestHandler):
         return form
 
     def do_GET(self):
+        self.serialized(self.get)
+
+    def do_POST(self):
+        try:
+            self.payload = self.read_payload()
+        except OSError:
+            # The deadline passed or the client went away: close without an answer.
+            self.close_connection = True
+            return
+        self.serialized(self.post)
+
+    def get(self):
         if not self.trusted_host():
             self.respond(HTTPStatus.BAD_REQUEST)
         elif self.path == "/check-in":
@@ -424,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.respond(HTTPStatus.NOT_FOUND)
 
-    def do_POST(self):
+    def post(self):
         if not self.trusted_host():
             self.respond(HTTPStatus.BAD_REQUEST)
             return
@@ -644,8 +710,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class PairingServer(HTTPServer):
+    # Each connection is read on its own thread, up to this many at once. One more is closed
+    # at once, unanswered, rather than waiting behind connections that may be slow on purpose.
+    connections = 16
+    # Seconds a connection has to deliver its whole request.
+    request_deadline = 10
+
     def __init__(self, port, pairing, public_origin=None):
         super().__init__(("127.0.0.1", port), Handler)
+        # Request work and the idle pass run one at a time under this lock.
+        self.lock = threading.Lock()
+        self.slots = threading.BoundedSemaphore(self.connections)
         self.origin = public_origin or f"http://127.0.0.1:{self.server_port}"
         self.authority = urlsplit(self.origin).netloc
         self.pairing = pairing
@@ -654,14 +729,43 @@ class PairingServer(HTTPServer):
         self.sender = None
         self.advance_at = 0
 
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            threading.Thread(target=self.process_request_thread, args=(request, client_address),
+                             daemon=True).start()
+        except RuntimeError:
+            self.slots.release()
+            self.shutdown_request(request)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            self.finish_request(request, client_address)
+        except Exception:
+            self.handle_error(request, client_address)
+        finally:
+            self.shutdown_request(request)
+            self.slots.release()
+
+    def server_close(self):
+        super().server_close()
+        # Wait for connections still open. Each ends within its deadline and the send timeout.
+        for _ in range(self.connections):
+            self.slots.acquire()
+        for _ in range(self.connections):
+            self.slots.release()
+
     def service_actions(self):
         now = time.monotonic()
         if now >= self.advance_at:
             self.advance_at = now + 30
-            try:
-                self.advance()
-            except sqlite3.Error:
-                pass  # Retry without logging private records.
+            with self.lock:
+                try:
+                    self.advance()
+                except sqlite3.Error:
+                    pass  # Retry without logging private records.
 
     def advance(self):
         """Resolve expired requests. Undelivered mail stays in the durable outbox for the next try."""
