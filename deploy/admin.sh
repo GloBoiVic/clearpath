@@ -57,7 +57,8 @@ smtp() {
     if [[ -f /etc/systemd/system/clearpath.service ]]; then start; fi
 }
 
-# Copy the state of the stopped service to a new backup and print its path.
+# Copy the state of the stopped service to a new backup. Sets $saved to its path. Called directly,
+# never inside $( ): bash ignores set -e there, so a failed step would still look like a backup.
 archive_stopped() {
     local destination
     install -d -m 0700 -o root -g root "$BACKUPS"
@@ -67,7 +68,7 @@ archive_stopped() {
     ops archive "$STATE" "$destination"
     find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f -printf '%T@ %p\n' |
         sort -rn | tail -n +$((KEEP_BACKUPS + 1)) | cut -d' ' -f2- | xargs -r rm -f --
-    echo "$destination"
+    saved=$destination
 }
 
 # Whether the service is running or about to: active, or waiting to restart after a failure.
@@ -86,7 +87,7 @@ make_backup() {
     if running; then was_running=true; fi
     systemctl stop clearpath.service
     if $was_running; then trap 'systemctl start clearpath.service' EXIT; fi
-    saved=$(archive_stopped)
+    archive_stopped
     if $was_running; then
         systemctl start clearpath.service
         trap - EXIT
@@ -155,7 +156,7 @@ rotate_owner_key() {
     [[ $answer == rotate ]] || die "Nothing was changed."
     systemctl stop clearpath.service
     trap 'systemctl start clearpath.service' EXIT
-    archive_stopped >/dev/null
+    archive_stopped
     ops_as_service new-owner-key "$STATE"
     trap - EXIT
     start

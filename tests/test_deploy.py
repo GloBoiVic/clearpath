@@ -344,14 +344,17 @@ class AdminBackupTests(TemporaryState):
         getent.chmod(0o755)
         self.path = f"{tools}:{os.environ['PATH']}"
 
-    def admin(self, command, sudo_user):
+    def admin(self, command, sudo_user, fake_backup=True):
+        fake = """
+            make_backup() {
+                saved=$BACKUPS/clearpath-20260101T000000Z.tar.gz
+                echo backup > "$saved"
+            }""" if fake_backup else ""
         script = f"""
             source {ROOT / 'deploy/admin.sh'}
             BACKUPS={self.backups}
-            make_backup() {{
-                saved=$BACKUPS/clearpath-20260101T000000Z.tar.gz
-                echo backup > "$saved"
-            }}
+            STATE={self.root / 'state'}
+            {fake}
             {command}
         """
         env = {"PATH": self.path, "HOME": str(self.root)}
@@ -379,6 +382,43 @@ class AdminBackupTests(TemporaryState):
         # The nightly backup has no sudo user, so its log has only the path.
         code, output, _ = self.run_admin("backup", None)
         self.assertEqual((code, output), (0, f"Saved on the server: {saved}\n"))
+
+    def real_backup(self, failing=""):
+        """`backup` with the real make_backup and archive_stopped; systemd, root and ops are stubbed."""
+        log = self.root / "calls"
+        command = f"""
+            running() {{ return 0; }}
+            systemctl() {{ echo "systemctl $*" >> {log}; }}
+            install() {{ mkdir -p "${{@: -1}}"; }}
+            find() {{ :; }}
+            ops_as_service() {{ echo "ops $1" >> {log}; [[ $1 != "{failing}" ]]; }}
+            ops() {{ echo "ops $1" >> {log}; [[ $1 != "{failing}" ]] && echo backup > "$3"; }}
+            backup
+        """
+        process = self.admin(command, None, fake_backup=False)
+        output, _ = process.communicate(timeout=10)
+        return process.returncode, output, log.read_text().splitlines()
+
+    def test_backup_stops_the_service_for_the_copy_and_starts_it_again(self):
+        code, output, calls = self.real_backup()
+        self.assertEqual(code, 0)
+        saved, = self.backups.iterdir()
+        self.assertEqual(output, f"Saved on the server: {saved}\n")
+        self.assertEqual(calls, ["systemctl stop clearpath.service", "ops settle", "ops archive",
+                                 "systemctl start clearpath.service"])
+
+    def test_a_failed_backup_is_never_reported_as_saved(self):
+        for failing in ("settle", "archive"):
+            with self.subTest(failing):
+                code, output, calls = self.real_backup(failing)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("Saved", output)
+                self.assertEqual(list(self.backups.iterdir()), [])
+                # The service is started again even though the backup failed.
+                self.assertEqual(calls[-1], "systemctl start clearpath.service")
+                if failing == "settle":
+                    self.assertNotIn("ops archive", calls)
+                (self.root / "calls").unlink()
 
     def start_download(self):
         process = self.admin("download", self.user())
