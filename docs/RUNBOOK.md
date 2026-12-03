@@ -53,7 +53,7 @@ The service logs only fixed sentences, such as *Email delivery failed: the mail 
 
 ## Back up
 
-The server makes a backup every night and keeps 14. Each backup stops the service for about a second, so the database and the outbox are copied together. A service you stopped on purpose stays stopped. If the state folder holds anything unexpected, the backup stops with a message rather than making a copy that couldn't be restored. `sudo clearpath-admin status` shows the latest backup's age and says so when the nightly backup has stopped working.
+The server makes a backup every night and keeps 14. The nightly backup starts once the Gmail details are entered with `sudo clearpath-admin smtp`; until then the service and the backup timer are both off. Each backup stops the service for about a second, so the database and the outbox are copied together. A service you stopped on purpose stays stopped. If the state folder holds anything unexpected, the backup stops with a message rather than making a copy that couldn't be restored. `sudo clearpath-admin status` shows the latest backup's age and says so when the nightly backup has stopped working.
 
 **Make one now:** `sudo clearpath-admin backup` prints the new file's path.
 
@@ -62,7 +62,7 @@ The server makes a backup every night and keeps 14. Each backup stops the servic
 1. `b=$(sudo clearpath-admin backup) && sudo install -m 600 -o "$USER" "$b" ~/ && echo "$HOME/$(basename "$b")"`
 2. In the SSH window, click **Download file**, paste the printed path and click **Download**.
 3. `rm ~/clearpath-*.tar.gz`
-4. On your Mac, move the file into your password manager or an encrypted folder.
+4. On your Mac, move the file into encrypted storage, such as an encrypted disk image or your password manager's file storage ([DEPLOY.md](DEPLOY.md#24-make-your-first-backup-copy), step 24, shows how). Then delete it from Downloads and empty the Trash.
 
 A backup holds the owner key and your partners' addresses. Anyone with it can manage your partners, so treat it like a password.
 
