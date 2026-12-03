@@ -20,7 +20,7 @@
     "email": "Email",
     "failure": "Could not update invitations. Check that the pairing service is running, then refresh.",
     "invalidEmail": "Enter a valid email address.",
-    "conflict": "Your partners changed since this was shown. Close this, then try again.",
+    "conflict": "Your partners changed since this was shown. Check them, then try again.",
     "changeEmail": "New partner email",
     "requestChange": "Request change",
     "changeRule": "Changing or removing an accepted partner needs approval from the other partner or the one being replaced or removed, or 7 days with no answer. That partner is told.",

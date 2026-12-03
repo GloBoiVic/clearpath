@@ -17,14 +17,16 @@ struct SiteRules {
         adult = policy.adult
         customRules = policy.custom
         allowRules = policy.allow
-        activeAdultCount = policy.adult.reduce(0) { $0 + (Policy.matches($1, rules: policy.allow) ? 0 : 1) }
+        activeAdultCount = policy.allow.isEmpty ? policy.adult.count
+            : policy.adult.reduce(0) { $0 + (Policy.matches($1, rules: policy.allow) ? 0 : 1) }
     }
 
     /// Whether one domain is blocked, and by which rule, in the order the browser check decides.
     func check(_ input: String) -> SiteCheck {
-        guard let name = try? Policy.domain(input.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            return .invalid
-        }
+        var input = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A pasted address checks its host, as Block a site does.
+        if input.contains("://"), let host = URL(string: input)?.host { input = host }
+        guard let name = try? Policy.domain(input) else { return .invalid }
         if let rule = Self.closest(name, in: customRules) { return .custom(name, rule: rule) }
         if let rule = Self.closest(name, in: allowRules) { return .excepted(name, rule: rule) }
         if let rule = Self.closest(name, in: adult) { return .adult(name, rule: rule) }
@@ -81,13 +83,14 @@ enum RemovalConfirmation {
         }
     }
 
-    @MainActor
-    static func partners(_ model: PartnerModel) -> Partners {
-        switch model.phase {
-        case .unpaired: return .unpaired
-        case .ready(let status):
+    /// `current` is false until partner status has been read again for this confirmation, since a
+    /// partner may have accepted since the window last read it. Until then the line hedges.
+    static func partners(_ phase: PartnerModel.Phase, current: Bool) -> Partners {
+        switch phase {
+        case .unpaired: return current ? .unpaired : .unknown
+        case .ready(let status) where current:
             return status.slots.values.contains { $0.status == .accepted } ? .accepted : .noneAccepted
-        case .checking, .unavailable: return .unknown
+        case .ready, .checking, .unavailable: return .unknown
         }
     }
 }
@@ -132,6 +135,8 @@ final class SiteBlockModel: ObservableObject {
     @Published private(set) var listError: String?
     @Published private(set) var busy = false
     @Published private(set) var addMessage: String?
+    /// Clears the last addition's result, so a window that opens doesn't show another one's.
+    func clearAddMessage() { addMessage = nil }
     @Published private(set) var requests: [SiteRemoval]?
     @Published private(set) var requestError: String?
     /// The result of the last request or close, shown under the row it is about.
@@ -207,7 +212,13 @@ final class SiteBlockModel: ObservableObject {
     }
 
     func requestRemoval(_ domain: String, rule: RemovalRule) async {
-        guard !busy, let store else { return }
+        // The user confirmed this request, so it waits for a refresh in progress instead of
+        // being dropped.
+        await waitUntilIdle()
+        guard let store else {
+            note = Note(domain: domain, text: "Clearpath can’t find its folder, so it can’t request this removal.")
+            return
+        }
         busy = true
         note = nil
         let result = await Task.detached(priority: .userInitiated) {
@@ -232,7 +243,11 @@ final class SiteBlockModel: ObservableObject {
 
     /// Closes a request the partner service can't resolve. Its block stays.
     func closeRequest(_ request: SiteRemoval) async {
-        guard !busy, let store else { return }
+        await waitUntilIdle()
+        guard let store else {
+            note = Note(domain: request.domain, text: "Clearpath can’t find its folder, so it can’t close this request.")
+            return
+        }
         busy = true
         note = nil
         let id = request.id
@@ -247,6 +262,10 @@ final class SiteBlockModel: ObservableObject {
         }
         await readRequests()
         busy = false
+    }
+
+    private func waitUntilIdle() async {
+        while busy { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     /// Returns whether the block list changed. The user asked, so `ignoringBackoff` asks about every
@@ -381,7 +400,10 @@ struct BlockedSitesView: View {
     @State private var checkInput = ""
     @State private var checked: SiteCheck?
     @State private var confirming: RemovalTarget?
+    /// Partner status was read again after Request removal… was pressed.
+    @State private var partnersCurrent = false
     @State private var historyShown = false
+    @State private var lastRefresh: ContinuousClock.Instant?
 
     var body: some View {
         Group {
@@ -405,7 +427,7 @@ struct BlockedSitesView: View {
             Button("Request removal") { Task { await model.requestRemoval(target.domain, rule: target.rule) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text(RemovalConfirmation.message(RemovalConfirmation.partners(partners)))
+            Text(RemovalConfirmation.message(RemovalConfirmation.partners(partners.phase, current: partnersCurrent)))
         }
         .task {
             await refresh()
@@ -415,14 +437,31 @@ struct BlockedSitesView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
-            guard (notification.object as? NSWindow)?.title == Self.title else { return }
+            // Coming back from the window's own confirmation doesn't ask the service again.
+            guard (notification.object as? NSWindow)?.title == Self.title, confirming == nil,
+                  lastRefresh.map({ ContinuousClock.now - $0 > .seconds(10) }) ?? true else { return }
             Task { await refresh() }
         }
     }
 
     private func refresh() async {
+        lastRefresh = .now
         await model.refresh(includeRequests: true)
         await partners.refresh()
+    }
+
+    /// Opens the confirmation and reads partner status again, so its line is current.
+    private func confirm(_ target: RemovalTarget) {
+        partnersCurrent = false
+        confirming = target
+        // Closing the confirmation makes the window key again; that needn't ask the service again.
+        lastRefresh = .now
+        Task {
+            // A read already in progress may have started before a partner accepted.
+            while partners.busy { try? await Task.sleep(for: .milliseconds(50)) }
+            await partners.refresh()
+            partnersCurrent = true
+        }
     }
 
     // MARK: Removal requests
@@ -438,7 +477,8 @@ struct BlockedSitesView: View {
                     noteLine(for: request.domain, at: .openRequest)
                 }
                 if let note = model.note, anchor(for: note.domain) == .section {
-                    FieldError(text: note.text)
+                    Text(note.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
                 if !finished.isEmpty {
                     DisclosureGroup("History (\(finished.count))", isExpanded: $historyShown) {
@@ -522,7 +562,7 @@ struct BlockedSitesView: View {
         if requested {
             Text("Requested").foregroundStyle(.secondary)
         } else {
-            Button("Request removal…") { confirming = RemovalTarget(domain: domain, rule: rule) }
+            Button("Request removal…") { confirm(RemovalTarget(domain: domain, rule: rule)) }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Request removal of \(domain)")
                 .disabled(model.busy || model.requests == nil)

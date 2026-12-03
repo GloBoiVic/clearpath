@@ -53,7 +53,6 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var hosting: NSHostingView<Panel>!
     private var windows: [String: NSWindow] = [:]
     private var settings: SettingsWindowController?
-    private var loginRegisteredOnContinue = false
     /// When macOS last announced a logout, restart or shutdown.
     private var poweringOffSince: ContinuousClock.Instant?
     private var quitStarted = false
@@ -120,7 +119,16 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         partners.onPaired = { [unowned self] in Task { await checkIns.checkIn() } }
         checkIns.start()
         Task { await siteBlocks.refreshRequests() }
-        if !SetupInstaller.runningFromApplications || ProcessInfo.processInfo.arguments.contains(SetupInstaller.continuation) {
+        if ProcessInfo.processInfo.arguments.contains(SetupInstaller.continuation) {
+            // The copy that just moved itself to Applications turns on open at login before steps
+            // are counted. The install check reads code signatures, so it runs off the main thread.
+            Task {
+                if await Task.detached(priority: .userInitiated, operation: SetupInstaller.location).value == .installHere {
+                    _ = SetupInstaller.registerLoginItem()
+                }
+                showSetup()
+            }
+        } else if !SetupInstaller.runningFromApplications {
             showSetup()
         }
     }
@@ -154,14 +162,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     /// Opens the setup assistant on the steps this run needs. `partnersOnly` shows Partners and Done.
     private func showSetup(partnersOnly: Bool = false) {
-        // The copy that just moved itself to Applications turns on open at login before steps are counted.
-        if !loginRegisteredOnContinue, ProcessInfo.processInfo.arguments.contains(SetupInstaller.continuation) {
-            loginRegisteredOnContinue = true
-            if SetupInstaller.location() == .installHere { _ = SetupInstaller.registerLoginItem() }
-        }
         let steps = SetupFlow.steps(
             installDone: SetupInstaller.runningFromApplications && SetupInstaller.loginItem.status == .enabled,
-            browsersNeedAttention: protection.browsers.values.contains { $0 == .needsPermission || $0 == .denied },
+            browsersNeedAttention: SetupFlow.browsersNeedAttention(Browser.supported.map { protection.browsers[$0] }),
             finishedBefore: SetupFlow.finished, partnersOnly: partnersOnly)
         show("setup", SetupAssistant.title, SetupAssistant(
             flow: SetupFlow(steps: steps), protection: protection, partners: partners, siteBlocks: siteBlocks,

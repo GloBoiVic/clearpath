@@ -29,6 +29,17 @@ final class SetupFlow: ObservableObject {
     func next() { if index < steps.count - 1 { index += 1 } }
     func back() { if index > 0 { index -= 1 } }
 
+    /// A browser whose status isn't known yet counts as needing attention, so an unknown state
+    /// never skips the Browsers step.
+    static func browsersNeedAttention(_ statuses: [BrowserStatus?]) -> Bool {
+        statuses.contains { status in
+            switch status {
+            case nil, .checking?, .needsPermission?, .denied?: return true
+            default: return false
+            }
+        }
+    }
+
     /// The steps for this run. `partnersOnly` is Settings → Partners → Finish partner setup.
     static func steps(installDone: Bool, browsersNeedAttention: Bool, finishedBefore: Bool,
                       partnersOnly: Bool) -> [Step] {
@@ -148,9 +159,12 @@ private struct InstallStep: View {
             case .installHere where loginStatus == .enabled:
                 Button("Continue", action: flow.next).buttonStyle(.borderedProminent)
             case .installHere where loginStatus == .requiresApproval:
+                // Done says honestly that Clearpath doesn't open at login yet, and offers the fix again.
+                Button("Continue", action: flow.next)
                 Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
                     .buttonStyle(.borderedProminent)
             case .installHere:
+                Button("Continue", action: flow.next)
                 Button("Turn on open at login") {
                     loginFailed = !SetupInstaller.registerLoginItem()
                     loginStatus = SetupInstaller.loginItem.status
@@ -269,7 +283,10 @@ private struct SitesStep: View {
             Button(SiteShortcuts.anyAdded(model) ? "Continue" : "Skip", action: flow.next)
                 .buttonStyle(.borderedProminent)
         }
-        .task { await model.refresh() }
+        .task {
+            model.clearAddMessage()
+            await model.refresh()
+        }
     }
 }
 
@@ -341,6 +358,9 @@ private struct PartnersStep: View {
             StepLayout(flow: flow, heading: copy[.inviteHeading]) {
                 invitations(copy)
             } action: {
+                if model.status?.solo ?? true, !(model.status?.setup.complete ?? false) {
+                    Button(copy[.soloChoice]) { path = .solo }
+                }
                 Button("Continue", action: flow.next)
                     .buttonStyle(.borderedProminent)
                     .disabled(!(model.status.map { !$0.solo || $0.setup.complete } ?? false))
@@ -414,7 +434,7 @@ private struct InviteField: View {
         guard !model.busy, !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         error = nil
         Task {
-            if !(await model.submit(role, slot: slot, email: email)) { error = model.feedback }
+            if !(await model.submit(role, slot: slot, email: email, change: false)) { error = model.feedback }
             model.clearFeedback()
         }
     }
@@ -429,6 +449,7 @@ private struct DoneStep: View {
     let close: () -> Void
     var copy = PartnerCopy.bundled
     @State private var loginStatus = SetupInstaller.loginItem.status
+    @State private var loginFailed = false
     @State private var finishError: String?
 
     var body: some View {
@@ -480,7 +501,7 @@ private struct DoneStep: View {
         }
     }
 
-    private var openAtLogin: some View {
+    @ViewBuilder private var openAtLogin: some View {
         HStack {
             if !SetupInstaller.runningFromApplications {
                 check("Clearpath doesn’t run from Applications, so it won’t open at login", done: false)
@@ -493,17 +514,29 @@ private struct DoneStep: View {
                     Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
                 } else {
                     Button("Turn on open at login") {
-                        _ = SetupInstaller.registerLoginItem()
+                        loginFailed = !SetupInstaller.registerLoginItem()
                         loginStatus = SetupInstaller.loginItem.status
                     }
                 }
             }
         }
+        if loginFailed, loginStatus != .enabled, loginStatus != .requiresApproval {
+            FieldError(text: "Clearpath couldn’t register to open at login. Try again.")
+        }
     }
 
     @ViewBuilder private var communityList: some View {
-        if protection.communityList != nil {
+        if DoneLines.listLoaded(statusPresent: protection.communityList != nil, report: protection.report) {
             check("Community blocklist loaded", done: true)
+            if let error = protection.listError {
+                HStack {
+                    FieldError(text: error)
+                    Spacer()
+                    if !protection.updatingList {
+                        Button("Try again") { Task { await protection.updateCommunityList() } }
+                    }
+                }
+            }
         } else {
             HStack {
                 check(protection.updatingList
@@ -527,31 +560,39 @@ private struct DoneStep: View {
         }
     }
 
-    /// Setup can't finish with no invited or accepted partner unless the user checked the box in 3c.
+    private var action: DoneLines.Finish {
+        DoneLines.finish(partners.phase, soloAcknowledged: flow.soloAcknowledged,
+                         partnersShown: flow.steps.contains(.partners), finishedBefore: SetupFlow.finished)
+    }
+
     private var canFinish: Bool {
-        if flow.soloAcknowledged { return true }
-        if case .ready(let status) = partners.phase { return !status.solo || status.setup.complete }
-        return false
+        if case .wait = action { return false }
+        return true
     }
 
     private func finish() {
         finishError = nil
         Task {
-            switch partners.phase {
-            case .unpaired:
-                break
-            case .ready(let status) where status.setup.complete:
-                break
-            case .ready(let status):
-                guard await partners.finish(solo: status.solo) else {
-                    finishError = partners.feedback.flatMap { copy?[$0] } ?? DoneLines.unreachable
+            switch action {
+            case .wait:
+                return
+            case .unavailable(let reason):
+                finishError = copy?[reason] ?? PartnerCopy.missing
+                return
+            case .record(let solo):
+                guard await partners.finish(solo: solo) else {
+                    let key = partners.feedback
                     partners.clearFeedback()
+                    if case .unavailable(let reason) = partners.phase {
+                        finishError = copy?[reason] ?? PartnerCopy.missing
+                    } else {
+                        finishError = key.flatMap { copy?[$0] } ?? PartnerCopy.missing
+                        if key == .conflict { await partners.refresh() }
+                    }
                     return
                 }
-            case .checking, .unavailable:
-                // Paired, but the service can't be read, so setup can't be recorded yet.
-                finishError = DoneLines.unreachable
-                return
+            case .close:
+                break
             }
             SetupFlow.markFinished()
             close()
@@ -566,7 +607,40 @@ enum DoneLines {
         let done: Bool
     }
 
-    static let unreachable = "Clearpath couldn’t reach the partner service, so setup isn’t recorded there yet. Try again."
+    /// What Finish setup does.
+    enum Finish: Equatable {
+        /// Nothing to record: close the assistant.
+        case close
+        /// Record setup on the partner service, then close.
+        case record(solo: Bool)
+        /// Paired, but the service can't be used, so setup can't be recorded.
+        case unavailable(PartnerCopy.Key)
+        /// Not yet: no partner is invited or accepted and the solo box isn't checked, or the
+        /// partner service is still being read.
+        case wait
+    }
+
+    /// Setup can't finish with no invited or accepted partner unless the user checked the box in
+    /// the without-a-partner screen. A run with no Partners step after setup finished before (an
+    /// update) has nothing to decide or record.
+    static func finish(_ phase: PartnerModel.Phase, soloAcknowledged: Bool, partnersShown: Bool,
+                       finishedBefore: Bool) -> Finish {
+        if finishedBefore && !partnersShown { return .close }
+        switch phase {
+        case .unpaired: return soloAcknowledged ? .close : .wait
+        case .checking: return .wait
+        case .unavailable(let reason): return .unavailable(reason)
+        case .ready(let status):
+            if status.setup.complete { return .close }
+            return !status.solo || soloAcknowledged ? .record(solo: status.solo) : .wait
+        }
+    }
+
+    /// The checklist's community list line uses the shield's own condition: the status record
+    /// exists, and the block list is readable and holds the list.
+    static func listLoaded(statusPresent: Bool, report: ProtectionReport) -> Bool {
+        statusPresent && !report.problems.contains(.communityListMissing) && !report.problems.contains(.blockListUnreadable)
+    }
 
     static func partner(_ phase: PartnerModel.Phase, solo: Bool, copy: PartnerCopy?) -> Line? {
         let alone = copy?[.doneSolo] ?? "Continuing without a partner"

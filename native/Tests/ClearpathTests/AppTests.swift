@@ -114,6 +114,10 @@ final class PartnerActionsTests: XCTestCase {
         XCTAssertEqual(accepted.sheet, .change)
         XCTAssertFalse(accepted.resend)
 
+        let approvedExpired = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"expired","approved":true}"#))
+        XCTAssertEqual(approvedExpired.sheet, .change)
+        XCTAssertTrue(approvedExpired.resend)
+
         let denied = PartnerActions(try slot(
             #"{"email":"a@example.test","revision":3,"status":"accepted","change":{"email":"b@example.test","outcome":"denied"}}"#))
         XCTAssertEqual(denied.sheet, .change)
@@ -155,7 +159,6 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(rules.check("allowed.test"), .excepted("allowed.test", rule: "allowed.test"))
         XCTAssertEqual(rules.check("example.com"), .notBlocked("example.com"))
         XCTAssertEqual(rules.check("not a domain"), .invalid)
-        XCTAssertEqual(rules.check("https://example.com/"), .invalid)
     }
 
     func testCheckASiteSaysWhichRuleBlocksIt() {
@@ -175,6 +178,78 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(RemovalConfirmation.message(.noneAccepted),
                        "No partner has accepted yet, so nobody is emailed. It’s unblocked after 7 days.")
         XCTAssertTrue(RemovalConfirmation.message(.unknown).hasPrefix("If you have partners"))
+    }
+
+    @MainActor
+    func testTheConfirmationHedgesUntilPartnerStatusIsReadAgain() throws {
+        func phase(_ status: String) throws -> PartnerModel.Phase {
+            let slot = try JSONDecoder().decode(PartnerSlot.self, from: Data(status.utf8))
+            let empty = try JSONDecoder().decode(PartnerSlot.self, from: Data(#"{"revision":0,"status":"empty"}"#.utf8))
+            return .ready(PartnerStatus(slots: [.primary: slot, .backup: empty],
+                                        setup: PartnerSetup(complete: false, solo: false), mail: .sending))
+        }
+        let accepted = try phase(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#)
+        let pending = try phase(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        XCTAssertEqual(RemovalConfirmation.partners(accepted, current: true), .accepted)
+        XCTAssertEqual(RemovalConfirmation.partners(pending, current: true), .noneAccepted)
+        XCTAssertEqual(RemovalConfirmation.partners(.unpaired, current: true), .unpaired)
+        // Before the read for this confirmation answers, or when it fails, the line hedges.
+        for stale in [accepted, pending, .unpaired, .checking, .unavailable(.unavailableUnreachable)] {
+            XCTAssertEqual(RemovalConfirmation.partners(stale, current: false), .unknown)
+        }
+        XCTAssertEqual(RemovalConfirmation.partners(.unavailable(.unavailableUnreachable), current: true), .unknown)
+    }
+
+    @MainActor
+    func testARequestMadeDuringARefreshIsSavedNotDropped() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = SiteBlockModel(store: RuleStore(directory: folder))
+        let added = await model.add("example.net")
+        XCTAssertTrue(added)
+        let refreshing = Task { await model.refresh(includeRequests: true) }
+        await Task.yield()
+        await model.requestRemoval("example.net", rule: .custom)
+        await refreshing.value
+        XCTAssertEqual(model.note?.domain, "example.net")
+        XCTAssertEqual(model.note?.text, "Removal requested for example.net. It applies in seven days.")
+        XCTAssertEqual(model.requests?.filter { !$0.finished }.map(\.domain), ["example.net"])
+    }
+
+    func testCheckASiteTakesTheHostOfAPastedAddress() throws {
+        XCTAssertEqual(try rules().check("https://www.adult-site.test/page?x=1"),
+                       .adult("www.adult-site.test", rule: "adult-site.test"))
+    }
+}
+
+final class PartnerTaskTests: XCTestCase {
+    private func slot(_ json: String) throws -> PartnerSlot {
+        try JSONDecoder().decode(PartnerSlot.self, from: Data(json.utf8))
+    }
+
+    func testTheTaskTheUserOpenedDecidesTheRequest() {
+        XCTAssertTrue(PartnerActions.Sheet.change.requestsChange)
+        XCTAssertFalse(PartnerActions.Sheet.invite.requestsChange)
+        XCTAssertFalse(PartnerActions.Sheet.replace.requestsChange)
+    }
+
+    func testRemovalIsOfferedForEveryPartnerWhoChangesThroughApproval() throws {
+        let accepted = try slot(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#)
+        let approvedPending = try slot(#"{"email":"a@example.test","revision":3,"status":"pending","approved":true}"#)
+        let approvedExpired = try slot(#"{"email":"a@example.test","revision":3,"status":"expired","approved":true}"#)
+        let pending = try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        for locked in [accepted, approvedPending, approvedExpired] {
+            XCTAssertTrue(PartnerActions.Sheet.change.offersRemoval(locked))
+        }
+        XCTAssertFalse(PartnerActions.Sheet.replace.offersRemoval(pending))
+        XCTAssertFalse(PartnerActions.Sheet.change.offersRemoval(pending))
+    }
+
+    func testAnOpenedTaskKeepsTheSlotItWasOpenedFor() throws {
+        let shown = try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        let opened = PartnerActions.Opened(kind: .replace, slot: shown)
+        XCTAssertEqual(opened.slot, shown)
+        XCTAssertEqual(opened.kind, .replace)
     }
 }
 
@@ -242,5 +317,57 @@ final class DoneLinesTests: XCTestCase {
     func testTheRemovalLineFollowsThePairing() {
         XCTAssertEqual(DoneLines.removal(paired: false, copy: nil), "Removing a block now takes 7 days.")
         XCTAssertTrue(DoneLines.removal(paired: true, copy: nil).contains("partner approval or a 7-day wait"))
+    }
+}
+
+@MainActor
+final class SetupFinishTests: XCTestCase {
+    private func ready(solo: Bool, complete: Bool = false) throws -> PartnerModel.Phase {
+        let empty = try JSONDecoder().decode(PartnerSlot.self, from: Data(#"{"revision":0,"status":"empty"}"#.utf8))
+        let pending = try JSONDecoder().decode(PartnerSlot.self,
+                                               from: Data(#"{"email":"a@example.test","revision":1,"status":"pending"}"#.utf8))
+        return .ready(PartnerStatus(slots: [.primary: solo ? empty : pending, .backup: empty],
+                                    setup: PartnerSetup(complete: complete, solo: solo), mail: .sending))
+    }
+
+    func testFirstRunNeedsAPartnerOrTheSoloBox() throws {
+        XCTAssertEqual(DoneLines.finish(.unpaired, soloAcknowledged: false, partnersShown: true, finishedBefore: false), .wait)
+        XCTAssertEqual(DoneLines.finish(.unpaired, soloAcknowledged: true, partnersShown: true, finishedBefore: false), .close)
+        XCTAssertEqual(DoneLines.finish(try ready(solo: true), soloAcknowledged: false, partnersShown: true, finishedBefore: false), .wait)
+        XCTAssertEqual(DoneLines.finish(try ready(solo: true), soloAcknowledged: true, partnersShown: true, finishedBefore: false),
+                       .record(solo: true))
+        XCTAssertEqual(DoneLines.finish(try ready(solo: false), soloAcknowledged: false, partnersShown: true, finishedBefore: false),
+                       .record(solo: false))
+        XCTAssertEqual(DoneLines.finish(try ready(solo: false, complete: true), soloAcknowledged: false, partnersShown: true,
+                                        finishedBefore: false), .close)
+    }
+
+    func testAPairedMacWhoseServiceCantBeReadRecordsNothing() {
+        XCTAssertEqual(DoneLines.finish(.unavailable(.unavailableUnreachable), soloAcknowledged: true, partnersShown: true,
+                                        finishedBefore: false), .unavailable(.unavailableUnreachable))
+        XCTAssertEqual(DoneLines.finish(.checking, soloAcknowledged: true, partnersShown: true, finishedBefore: false), .wait)
+    }
+
+    func testAnUpdateRunWithoutPartnersJustCloses() {
+        for phase: PartnerModel.Phase in [.unpaired, .checking, .unavailable(.unavailableUnreachable)] {
+            XCTAssertEqual(DoneLines.finish(phase, soloAcknowledged: false, partnersShown: false, finishedBefore: true), .close)
+        }
+        // Finish partner setup from Settings still records it.
+        XCTAssertEqual(DoneLines.finish(.unpaired, soloAcknowledged: false, partnersShown: true, finishedBefore: true), .wait)
+    }
+
+    func testTheListLineUsesTheShieldsCondition() {
+        XCTAssertTrue(DoneLines.listLoaded(statusPresent: true, report: ProtectionReport(problems: [])))
+        XCTAssertFalse(DoneLines.listLoaded(statusPresent: false, report: ProtectionReport(problems: [])))
+        XCTAssertFalse(DoneLines.listLoaded(statusPresent: true, report: ProtectionReport(problems: [.communityListMissing])))
+        XCTAssertFalse(DoneLines.listLoaded(statusPresent: true, report: ProtectionReport(problems: [.blockListUnreadable])))
+    }
+
+    func testUnknownBrowserStatusNeverSkipsTheBrowsersStep() {
+        XCTAssertTrue(SetupFlow.browsersNeedAttention([nil, nil]))
+        XCTAssertTrue(SetupFlow.browsersNeedAttention([.protected, .checking]))
+        XCTAssertTrue(SetupFlow.browsersNeedAttention([.protected, .needsPermission]))
+        XCTAssertTrue(SetupFlow.browsersNeedAttention([.denied]))
+        XCTAssertFalse(SetupFlow.browsersNeedAttention([.protected, .notRunning, .notInstalled]))
     }
 }
