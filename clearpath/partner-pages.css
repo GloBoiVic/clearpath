@@ -47,3 +47,4 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button:disabled { opacity: 0.45; }
 button + button { margin-top: 40px; }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+form + .note { margin-top: 16px; }
