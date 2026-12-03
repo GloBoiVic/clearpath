@@ -54,9 +54,10 @@ function showRequest() {
     history.replaceState(null, "", location.pathname);
     input.value = "";
     buttons.forEach(button => { button.disabled = true; });
-    const unavailable = () => {
-        if (current === preview) description.textContent = "This request is no longer available.";
+    const show = text => {
+        if (current === preview) description.textContent = text;
     };
+    const unavailable = () => show("This request is no longer available.");
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
         unavailable();
         return;
@@ -64,11 +65,17 @@ function showRequest() {
     description.textContent = "Checking your decision link…";
     fetch("/decision/preview", { method: "POST", body: new URLSearchParams({ token }) })
         .then(response => {
+            // Only a 403 says the link no longer works. Anything else may be a busy service.
+            if (response.status === 403) return null;
             if (!response.ok) throw new Error();
             return response.json();
         })
         .then(request => {
             if (current !== preview) return;
+            if (request === null) {
+                unavailable();
+                return;
+            }
             if (form.dataset.kind === "site-removal" && typeof request.domain === "string") {
                 description.textContent = "Confirm your decision on the request to unblock " + request.domain +
                     ". The selected block covers the domain and its subdomains.";
@@ -80,16 +87,17 @@ function showRequest() {
                 description.textContent = "Confirm your decision on the request to remove the " + request.role +
                     " partner " + request.current + ", with nobody in their place.";
             } else {
-                throw new Error();
+                unavailable();
+                return;
             }
             input.value = token;
             buttons.forEach(button => { button.disabled = false; });
         })
-        .catch(unavailable);
+        .catch(() => show(BUSY));
 }
 window.addEventListener("hashchange", showRequest);
 showRequest();
-"""
+""".replace("BUSY", json.dumps(COPY["busy"]))
 
 
 def private_directory(path):
@@ -153,7 +161,8 @@ class Pairing:
             """)
             db.commit()
         self.decisions = Decisions(self.connect, self.mail, clock)
-        self.check_ins = CheckIns(self.connect, self.mail, self.decisions.clock)
+        # Check-ins aren't held: an alert is due when the Mac stops checking in, whatever else happens.
+        self.check_ins = CheckIns(self.connect, self.mail, self.decisions.base_clock)
 
     def connect(self):
         return sqlite3.connect(self.database_uri + "?mode=rw", uri=True)
@@ -303,6 +312,37 @@ class Pairing:
             return True
 
 
+class Slots:
+    """At most `size` taken at once. While all are, the next is refused, and with it perhaps a
+    partner's answer, so the decision windows' hold is told."""
+
+    def __init__(self, size, hold):
+        self.size = size
+        self.hold = hold
+        self.taken = 0
+        self.condition = threading.Condition()
+
+    def acquire(self):
+        with self.condition:
+            if self.taken >= self.size:
+                return False
+            self.taken += 1
+            if self.taken == self.size:
+                self.hold.refusing(True)
+            return True
+
+    def release(self):
+        with self.condition:
+            if self.taken == self.size:
+                self.hold.refusing(False)
+            self.taken -= 1
+            self.condition.notify_all()
+
+    def wait_until_free(self):
+        with self.condition:
+            self.condition.wait_for(lambda: self.taken == 0)
+
+
 class RequestReader(io.RawIOBase):
     """Reads a connection until a fixed deadline, however the bytes are spread out."""
 
@@ -439,9 +479,10 @@ class Handler(BaseHTTPRequestHandler):
         # Bodies from anyone but the owner share fewer slots than there are connections, so
         # slow ones can't keep out the app's check-ins and status reads.
         slots = None if self.owner() else self.server.anonymous_bodies
-        if slots is not None and not slots.acquire(blocking=False):
+        if slots is not None and not slots.acquire():
             self.close_connection = True
-            self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
+            # The body goes unread, so a browser may show its own error instead of this page.
+            self.page(HTTPStatus.SERVICE_UNAVAILABLE, COPY["busy"])
             return
         try:
             self.payload = self.read_payload()
@@ -736,8 +777,8 @@ class PairingServer(HTTPServer):
         # Before binding, since a failed bind calls server_close.
         # Request work and the idle pass run one at a time under this lock.
         self.lock = threading.Lock()
-        self.slots = threading.BoundedSemaphore(self.connections)
-        self.anonymous_bodies = threading.BoundedSemaphore(self.anonymous_body_slots)
+        self.slots = Slots(self.connections, pairing.decisions.hold)
+        self.anonymous_bodies = Slots(self.anonymous_body_slots, pairing.decisions.hold)
         super().__init__(("127.0.0.1", port), Handler)
         self.origin = public_origin or f"http://127.0.0.1:{self.server_port}"
         self.authority = urlsplit(self.origin).netloc
@@ -748,7 +789,7 @@ class PairingServer(HTTPServer):
         self.advance_at = 0
 
     def process_request(self, request, client_address):
-        if not self.slots.acquire(blocking=False):
+        if not self.slots.acquire():
             self.shutdown_request(request)
             return
         try:
@@ -770,12 +811,17 @@ class PairingServer(HTTPServer):
     def server_close(self):
         super().server_close()
         # Wait for connections still open. Each ends within its deadline and the send timeout.
-        for _ in range(self.connections):
-            self.slots.acquire()
-        for _ in range(self.connections):
-            self.slots.release()
+        self.slots.wait_until_free()
 
     def service_actions(self):
+        # A hold that began or ended is written within moments, so a restart keeps it.
+        hold = self.pairing.decisions.hold
+        if hold.unsaved():
+            with self.lock:
+                try:
+                    hold.settle()
+                except sqlite3.Error:
+                    pass  # Retried on the next turn of the loop. Nothing times out until it is written.
         now = time.monotonic()
         if now >= self.advance_at:
             self.advance_at = now + 30

@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -24,6 +25,9 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
 PENDING = "SELECT id FROM requests WHERE outcome = 'pending'"
 # The partner_changes address of a removal. No partner address is empty.
 REMOVAL = ""
+# Seconds a hold lasts after the service stops refusing, so the brief gaps between someone's
+# reopened connections don't end it.
+QUIET = 60
 
 
 def message(address, subject, content):
@@ -132,6 +136,98 @@ def trusted_clock(connect):
     return lambda: epoch + (elapsed() - anchor)
 
 
+class Hold:
+    """Decision windows don't count time when partners' answers may have been refused.
+
+    The service refuses a connection when all its connections are taken, and a body sent without
+    the owner key when all the slots for those are taken. A partner's answer is such a body. From
+    when either fills until QUIET seconds after neither is full, the clock decision windows run
+    on stands still, so nobody can run a window out by keeping partners away. A hold has no limit.
+    """
+
+    def __init__(self, connect, clock):
+        self.connect = connect
+        self.base = clock
+        self.lock = threading.Lock()
+        with closing(connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            # `held`: seconds of ended holds. `since`: when the open hold began, if one is open.
+            # Both are on the base decision clock. A database from before holds starts with none.
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS window_hold (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    held REAL NOT NULL CHECK (held >= 0),
+                    since REAL
+                )
+            """)
+            db.execute("INSERT OR IGNORE INTO window_hold VALUES (1, 0, NULL)")
+            self.held, self.since = db.execute("SELECT held, since FROM window_hold").fetchone()
+        if self.since is not None:
+            # After a reboot the base clock is anchored afresh and may be behind a stored start.
+            self.since = min(self.since, self.base())
+        # How many of the connection and body slots are full now.
+        self.full = 0
+        # Once none is full, when the open hold ends. A hold open when the service stopped may have
+        # gone on while it was stopped, so it lasts as if refusals stopped only now.
+        self.until = self.base() + QUIET if self.since is not None else None
+        self.version = self.saved = 0
+
+    def clock(self):
+        """The base clock without held time: it stands still while a hold is open."""
+        with self.lock:
+            now = self.base()
+            return now - self.held - self.open_seconds(now)
+
+    def open_seconds(self, now):
+        if self.since is None:
+            return 0
+        return max(0, (now if self.full else min(now, self.until)) - self.since)
+
+    def end_if_over(self, now):
+        if self.since is not None and not self.full and now >= self.until:
+            self.held += max(0, self.until - self.since)
+            self.since = self.until = None
+            self.version += 1
+
+    def refusing(self, full):
+        """One kind of slot just filled, so the next request of that kind is refused, or has room
+        again. Changes memory only: the service's loop writes it within moments with `settle`."""
+        with self.lock:
+            now = self.base()
+            self.end_if_over(now)
+            if full:
+                self.full += 1
+                if self.since is None:
+                    self.since = now
+                    self.version += 1
+            else:
+                self.full -= 1
+                if not self.full:
+                    self.until = now + QUIET
+
+    def unsaved(self):
+        with self.lock:
+            return self.saved != self.version or (
+                self.since is not None and not self.full and self.base() >= self.until)
+
+    def settle(self):
+        """Ends a hold whose quiet time has passed and writes any change. Raises sqlite3.Error
+        when it can't, so nothing times out on a hold the database doesn't have."""
+        with self.lock:
+            self.end_if_over(self.base())
+            if self.saved == self.version:
+                return
+        with closing(self.connect()) as db:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                # Read under the database's write lock, so writes land in the order they were read.
+                with self.lock:
+                    version, held, since = self.version, self.held, self.since
+                db.execute("UPDATE window_hold SET held = ?, since = ?", (held, since))
+            with self.lock:
+                self.saved = max(self.saved, version)
+
+
 class Decisions:
     def __init__(self, connect, mail, clock):
         self.connect = connect
@@ -181,7 +277,10 @@ class Decisions:
                     CHECK (kind IN ('site-removal', 'partner-change'))
                 """)
             db.execute("COMMIT")
-        self.clock = clock if clock is not None else trusted_clock(connect)
+        # Windows run on the decision clock with held time taken out. `base_clock` keeps counting.
+        self.base_clock = clock if clock is not None else trusted_clock(connect)
+        self.hold = Hold(connect, self.base_clock)
+        self.clock = self.hold.clock
         with closing(connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if "accepted_at" not in {column[1] for column in db.execute("PRAGMA table_info(decision_recipients)")}:
@@ -404,6 +503,7 @@ class Decisions:
                     address, copy["appliedSubject"], other))
 
     def advance(self, origin):
+        self.hold.settle()
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             for request_id, domain, kind in db.execute(
