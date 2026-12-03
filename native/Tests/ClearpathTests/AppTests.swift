@@ -128,3 +128,52 @@ final class PartnerActionsTests: XCTestCase {
         }
     }
 }
+
+final class BlockedSitesTests: XCTestCase {
+    private func rules() throws -> SiteRules {
+        SiteRules(try Policy(data: Data(#"""
+        {"adult":["adult-site.test","video.test","clips.video.test","allowed.test"],
+         "custom":["example.org","example.net"],
+         "allow":["allowed.test"]}
+        """#.utf8)))
+    }
+
+    func testTheAdultListIsACountOfActiveRules() throws {
+        let rules = try rules()
+        XCTAssertEqual(rules.activeAdultCount, 3, "a rule under an exception isn't active")
+        XCTAssertEqual(rules.custom, ["example.net", "example.org"])
+        XCTAssertEqual(rules.allow, ["allowed.test"])
+    }
+
+    func testCheckASiteAnswersInTheOrderTabsAreDecided() throws {
+        let rules = try rules()
+        XCTAssertEqual(rules.check("adult-site.test"), .adult("adult-site.test", rule: "adult-site.test"))
+        XCTAssertEqual(rules.check(" WWW.Adult-Site.test "), .adult("www.adult-site.test", rule: "adult-site.test"))
+        // The closest rule is the one a removal request names.
+        XCTAssertEqual(rules.check("a.clips.video.test"), .adult("a.clips.video.test", rule: "clips.video.test"))
+        XCTAssertEqual(rules.check("shop.example.org"), .custom("shop.example.org", rule: "example.org"))
+        XCTAssertEqual(rules.check("allowed.test"), .excepted("allowed.test", rule: "allowed.test"))
+        XCTAssertEqual(rules.check("example.com"), .notBlocked("example.com"))
+        XCTAssertEqual(rules.check("not a domain"), .invalid)
+        XCTAssertEqual(rules.check("https://example.com/"), .invalid)
+    }
+
+    func testCheckASiteSaysWhichRuleBlocksIt() {
+        XCTAssertEqual(SiteCheck.adult("adult-site.test", rule: "adult-site.test").message,
+                       "adult-site.test is on the adult list.")
+        XCTAssertEqual(SiteCheck.adult("a.video.test", rule: "video.test").message,
+                       "a.video.test is blocked by video.test on the adult list.")
+        XCTAssertEqual(SiteCheck.custom("example.org", rule: "example.org").message, "example.org is one of your sites.")
+        XCTAssertEqual(SiteCheck.notBlocked("example.com").message, "example.com isn’t blocked.")
+    }
+
+    func testTheConfirmationSaysWhatHappensNext() {
+        XCTAssertEqual(RemovalConfirmation.title("example.net"), "Request removal of example.net?")
+        XCTAssertEqual(RemovalConfirmation.message(.unpaired), "It’s unblocked in 7 days.")
+        XCTAssertEqual(RemovalConfirmation.message(.accepted),
+                       "Your partners are emailed the site’s name and decide. With no answer, it’s unblocked after 7 days.")
+        XCTAssertEqual(RemovalConfirmation.message(.noneAccepted),
+                       "No partner has accepted yet, so nobody is emailed. It’s unblocked after 7 days.")
+        XCTAssertTrue(RemovalConfirmation.message(.unknown).hasPrefix("If you have partners"))
+    }
+}

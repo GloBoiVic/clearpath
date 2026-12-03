@@ -60,7 +60,7 @@ final class PartnerRemovalTests: XCTestCase {
         XCTAssertTrue(removal.submitted)
         XCTAssertEqual(removal.outcome, .pending)
         XCTAssertEqual(removal.status, "Waiting for a partner")
-        XCTAssertEqual(model.removalMessage, removal.requestedMessage)
+        XCTAssertEqual(model.note?.text, removal.requestedMessage)
         XCTAssertEqual(model.pendingCount, 1)
         XCTAssertTrue(try XCTUnwrap(service.removalMail(removal.id)["primary"]).contains("unblock example.org"))
 
@@ -134,7 +134,7 @@ final class PartnerRemovalTests: XCTestCase {
         XCTAssertTrue(removal.partnerDecides)
         XCTAssertFalse(removal.submitted)
         XCTAssertEqual(removal.status, "Waiting to reach the partner service")
-        XCTAssertEqual(model.removalMessage, removal.requestedMessage)
+        XCTAssertEqual(model.note?.text, removal.requestedMessage)
         await assertReconcile(changed: false)
         XCTAssertFalse(try store.applyDueRemovals(now: Date().addingTimeInterval(365 * day)))
         XCTAssertTrue(try blocked("example.org"))
@@ -186,7 +186,7 @@ final class PartnerRemovalTests: XCTestCase {
         XCTAssertFalse(stuck.applied)
         XCTAssertFalse(stuck.closable)
         XCTAssertEqual(stuck.status, "Closed, still blocked")
-        XCTAssertEqual(model.removalMessage,
+        XCTAssertEqual(model.note?.text,
                        "Closed the request for adult.example. It stays blocked, and you can request removal again.")
         XCTAssertEqual(model.pendingCount, 0)
         XCTAssertEqual(try store.policy().allow, [])
@@ -236,7 +236,7 @@ final class PartnerRemovalTests: XCTestCase {
         XCTAssertFalse(waiting.closable)
         XCTAssertThrowsError(try store.closeRemoval(waiting.id))
         await model.closeRequest(waiting)
-        XCTAssertEqual(model.removalMessage, "This request can’t be closed.")
+        XCTAssertEqual(model.note?.text, "This request can’t be closed.")
         XCTAssertEqual(try request("example.org"), waiting)
         XCTAssertThrowsError(try store.closeRemoval(UUID()))
     }
@@ -362,7 +362,7 @@ final class PartnerRemovalTests: XCTestCase {
         await model.requestRemoval("example.org", rule: .custom)
         let removal = try request("example.org")
         XCTAssertFalse(removal.partnerDecides)
-        XCTAssertEqual(model.removalMessage, "Removal requested for example.org. It applies in seven days.")
+        XCTAssertEqual(model.note?.text, "Removal requested for example.org. It applies in seven days.")
         await assertReconcile(changed: false)
         let deadline = try XCTUnwrap(removal.deadline)
         XCTAssertFalse(try store.applyDueRemovals(now: deadline.addingTimeInterval(-1)))
