@@ -205,7 +205,7 @@ struct BlockSiteView: View {
                 .disabled(model.busy || domain.isEmpty)
                 if let message = model.addMessage { Text(message).textSelection(.enabled) }
             } footer: {
-                Text("A block covers the domain and its subdomains. To add a list, paste one site per line.")
+                Text("A block covers the domain and its subdomains. To add a list, paste one site per line. Removing a block later takes 7 days or a partner’s approval.")
             }
             Section("Mixed sites") {
                 shortcut("Reddit", domain: "reddit.com")

@@ -121,7 +121,7 @@ Required for changes to browser automation, install, uninstall or permissions (`
    - make the synthetic browser with `vm-testbrowser install ~/Applications` in the guest. While it is installed but not open, the shield stays on. Open it, and the panel says **Clearpath Test Browser is open, and Clearpath can’t check it.** Quit it, and the shield is on again;
    - edit `policy.json` to be invalid, and the shield says the list can't be read, then restore it.
 6. Request removal of `example.net` and check **Blocked sites** shows the date it applies. Re-add it and check the request is gone.
-7. Choose **Leave Clearpath**, type the sentence and wait 60 seconds. Check that:
+7. Choose **Set up protection → Leave Clearpath…**, type the sentence and wait 60 seconds while the button counts down. Check that:
    - the app is in the Trash, and the Clearpath folder stays gone while the "uninstalled" alert is left open for over a minute;
    - `~/Library/Application Support/Clearpath` is gone;
    - Login Items and Automation no longer list Clearpath;

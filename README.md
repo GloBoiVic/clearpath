@@ -18,11 +18,11 @@ This builds `artifacts/Clearpath.app`, ad-hoc signed, and changes nothing else. 
 
 - **Set up protection** moves Clearpath to Applications, turns on open at login, and asks macOS to let Clearpath check Safari, Chrome, Brave, Edge and Vivaldi. macOS asks once per browser while that browser is open.
 - The shield shows **Protection is on** when every open supported browser is being checked and the community blocklist has loaded. Otherwise it says what's missing, such as a browser that needs permission or an open browser Clearpath can't check, like Firefox.
-- **Block a site** adds a domain and its subdomains at once. **Blocked sites** lists your blocks, the active community rules and pending removals. A removal applies seven days after you request it, or, once Clearpath is paired with a partner service, when a partner approves it or seven days pass with no answer.
+- **Block a site** adds a domain and its subdomains at once. **Blocked sites** lists your blocks, the active community rules and pending removals; the panel's **Pending removals** row opens it. A removal applies seven days after you request it, or, once Clearpath is paired with a partner service, when a partner approves it or seven days pass with no answer.
 - The community list is [HaGeZi's NSFW list](https://github.com/hagezi/dns-blocklists), downloaded once a week. Reddit, X and Tumblr stay open unless you block them.
 - **Partners** connects Clearpath once to your partner service with its pairing code, then invites a primary and a backup partner by email and asks to change an accepted one. Partner status never changes the shield.
 - **Quit Clearpath**, at the bottom of the menu, quits it. It opens again at the next login. Once paired, quitting tells your partner service, which emails any partners you have at once.
-- **Leave Clearpath** removes the app, its login item, its block list and its Automation permissions after a typed sentence and a 60-second wait. It needs no administrator password. Once paired, it tells your partner service, which emails any partners you have that Clearpath was removed.
+- **Leave Clearpath…**, in **Set up protection** once Clearpath runs from Applications, removes the app, its login item, its block list and its Automation permissions after a typed sentence and a 60-second wait. It needs no administrator password. Once paired, it tells your partner service, which emails any partners you have that Clearpath was removed.
 
 Your block list is in `~/Library/Application Support/Clearpath`.
 

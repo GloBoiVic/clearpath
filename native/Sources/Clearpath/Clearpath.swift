@@ -9,7 +9,6 @@ struct Panel: View {
     let openBlockedSites: () -> Void
     let openPartners: () -> Void
     let openSetup: () -> Void
-    let openUninstall: () -> Void
     let quit: () -> Void
 
     var body: some View {
@@ -27,7 +26,8 @@ struct Panel: View {
             ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
                 BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
             }
-            row("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable")
+            destination("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable",
+                        action: openBlockedSites)
             Divider()
             Button(action: openBlockSite) {
                 Label("Block a site", systemImage: "plus").frame(maxWidth: .infinity)
@@ -37,9 +37,6 @@ struct Panel: View {
             destination("Blocked sites", icon: "globe", action: openBlockedSites)
             destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)
             destination("Set up protection", icon: "gearshape", action: openSetup)
-            if SetupInstaller.runningFromApplications {
-                destination("Leave Clearpath", icon: "rectangle.portrait.and.arrow.right", action: openUninstall)
-            }
             Divider()
             Button(action: quit) {
                 HStack(spacing: 8) {
@@ -64,24 +61,21 @@ struct Panel: View {
         }
     }
 
-    private func row(_ title: String, icon: String, value: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).frame(width: 18).foregroundStyle(.secondary)
-            Text(title)
-            Spacer()
-            Text(value).foregroundStyle(.secondary)
-        }.accessibilityElement(children: .combine)
-    }
-
-    private func destination(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+    /// A row that opens a window, with an optional trailing value before its chevron.
+    private func destination(_ title: String, icon: String, value: String? = nil,
+                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon).frame(width: 18).foregroundStyle(.secondary)
                 Text(title)
                 Spacer()
+                if let value { Text(value).foregroundStyle(.secondary) }
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 }
 

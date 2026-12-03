@@ -6,6 +6,7 @@ import SwiftUI
 struct ProtectionSetup: View {
     @ObservedObject var protection: ProtectionModel
     @ObservedObject var partners: PartnerModel
+    let openUninstall: () -> Void
     @State private var location: SetupInstaller.Location?
     @State private var loginStatus = SMAppService.Status.notFound
     @State private var loginFailed = false
@@ -57,6 +58,7 @@ struct ProtectionSetup: View {
                 if loginFailed, loginStatus != .enabled, loginStatus != .requiresApproval {
                     Text("Clearpath couldn’t register to open at login. Try again.")
                 }
+                Button("Leave Clearpath…", action: openUninstall)
             case nil:
                 Text("Checking where Clearpath is installed…")
             }
