@@ -95,7 +95,7 @@ public enum BrowserDetection {
 
 /// Reads Launch Services and the running apps on this Mac.
 public enum LaunchServices {
-    /// Apps registered to open `http` or `https` addresses, or nil when macOS doesn't answer for either.
+    /// Apps registered to open `http` or `https` addresses, or nil when macOS returns no app for either scheme.
     /// Read on every refresh rather than cached, so a browser registered a moment ago is never missed.
     public static func webApps() -> [AppIdentity]? {
         var answers: [[AppIdentity]] = []
