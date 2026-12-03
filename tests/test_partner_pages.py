@@ -115,31 +115,49 @@ class PartnerPages(unittest.TestCase):
             self.assertIn(PAGES["final"], html)
         self.assertIn("<h1>" + PAGES["siteRemoval"] + "</h1>", self.page("GET", "/decision")[2])
 
+    def site_removal_token(self, request_id):
+        self.request("POST", "/requests/site-removal", {"id": request_id, "domain": "blocked.example"}, owner=True)
+        message = email.message_from_bytes(next(self.state.joinpath("mail", request_id).glob("*.eml")).read_bytes())
+        return urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1]).fragment
+
     def test_site_removal_results_say_what_happens_next(self):
-        self.invite("primary")
-        for choice, outcome in (("deny", "denied"), ("approve", "approved")):
-            request_id = str(uuid4())
-            self.assertEqual(self.request("POST", "/requests/site-removal",
-                                          {"id": request_id, "domain": "blocked.example"}, owner=True)[0], 200)
-            # Only accepted partners decide, and this one hasn't accepted, so nothing is mailed.
-            self.assertFalse(self.state.joinpath("mail", request_id).exists())
-        # Accept the partner, then decide a fresh request each way.
         link = self.invite("backup")
         self.assertEqual(self.request("POST", link.path, {"token": link.fragment}, form=True)[0], 200)
         for choice, outcome in (("deny", "denied"), ("approve", "approved")):
-            request_id = str(uuid4())
-            self.request("POST", "/requests/site-removal", {"id": request_id, "domain": "blocked.example"}, owner=True)
-            message = email.message_from_bytes(next(self.state.joinpath("mail", request_id).glob("*.eml")).read_bytes())
-            token = urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1]).fragment
+            token = self.site_removal_token(str(uuid4()))
             status, _, html = self.page("POST", "/decision/confirm", {"token": token, "choice": choice}, form=True)
             self.assertEqual(status, 200)
             self.assertIn("<h1>" + PAGES[outcome] + "</h1>", html)
             self.assertIn(PAGES["next"]["site-removal"][outcome], html)
 
-    def test_a_used_link_is_no_longer_available(self):
-        status, _, html = self.page("POST", "/decision/confirm", {"token": "x" * 43, "choice": "approve"}, form=True)
-        self.assertEqual(status, 403)
-        self.assertIn(PAGES["gone"], html)
+    def test_a_used_or_unknown_link_is_no_longer_available(self):
+        link = self.invite("backup")
+        self.request("POST", link.path, {"token": link.fragment}, form=True)
+        token = self.site_removal_token(str(uuid4()))
+        self.assertEqual(self.page("POST", "/decision/confirm", {"token": token, "choice": "deny"}, form=True)[0], 200)
+        for used in (token, "x" * 43):
+            status, _, html = self.page("POST", "/decision/confirm", {"token": used, "choice": "approve"}, form=True)
+            self.assertEqual(status, 403)
+            self.assertIn(PAGES["gone"], html)
+
+    def test_the_copy_has_a_result_line_for_every_kind_and_answer(self):
+        for kind in ("site-removal", "partner-change", "partner-removal"):
+            self.assertTrue(PAGES["deny"][kind] and PAGES["approve"][kind])
+            for outcome in ("approved", "denied"):
+                self.assertTrue(PAGES["next"][kind][outcome])
+
+    def test_the_decision_script_finds_the_description_first_and_says_gone_from_the_copy(self):
+        for path in ("/decision", "/partner-change", "/partner-removal"):
+            _, _, html = self.page("GET", path)
+            # decision.js writes the request into the page's first paragraph.
+            self.assertEqual(html.index("<p>"), html.index("<p>Checking your decision link…</p>"))
+        _, _, script = self.page("GET", "/decision.js")
+        self.assertIn("show(" + json.dumps(PAGES["gone"]) + ")", script)
+
+    def test_the_icon_carries_no_metadata(self):
+        icon = (ROOT / "clearpath/partner-icon.png").read_bytes()
+        for chunk in (b"eXIf", b"iTXt", b"tEXt", b"zTXt"):
+            self.assertNotIn(chunk, icon)
 
     def test_the_invitation_says_what_partners_receive_and_acceptance_what_comes_next(self):
         link = self.invite("primary")

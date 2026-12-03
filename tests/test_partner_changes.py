@@ -216,7 +216,9 @@ class PartnerChanges(unittest.TestCase):
         self.partner("primary", "old")
         revision = self.slots()["primary"]["revision"]
         self.assertEqual(self.change("primary", "first", revision), 201)
-        self.assertEqual(self.vote(self.link("old", "Clearpath partner change request"), "deny")[0], 200)
+        status, page = self.vote(self.link("old", "Clearpath partner change request"), "deny")
+        self.assertEqual(status, 200)
+        self.assertIn("The current partner stays.", page)
         slots = self.slots()
         self.assertEqual((slots["primary"]["email"], slots["primary"]["status"]), ("old@example.test", "accepted"))
         self.assertEqual(slots["primary"]["change"], {"email": "first@example.test", "outcome": "denied"})
@@ -389,7 +391,9 @@ class PartnerChanges(unittest.TestCase):
         revision = self.slots()["primary"]["revision"]
         self.assertEqual(self.remove("backup", 0), 409)
         self.assertEqual(self.remove("primary", revision), 201)
-        self.assertEqual(self.vote(self.link("only", "Clearpath partner removal request"), "deny")[0], 200)
+        status, page = self.vote(self.link("only", "Clearpath partner removal request"), "deny")
+        self.assertEqual(status, 200)
+        self.assertIn("The partner stays.", page)
         slot = self.slots()["primary"]
         self.assertEqual((slot["email"], slot["status"]), ("only@example.test", "accepted"))
         self.assertEqual(slot["change"], {"remove": True, "outcome": "denied"})

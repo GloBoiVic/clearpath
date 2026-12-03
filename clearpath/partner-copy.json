@@ -36,8 +36,8 @@
       }
     },
     "invitation": [
-      "As a partner, you decide when they ask to unblock a site or change a partner.",
-      "You also get an email if Clearpath stops or protection is incomplete, and a short weekly note."
+      "As a partner, you decide when the person you support asks to unblock a site or change a partner.",
+      "You also get an email if Clearpath stops, or if protection stays incomplete for a day, and a short weekly note."
     ],
     "acceptedNext": "You’ll get an email when there’s something to decide.",
     "gone": "This request is no longer available.",

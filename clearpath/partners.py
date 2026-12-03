@@ -63,7 +63,7 @@ function showRequest() {
     const show = text => {
         if (current === preview) description.textContent = text;
     };
-    const unavailable = () => show("This request is no longer available.");
+    const unavailable = () => show(GONE);
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
         unavailable();
         return;
@@ -103,7 +103,7 @@ function showRequest() {
 }
 window.addEventListener("hashchange", showRequest);
 showRequest();
-""".replace("BUSY", json.dumps(COPY["busy"]))
+""".replace("BUSY", json.dumps(COPY["busy"])).replace("GONE", json.dumps(COPY["pages"]["gone"]))
 
 
 def private_directory(path):
