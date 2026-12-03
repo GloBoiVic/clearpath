@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import select
 import socket
+import subprocess
+import sys
 import tempfile
 from threading import Lock, Thread
 import time
@@ -33,10 +35,11 @@ class SlowClientTests(unittest.TestCase):
         # Cleanups run last first: sockets a test opens close before the server stops.
         self.addCleanup(stop)
 
-    def headers(self, path="/check-in", length=None):
+    def headers(self, path="/check-in", length=None, owner=True):
         lines = [f"POST {path} HTTP/1.1", f"Host: 127.0.0.1:{self.server.server_port}",
-                 "Authorization: Bearer " + (self.state / "owner-key").read_text(),
                  "Content-Type: application/json"]
+        if owner:
+            lines.append("Authorization: Bearer " + (self.state / "owner-key").read_text())
         if length is not None:
             lines.append(f"Content-Length: {length}")
         return ("\r\n".join(lines) + "\r\n\r\n").encode()
@@ -67,6 +70,17 @@ class SlowClientTests(unittest.TestCase):
         status, _ = self.request("POST", "/check-in", {"revision": self.revision(), "complete": True})
         self.assertEqual(status, 204)
         return time.monotonic() - started
+
+    def check_in_soon(self, within):
+        """A check-in once refusals stop, for after slots have just been freed."""
+        started = time.monotonic()
+        while True:
+            try:
+                return self.check_in()
+            except (ConnectionError, OSError):
+                if time.monotonic() - started > within:
+                    raise
+                time.sleep(0.05)
 
     def assert_closed_unanswered(self, connection, within):
         started = time.monotonic()
@@ -113,11 +127,13 @@ class SlowClientTests(unittest.TestCase):
                 # One byte every 0.1 seconds would take several seconds to finish.
                 for index in range(len(data) - 1):
                     if select.select([connection], [], [], 0.1)[0]:
-                        closed = self.assert_closed_unanswered(connection, 1) + time.monotonic() - started
+                        self.assert_closed_unanswered(connection, 1)
+                        closed = time.monotonic() - started
                         break
                     try:
                         connection.send(data[index:index + 1])
-                    except (BrokenPipeError, ConnectionResetError):
+                    except OSError:
+                        # The server closed the connection while this byte was on its way.
                         closed = time.monotonic() - started
                         break
                 self.assertIsNotNone(closed, "The trickled request was never cut off.")
@@ -135,8 +151,49 @@ class SlowClientTests(unittest.TestCase):
         # The deadline frees the slots, and requests are served again.
         for connection in stalled:
             self.assertLess(self.assert_closed_unanswered(connection, 2), 1.5)
-        time.sleep(0.1)
-        self.assertLess(self.check_in(), 1)
+        self.check_in_soon(1)
+
+    def test_slow_bodies_without_the_owner_key_cannot_keep_out_the_owner(self):
+        self.start(connections=8, anonymous_body_slots=3)
+        stalled = []
+        for _ in range(3):
+            connection = self.connect()
+            connection.sendall(self.headers(path="/decision/confirm", length=200, owner=False) + b"t")
+            stalled.append(connection)
+        time.sleep(0.2)
+        # One more body without the key is refused at once, and its connection freed.
+        connection = self.connect()
+        connection.sendall(self.headers(path="/decision/confirm", length=200, owner=False))
+        connection.settimeout(1)
+        self.assertTrue(connection.recv(1024).startswith(b"HTTP/1.0 503 "))
+        # The owner's requests still have room.
+        for _ in range(3):
+            self.assertLess(self.check_in(), 1)
+        for connection in stalled:
+            self.assertEqual(select.select([connection], [], [], 0)[0], [])
+
+    def test_a_body_shorter_than_declared_is_closed_unanswered(self):
+        self.start()
+        revision = self.revision()
+        body = json.dumps({"revision": revision, "complete": True}).encode()
+        connection = self.connect()
+        connection.sendall(self.headers(length=len(body) + 5) + body)
+        connection.shutdown(socket.SHUT_WR)
+        self.assertLess(self.assert_closed_unanswered(connection, 2), 1)
+        self.assertEqual(self.revision(), revision)
+
+    def test_the_idle_pass_waits_for_request_work(self):
+        self.start()
+        passes = []
+        self.server.advance = lambda: passes.append(None)
+        with self.server.lock:
+            self.server.advance_at = 0
+            time.sleep(0.8)
+            self.assertEqual(passes, [])
+        deadline = time.monotonic() + 2
+        while not passes and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(len(passes), 1)
 
     def test_request_work_runs_one_at_a_time(self):
         self.start()
@@ -165,6 +222,22 @@ class SlowClientTests(unittest.TestCase):
             thread.join()
         self.assertEqual(results, [200] * 4)
         self.assertEqual(max(overlaps), 1)
+
+
+class StartupTests(unittest.TestCase):
+    def test_a_port_in_use_gives_the_usual_message(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                closing(socket.socket()) as holder:
+            holder.bind(("127.0.0.1", 0))
+            holder.listen()
+            result = subprocess.run(
+                [sys.executable, "-m", "clearpath.partners", "--state-dir", directory,
+                 "--port", str(holder.getsockname()[1])],
+                capture_output=True, text=True, timeout=20,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr, "Could not start the pairing service.\n")
 
 
 if __name__ == "__main__":

@@ -399,7 +399,10 @@ class Handler(BaseHTTPRequestHandler):
                 or not re.fullmatch(r"[0-9]{1,4}", lengths[0])
                 or not 0 < int(lengths[0]) <= 2048):
             return None
-        return self.rfile.read(int(lengths[0]))
+        payload = self.rfile.read(int(lengths[0]))
+        if len(payload) != int(lengths[0]):
+            raise ConnectionError
+        return payload
 
     def body(self, content_type):
         if self.payload is None or self.headers.get_content_type() != content_type:
@@ -433,12 +436,23 @@ class Handler(BaseHTTPRequestHandler):
         self.serialized(self.get)
 
     def do_POST(self):
+        # Bodies from anyone but the owner share fewer slots than there are connections, so
+        # slow ones can't keep out the app's check-ins and status reads.
+        slots = None if self.owner() else self.server.anonymous_bodies
+        if slots is not None and not slots.acquire(blocking=False):
+            self.close_connection = True
+            self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
+            return
         try:
             self.payload = self.read_payload()
         except OSError:
-            # The deadline passed or the client went away: close without an answer.
+            # The deadline passed, or the client went away or sent less than it declared:
+            # close without an answer.
             self.close_connection = True
             return
+        finally:
+            if slots is not None:
+                slots.release()
         self.serialized(self.post)
 
     def get(self):
@@ -712,15 +726,19 @@ class Handler(BaseHTTPRequestHandler):
 class PairingServer(HTTPServer):
     # Each connection is read on its own thread, up to this many at once. One more is closed
     # at once, unanswered, rather than waiting behind connections that may be slow on purpose.
-    connections = 16
+    connections = 32
+    # Of those, how many may be reading a body sent without the owner key.
+    anonymous_body_slots = 16
     # Seconds a connection has to deliver its whole request.
     request_deadline = 10
 
     def __init__(self, port, pairing, public_origin=None):
-        super().__init__(("127.0.0.1", port), Handler)
+        # Before binding, since a failed bind calls server_close.
         # Request work and the idle pass run one at a time under this lock.
         self.lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(self.connections)
+        self.anonymous_bodies = threading.BoundedSemaphore(self.anonymous_body_slots)
+        super().__init__(("127.0.0.1", port), Handler)
         self.origin = public_origin or f"http://127.0.0.1:{self.server_port}"
         self.authority = urlsplit(self.origin).netloc
         self.pairing = pairing
