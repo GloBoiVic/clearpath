@@ -12,7 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 from clearpath.partners import Pairing, PairingServer
-from clearpath.decisions import LIFETIME, trusted_clock
+from clearpath.decisions import LIFETIME, QUIET, trusted_clock
 from fixtures.mail_sink import accept_all
 
 DAY = 24 * 60 * 60
@@ -146,6 +146,10 @@ class RemovalRequests(unittest.TestCase):
         self.stop(old, self.thread)
         self.now += 1
         self.start()
+        # The second the service was stopped is held, until QUIET seconds after it started again.
+        self.assertEqual(self.status(paired), "pending")
+        self.assertEqual(self.request("POST", "/decision/preview", {"token": token}, form=True)[0], 200)
+        self.now += QUIET + 1
         self.assertEqual(self.vote(token, "deny"), 403)
         self.assertEqual(self.status(solo), "timed_out")
         self.assertEqual(self.status(paired), "timed_out")

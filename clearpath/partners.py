@@ -812,16 +812,25 @@ class PairingServer(HTTPServer):
         super().server_close()
         # Wait for connections still open. Each ends within its deadline and the send timeout.
         self.slots.wait_until_free()
+        if hasattr(self, "pairing"):  # Not after a failed bind.
+            try:
+                self.pairing.decisions.hold.alive(stopping=True)
+            except sqlite3.Error:
+                pass  # The last record stands, so the next start holds a little more.
 
     def service_actions(self):
         # A hold that began or ended is written within moments, so a restart keeps it.
         hold = self.pairing.decisions.hold
-        if hold.unsaved():
-            with self.lock:
+        with self.lock:
+            if hold.unsaved():
                 try:
                     hold.settle()
                 except sqlite3.Error:
                     pass  # Retried on the next turn of the loop. Nothing times out until it is written.
+            try:
+                hold.alive()
+            except sqlite3.Error:
+                pass  # Retried on the next turn. An older record only makes a later start hold more.
         now = time.monotonic()
         if now >= self.advance_at:
             self.advance_at = now + 30

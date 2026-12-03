@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
-from clearpath.decisions import COPY, LIFETIME, QUIET
+from clearpath.decisions import ALIVE, COPY, LIFETIME, QUIET
 from clearpath.partners import Pairing, PairingServer
 from fixtures.mail_sink import accept_all
 
@@ -226,6 +226,53 @@ class RefusalHolds(unittest.TestCase):
         self.assertEqual(restarted.decisions.status(request_id)["outcome"], "timed_out")
         self.release(held)
 
+    def test_a_window_does_not_run_out_while_the_service_is_stopped(self):
+        self.start()
+        request_id, tokens = self.open_request()
+        self.now += LIFETIME - DAY
+        # The service is stopped for three days, past the original deadline, as by stopping the VM.
+        self.server.shutdown()
+        self.server.server_close()
+        self.now += 3 * DAY
+        self.start()
+        self.assertEqual(self.status(request_id), "pending")
+        # The window has the day it had left once QUIET seconds have passed since the start.
+        self.now += QUIET + DAY - 1
+        self.assertEqual(self.status(request_id), "pending")
+        self.assertEqual(self.vote(tokens["primary"], "deny"), 200)
+        self.assertEqual(self.status(request_id), "denied")
+
+    def test_a_stop_without_a_clean_shutdown_holds_from_the_last_record(self):
+        self.start()
+        request_id, _ = self.open_request()
+        clock = self.server.pairing.decisions.clock
+        started = self.now
+        # The running service records that it is running within moments, then every ALIVE seconds.
+        self.wait_for(lambda: self.alive() == started)
+        self.now += ALIVE - 1
+        time.sleep(0.6)
+        self.assertEqual(self.alive(), started)
+        self.now += 1
+        self.wait_for(lambda: self.alive() == started + ALIVE)
+        # The service is killed ten seconds later, so it records nothing more, and is down a day.
+        self.server.pairing.decisions.hold.alive = lambda **_: None
+        self.now += 10
+        window = clock() - 10
+        self.now += DAY
+        # A new start holds from the last record until QUIET seconds after it.
+        restarted = Pairing(self.state, clock=lambda: self.now)
+        self.assertEqual(restarted.decisions.clock(), window)
+        self.now += QUIET
+        self.assertEqual(restarted.decisions.clock(), window)
+        self.now += 5
+        self.assertEqual(restarted.decisions.clock(), window + 5)
+        restarted.decisions.advance("http://127.0.0.1")
+        self.assertEqual(restarted.decisions.status(request_id)["outcome"], "pending")
+
+    def alive(self):
+        with sqlite3.connect(self.state / "pairing.sqlite3") as db:
+            return db.execute("SELECT alive FROM window_hold").fetchone()[0]
+
     def test_nothing_times_out_while_a_hold_cannot_be_written(self):
         self.start()
         request_id, _ = self.open_request()
@@ -290,11 +337,31 @@ class HoldMigration(unittest.TestCase):
             pairing = Pairing(state, clock=lambda: 100)
             self.assertEqual(pairing.decisions.clock(), 100)
             with sqlite3.connect(state / "pairing.sqlite3") as db:
-                self.assertEqual(db.execute("SELECT * FROM window_hold").fetchall(), [(1, 0, None)])
+                self.assertEqual(db.execute("SELECT * FROM window_hold").fetchall(), [(1, 0, None, None)])
                 self.assertEqual(sorted(db.execute("SELECT id, deadline, outcome FROM requests")),
                                  sorted([(pending, 500, "pending"), (denied, 400, "denied")]))
             pairing.decisions.advance("http://127.0.0.1")
             self.assertEqual(pairing.decisions.status(pending)["outcome"], "pending")
+
+    def test_a_database_from_before_downtime_was_held_gains_the_record_and_holds_nothing_at_first(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            Pairing(state, clock=lambda: 0)
+            with sqlite3.connect(state / "pairing.sqlite3") as db:
+                # The table as the first holds stored it, with a finished hold of 50 seconds.
+                db.executescript("""
+                    DROP TABLE window_hold;
+                    CREATE TABLE window_hold (
+                        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                        held REAL NOT NULL CHECK (held >= 0),
+                        since REAL
+                    );
+                    INSERT INTO window_hold VALUES (1, 50, NULL);
+                """)
+            pairing = Pairing(state, clock=lambda: 1000)
+            self.assertEqual(pairing.decisions.clock(), 950)
+            with sqlite3.connect(state / "pairing.sqlite3") as db:
+                self.assertEqual(db.execute("SELECT * FROM window_hold").fetchall(), [(1, 50, None, None)])
 
     def test_an_open_hold_stored_ahead_of_a_rebooted_clock_holds_from_now(self):
         with tempfile.TemporaryDirectory() as directory:
