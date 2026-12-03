@@ -81,21 +81,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             },
             quit: { NSApp.terminate(nil) }
         ))
-        let background = NSVisualEffectView()
-        background.material = .popover
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 10
-        background.layer?.masksToBounds = true
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        background.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: background.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: background.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: background.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: background.bottomAnchor),
-        ])
+        // The panel is a glass surface, the controls layer; its status rows sit on a solid group.
+        // Native glass becomes frosted and more opaque under Reduce Transparency on its own.
+        let background = NSGlassEffectView()
+        background.style = .regular
+        background.cornerRadius = 16
+        background.contentView = hosting
 
         panel = MenuBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: true)

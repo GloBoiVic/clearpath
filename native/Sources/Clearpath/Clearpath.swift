@@ -23,16 +23,22 @@ struct Panel: View {
             ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                 Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
-                BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
+            // Status rows are content: an inset group on a solid background inside the glass panel.
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
+                    BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
+                }
+                destination("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable",
+                            action: openBlockedSites)
             }
-            destination("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable",
-                        action: openBlockedSites)
+            .padding(12)
+            .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
             Divider()
             Button(action: openBlockSite) {
                 Label("Block a site", systemImage: "plus").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .controlSize(.large)
             destination("Blocked sites", icon: "globe", action: openBlockedSites)
             destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)

@@ -105,15 +105,18 @@ private struct StepLayout<Content: View, Action: View>: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        Divider()
-        HStack {
-            if flow.canGoBack { Button("Back", action: flow.back) }
-            Spacer()
-            action
+        // The bar is the controls layer: its buttons are glass, grouped so glass never sits on glass.
+        GlassEffectContainer {
+            HStack {
+                if flow.canGoBack { Button("Back", action: flow.back) }
+                Spacer()
+                action
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
-        .background(.bar)
     }
 }
 
@@ -150,26 +153,26 @@ private struct InstallStep: View {
         } action: {
             switch location {
             case .copyToApplications:
-                Button("Move to Applications", action: copy).buttonStyle(.borderedProminent).disabled(working)
+                Button("Move to Applications", action: copy).buttonStyle(.glassProminent).disabled(working)
             case .reopenInstalledCopy:
                 Button("Open Clearpath in Applications") { Task { await reopen() } }
-                    .buttonStyle(.borderedProminent).disabled(working)
+                    .buttonStyle(.glassProminent).disabled(working)
             case .olderCopy, .conflict:
-                Button("Try again") { Task { await check() } }.buttonStyle(.borderedProminent)
+                Button("Try again") { Task { await check() } }.buttonStyle(.glassProminent)
             case .installHere where loginStatus == .enabled:
-                Button("Continue", action: flow.next).buttonStyle(.borderedProminent)
+                Button("Continue", action: flow.next).buttonStyle(.glassProminent)
             case .installHere where loginStatus == .requiresApproval:
                 // Done says honestly that Clearpath doesn't open at login yet, and offers the fix again.
                 Button("Continue", action: flow.next)
                 Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
             case .installHere:
                 Button("Continue", action: flow.next)
                 Button("Turn on open at login") {
                     loginFailed = !SetupInstaller.registerLoginItem()
                     loginStatus = SetupInstaller.loginItem.status
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
             case .unverified, nil:
                 EmptyView()
             }
@@ -262,7 +265,7 @@ private struct BrowsersStep: View {
                 InfoButton(label: "What Clearpath checks", text: BrowserSection.checks)
             }
         } action: {
-            Button("Continue", action: flow.next).buttonStyle(.borderedProminent)
+            Button("Continue", action: flow.next).buttonStyle(.glassProminent)
         }
     }
 }
@@ -281,7 +284,7 @@ private struct SitesStep: View {
             Text(BlockSiteView.removalNote).foregroundStyle(.secondary)
         } action: {
             Button(SiteShortcuts.anyAdded(model) ? "Continue" : "Skip", action: flow.next)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
         }
         .task {
             model.clearAddMessage()
@@ -314,7 +317,7 @@ private struct PartnersStep: View {
                 }
         } else {
             StepLayout(flow: flow, heading: PartnerCopy.missing) { EmptyView() } action: {
-                Button("Continue", action: flow.next).buttonStyle(.borderedProminent)
+                Button("Continue", action: flow.next).buttonStyle(.glassProminent)
             }
         }
     }
@@ -334,7 +337,7 @@ private struct PartnersStep: View {
                         model.clearFeedback()
                         path = model.status == nil ? .connect : .invite
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
                     .controlSize(.large)
                     Button(copy[.soloChoice]) { path = .solo }
                         .controlSize(.large)
@@ -362,7 +365,7 @@ private struct PartnersStep: View {
                     Button(copy[.soloChoice]) { path = .solo }
                 }
                 Button("Continue", action: flow.next)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
                     .disabled(!(model.status.map { !$0.solo || $0.setup.complete } ?? false))
             }
         case .solo:
@@ -370,7 +373,7 @@ private struct PartnersStep: View {
                 Toggle(copy[.soloAcknowledge], isOn: $flow.soloAcknowledged).toggleStyle(.checkbox)
             } action: {
                 Button("Continue", action: flow.next)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
                     .disabled(!flow.soloAcknowledged)
             }
         }
@@ -480,7 +483,7 @@ private struct DoneStep: View {
         } action: {
             VStack(alignment: .trailing, spacing: 4) {
                 Button(copy?[.finish] ?? "Finish setup", action: finish)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.glassProminent)
                     .disabled(!canFinish || partners.busy)
                 if let finishError { FieldError(text: finishError) }
             }
