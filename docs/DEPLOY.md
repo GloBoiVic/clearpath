@@ -379,12 +379,12 @@ Pairing needs a Clearpath built from the same commit you installed on the servic
    ./build.sh --build-only
    ```
 
-   Its last lines say the version and the commit, in the form `Clearpath 0.2.<number> (<commit>)`. The commit is the first 12 characters of the SHA you pasted.
+   Its last lines say the version and the commit, in the form `Clearpath 0.2.<number> (<commit>)`. The commit is the first 12 characters of the SHA you pasted. When you're done with that build, run `git checkout main` to put the clone back on `main`.
 2. If it says `Clearpath 0.2.0 (unknown)`, the build couldn't count the commits, because the clone is shallow or isn't a git clone. Its version can't be compared with anything: make a full clone with `git clone`, then go back to 1.
 3. In Finder, open Applications, select **Clearpath** and choose **File → Get Info**. Compare **Version** with the one the build printed.
    - The same version: Clearpath is up to date. Go on to [Pair](#pair).
    - A lower version, plain **0.2** (every build before versions were numbered) or **0.2.0** (a build that couldn't be numbered): update it first, below.
-   - A higher version: the installed app was built from a different commit than the service, for example a newer `main` or another branch. Update it to the build you just made, below, so the app and the service match.
+   - A higher version: the installed app was built from a later commit than the service, for example a newer `main` or a branch. It may expect service features this service doesn't have yet. Either update the service to that later commit first (docs/RUNBOOK.md → Update), or replace the app with the build you just made, below. Going back to an older app is safe only while the block list's format is unchanged, which it has been since the partner feature; a release that changes it says so.
    - No Clearpath in Applications: open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window.
 
 ### Update an installed Clearpath
