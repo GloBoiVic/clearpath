@@ -62,6 +62,10 @@ struct ProtectionSetup: View {
                 Text("Checking where Clearpath is installed…")
             }
             if let feedback { Text(feedback).textSelection(.enabled) }
+            // Uninstalling needs only Clearpath running from Applications, whatever the install check says.
+            if SetupInstaller.runningFromApplications {
+                Button("Leave Clearpath…", action: openUninstall)
+            }
         }
     }
 
