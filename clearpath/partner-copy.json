@@ -5,7 +5,7 @@
   "accept": "Accept invitation",
   "accepted": "Invitation accepted",
   "unavailable": "This invitation is no longer available.",
-  "busy": "Clearpath couldn't take your answer just now. Open the link in your email again in a few minutes.",
+  "busy": "Clearpath is busy right now. Open the link in your email again in a few minutes.",
   "settings": {
     "primary": "Primary partner",
     "backup": "Backup partner",

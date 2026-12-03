@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
-from clearpath.decisions import LIFETIME, QUIET
+from clearpath.decisions import COPY, LIFETIME, QUIET
 from clearpath.partners import Pairing, PairingServer
 from fixtures.mail_sink import accept_all
 
@@ -234,7 +234,28 @@ class RefusalHolds(unittest.TestCase):
             status, _ = self.request("POST", "/requests/site-removal",
                                      {"id": request_id, "domain": "blocked.example"}, owner=True)
             self.assertEqual(status, 503)
+            with sqlite3.connect(self.state / "pairing.sqlite3") as db:
+                self.assertEqual(db.execute("SELECT outcome FROM requests WHERE id = ?", (request_id,)).fetchone(),
+                                 ("pending",))
         self.assertEqual(self.status(request_id), "timed_out")
+
+    def test_check_ins_keep_counting_during_a_hold(self):
+        self.start()
+        pairing = self.server.pairing
+        held = self.slow_bodies()
+        frozen = pairing.decisions.clock()
+        self.now += DAY
+        self.assertEqual(pairing.decisions.clock(), frozen)
+        self.assertEqual(pairing.check_ins.clock(), self.now)
+        self.release(held)
+
+    def test_the_decision_page_says_a_request_is_gone_only_on_a_403(self):
+        self.start()
+        status, script = self.request("GET", "/decision.js")
+        self.assertEqual(status, 200)
+        self.assertIn('if (response.status === 403) return null;', script)
+        self.assertIn(".catch(() => show(" + json.dumps(COPY["busy"]) + "));", script)
+        self.assertEqual(script.count("This request is no longer available."), 1)
 
     def test_a_refused_invitation_acceptance_is_recovered_by_sending_it_again(self):
         self.start()
@@ -274,6 +295,18 @@ class HoldMigration(unittest.TestCase):
                                  sorted([(pending, 500, "pending"), (denied, 400, "denied")]))
             pairing.decisions.advance("http://127.0.0.1")
             self.assertEqual(pairing.decisions.status(pending)["outcome"], "pending")
+
+    def test_an_open_hold_stored_ahead_of_a_rebooted_clock_holds_from_now(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            Pairing(state, clock=lambda: 0)
+            with sqlite3.connect(state / "pairing.sqlite3") as db:
+                db.execute("UPDATE window_hold SET held = 0, since = 1000")
+            now = [900]
+            pairing = Pairing(state, clock=lambda: now[0])
+            self.assertEqual(pairing.decisions.clock(), 900)
+            now[0] += 30
+            self.assertEqual(pairing.decisions.clock(), 900)
 
 
 if __name__ == "__main__":

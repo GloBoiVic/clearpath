@@ -162,6 +162,9 @@ class Hold:
             """)
             db.execute("INSERT OR IGNORE INTO window_hold VALUES (1, 0, NULL)")
             self.held, self.since = db.execute("SELECT held, since FROM window_hold").fetchone()
+        if self.since is not None:
+            # After a reboot the base clock is anchored afresh and may be behind a stored start.
+            self.since = min(self.since, self.base())
         # How many of the connection and body slots are full now.
         self.full = 0
         # Once none is full, when the open hold ends. A hold open when the service stopped may have
