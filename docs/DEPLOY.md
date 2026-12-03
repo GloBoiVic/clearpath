@@ -23,11 +23,15 @@ You should see **2-Step Verification: On** on the Security page. This account co
 
 ### 2. Create the Google Cloud account
 
-Use your own main Google account here, not the Clearpath one, so billing alerts reach an inbox you read.
+Use either your main Google account or the Clearpath one. Budget alerts email the account that sets up billing, so if you use the Clearpath account, step 4 also sends them to your main address.
 
 1. Go to `console.cloud.google.com` and sign in.
-2. Click **Start free** (or **Try for free**). Choose your country, read and accept the terms, and enter your payment card. Google starts a 90-day free trial with $300 of credit.
-3. Click **Activate full account** (or **Upgrade** in the banner at the top) and confirm. Without this, Google stops every resource when the 90-day trial ends. Activating keeps the Always Free tier and the remaining credit. Charges beyond the free tier and credit would go to your card, which is what the budget alert in the next step watches for.
+2. Click **Start free** (or **Try for free**). Choose your country, read and accept the terms, and enter your payment card. Google may start a 90-day free trial with $300 of credit, or set up a **Paid account** with no credit. Either way the Always Free tier applies.
+3. If you got the trial, click **Activate full account** (or **Upgrade** in the banner at the top) and confirm. Without this, Google stops every resource when the 90-day trial ends. Activating keeps the Always Free tier and the remaining credit. Charges beyond the free tier and credit would go to your card, which is what the budget alert in the next step watches for.
+
+**Skip Google's guided Cloud Setup.** The console may offer to set up an organization, folders and several projects for you (**Cloud Setup** or a setup checklist). Close it or choose to skip it. It links five projects to billing, which is a new account's limit, so creating `clearpath` in step 4 then fails with a quota error. Its organization also applies policies such as `compute.disableVpcExternalIpv6`, which blocks the free IPv6 address this guide depends on.
+
+If it already ran: open ☰ → **Billing** → **Account management**, and for each project it made (`prod`, `nonprod`, `development`, `central-logging-monitoring` and `My First Project`) click ⋮ → **Disable billing**. Then shut each one down: select it in the project picker, open ☰ → **IAM & Admin** → **Settings** → **Shut down**. In step 4, create `clearpath` with **Location: No organization**.
 
 You should see the console's welcome page with no trial banner asking you to upgrade.
 
@@ -35,7 +39,7 @@ You should see the console's welcome page with no trial banner asking you to upg
 
 1. Open the menu (☰) → **Billing** → **Budgets & alerts** → **Create budget**.
 2. **Name:** `Clearpath $1`. **Time range:** Monthly. **Projects:** All. **Services:** All.
-3. Under **Credits**, untick every credit type (Discounts, Promotions and others). The free-trial credit would otherwise hide real charges.
+3. Under **Savings** (older consoles say **Credits**), untick **Promotional credits** and leave everything else ticked, **Free tier credits** in particular. Google applies the free tier as a credit, so without it the budget counts the VM at full price, about $6 a month, and alerts you for nothing. Promotional credit, such as the trial's $300, would hide real charges.
 4. Click **Next**. **Budget type:** Specified amount. **Target amount:** `1`.
 5. Click **Next**. Keep the thresholds at 50%, 90% and 100% of actual spend, and keep **Email alerts to billing admins and users** ticked.
 6. Click **Finish**.
@@ -46,8 +50,14 @@ You should see `Clearpath $1` in the budget list with $0.00 spent.
 
 1. At the top of the console, click the project picker → **New project**. **Name:** `clearpath`. Click **Create**, then select the new project in the picker.
 2. Open ☰ → **Compute Engine** → **VM instances**. If asked, click **Enable** for the Compute Engine API and wait a minute or two.
+3. Delete the network called `default` that enabling Compute Engine just made. Its firewall rules let anyone on the internet try SSH, remote desktop and ping, and nothing here uses it. Open ☰ → **VPC network** → **VPC networks** → `default` → **Delete VPC network** (or ⋮ → **Delete**), type `default` if asked, and confirm. It takes a minute or two.
+4. Only if you set up Google Cloud with the Clearpath account, send the budget alerts to your main address too:
+   - Open ☰ → **Billing** → **Budgets & alerts** → `Clearpath $1`.
+   - Under **Manage notifications**, tick **Link Monitoring email notifications to this budget**. **Select project:** `clearpath`.
+   - Click **Manage notification channels**. In the tab that opens, click **Add new** next to **Email**, enter your main address and a display name such as `Owner`, and click **Save**. If asked to enable the Cloud Monitoring API, click **Enable**.
+   - Back on the budget, refresh the **Notification channels** list, select `Owner`, and click **Save**.
 
-You should see an empty **VM instances** page for the `clearpath` project.
+You should see an empty **VM instances** page for the `clearpath` project, and no `default` network under **VPC networks**.
 
 ### 5. Create the private network
 
@@ -70,7 +80,7 @@ You should see `clearpath-net` in the list with one subnet in `us-central1`.
 
 ### 6. Allow SSH only from Google's proxy
 
-1. Open ☰ → **VPC network** → **Firewall** → **Create firewall rule**.
+1. Open ☰ → **Network Security** → **Cloud NGFW** → **Firewall policies**, and in the **VPC firewall rules** section click **Create firewall rule**. Older consoles have it at ☰ → **VPC network** → **Firewall**.
 2. **Name:** `clearpath-allow-ssh-from-iap`. **Network:** `clearpath-net`. **Direction:** Ingress. **Action:** Allow.
 3. **Targets:** All instances in the network. **Source filter:** IPv4 ranges. **Source IPv4 ranges:** `35.235.240.0/20`.
 4. **Protocols and ports:** Specified protocols and ports → tick **TCP** → `22`.
@@ -100,8 +110,21 @@ You should see this one rule for `clearpath-net`. That address range is Google's
    - Click **Done**.
 6. **Observability:** untick **Install Ops Agent**.
 7. **Security** → **Identity and API access** → **Service accounts**: choose **No service account**. Nothing on the VM needs Google Cloud access, so there's no credential for anyone to take from it.
-8. Leave everything else as it is. The monthly estimate on the right (around $7) doesn't subtract the free tier, so ignore it.
-9. Click **Create**.
+8. Leave everything else as it is. The monthly estimate on the right (around $6) doesn't subtract the free tier, so ignore it.
+9. Before clicking **Create**, check that every default the form started with has changed:
+
+   | Setting | Form's default | Set to |
+   | --- | --- | --- |
+   | Machine type | `e2-medium` | `e2-micro` |
+   | Zone | Any | `us-central1-a` |
+   | Boot disk | Balanced, 10 GB | Standard persistent disk, 30 GB |
+   | Data protection | Snapshot schedule `default-schedule-1` | No backups |
+   | Network (nic0) | `default` | `clearpath-net` |
+   | External IPv4 address | Ephemeral | None |
+   | Ops Agent | Ticked | Unticked |
+   | Service account | Compute Engine default | No service account |
+
+10. Click **Create**.
 
 You should see `clearpath` with a green tick after a minute. Its **External IP** column shows an IPv6 address or nothing, never an IPv4 address.
 
@@ -368,7 +391,7 @@ When everything has passed, replace the test partners with real ones through **P
 After the first full calendar month:
 
 1. Open ☰ → **Billing** → **Reports**.
-2. On the right: **Time range** = last month, **Projects** = `clearpath`, **Group by** = SKU. Untick **Promotions and others** under **Credits**, so the free-trial credit doesn't hide anything.
-3. Look at **Cost** for the month.
+2. On the right: **Time range** = last month, **Projects** = `clearpath`, **Group by** = SKU. Under **Savings** (or **Credits**), untick **Promotional credits** and keep **Free tier credits** ticked, so trial credit hides nothing while the free tier still counts.
+3. Look at the total cost for the month.
 
-You should see $0.00, or only lines whose cost is cancelled by a free-tier line. Look in particular for **External IP** charges (there should be none, since the VM has no IPv4 address), **Balanced PD** (there should be none), and network egress beyond 1 GB. Send a screenshot of the report if you're unsure. The `Clearpath $1` budget also emails you when spending passes 50 cents, usually within a day.
+You should see a total of $0.00. A SKU line may show a cost with an equal free-tier saving against it; that's the free tier at work. Look in particular for **External IP** charges (there should be none, since the VM has no IPv4 address), **Balanced PD** (there should be none), and network egress beyond 1 GB. Send a screenshot of the report if you're unsure. The `Clearpath $1` budget also emails you when spending passes 50 cents, usually within a day.
