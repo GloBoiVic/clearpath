@@ -37,11 +37,11 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 **Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, its login item, its block list and its Automation permissions. No administrator password is needed. Once paired, it also tells the partner service, which emails the partners ([below](#in-development-partner-accountability)).
 
-**The app.** A menu-bar app with no Dock icon. It runs as the signed-in user and opens at login. Its panel shows status per browser, pending removals and **Block a site**. It opens windows for setup, the blocked-sites list and Leave Clearpath.
+**The app.** A menu-bar app with no Dock icon. It runs as the signed-in user and opens at login. Its panel shows status per browser, pending removals and **Block a site**. It opens windows for setup and settings, Block a site, the blocked-sites list and Leave Clearpath.
 
 ## In development: partner accountability
 
-Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The app pairs once with the partner service in `clearpath/` and invites, changes and removes partners from **Partner settings** and **Setup → Partners** ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). It checks in with the service ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) and, once paired, sends it removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)).
+Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/clearpath/milestone/2). The app pairs once with the partner service in `clearpath/` and invites, changes and removes partners from its partner screens ([#88](https://github.com/GloBoiVic/clearpath/issues/88)). It checks in with the service ([#92](https://github.com/GloBoiVic/clearpath/issues/92)) and, once paired, sends it removal requests ([#91](https://github.com/GloBoiVic/clearpath/issues/91)).
 
 - **Partners.** A primary partner and an optional, strongly recommended backup, invited by email. Partners need no account.
 - **Decisions.**
