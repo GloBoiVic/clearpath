@@ -30,6 +30,10 @@ REMOVAL = ""
 QUIET = 60
 # How often, in seconds on the decision clock, the running service records that it is running.
 ALIVE = 30
+# Seconds the running service may go unseen before it counts as stopped: a frozen process or a
+# suspended VM. Its loop looks every half second, and a pause shorter than this only delays answers,
+# since connections wait for it.
+GAP = 10
 
 
 def message(address, subject, content):
@@ -146,12 +150,17 @@ class Hold:
     when either fills until QUIET seconds after neither is full, the clock decision windows run
     on stands still, so nobody can run a window out by keeping partners away. A stopped service
     refuses everyone, so the time from when it last recorded it was running until QUIET seconds
-    after it starts again is held too. A hold has no limit.
+    after it starts again is held too, and so is any stretch of more than GAP seconds in which a
+    running service didn't run, until QUIET seconds after. A hold has no limit.
     """
 
     def __init__(self, connect, clock):
         self.connect = connect
         self.base = clock
+        # Time that keeps counting while the process is frozen or the machine is suspended.
+        clock_id = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
+        self.running = lambda: time.clock_gettime(clock_id)
+        self.ran = self.running()
         self.lock = threading.Lock()
         with closing(connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -176,7 +185,7 @@ class Hold:
             # then may have gone on. Either is held from its start, written before anything else
             # so a second stop can't lose it. After a reboot the base clock is anchored afresh and
             # may be behind a stored time, so the hold starts no later than now.
-            starts = [time for time in (since, alive) if time is not None]
+            starts = [moment for moment in (since, alive) if moment is not None]
             self.since = min(min(starts), now) if starts else None
             if self.since != since:
                 db.execute("UPDATE window_hold SET since = ?", (self.since,))
@@ -188,12 +197,17 @@ class Hold:
         self.version = self.saved = 0
         self.alive_at = None
 
+    def alive_due(self):
+        with self.lock:
+            now = self.base()
+        return self.alive_at is None or not self.alive_at <= now < self.alive_at + ALIVE
+
     def alive(self, *, stopping=False):
         """Records, every ALIVE seconds or when the service stops, that it is running now, so a
         later start holds only the time it was stopped. Raises sqlite3.Error."""
-        now = self.base()
-        if not stopping and self.alive_at is not None and self.alive_at <= now < self.alive_at + ALIVE:
+        if not stopping and not self.alive_due():
             return
+        now = self.base()
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("UPDATE window_hold SET alive = ?", (now,))
@@ -203,7 +217,27 @@ class Hold:
         """The base clock without held time: it stands still while a hold is open."""
         with self.lock:
             now = self.base()
+            self.observe(now)
             return now - self.held - self.open_seconds(now)
+
+    def tick(self):
+        """The service's loop calls this every turn, so a running service is seen running."""
+        with self.lock:
+            self.observe(self.base())
+
+    def observe(self, now):
+        """Holds a stretch of more than GAP seconds since the service was last seen running."""
+        ran = self.running()
+        gap, self.ran = ran - self.ran, ran
+        if gap <= GAP:
+            return
+        start = now - gap
+        self.end_if_over(start)
+        if self.since is None:
+            self.since = start
+            self.version += 1
+        if not self.full:
+            self.until = now + QUIET if self.until is None else max(self.until, now + QUIET)
 
     def open_seconds(self, now):
         if self.since is None:
@@ -221,6 +255,7 @@ class Hold:
         again. Changes memory only: the service's loop writes it within moments with `settle`."""
         with self.lock:
             now = self.base()
+            self.observe(now)
             self.end_if_over(now)
             if full:
                 self.full += 1
@@ -241,7 +276,9 @@ class Hold:
         """Ends a hold whose quiet time has passed and writes any change. Raises sqlite3.Error
         when it can't, so nothing times out on a hold the database doesn't have."""
         with self.lock:
-            self.end_if_over(self.base())
+            now = self.base()
+            self.observe(now)
+            self.end_if_over(now)
             if self.saved == self.version:
                 return
         with closing(self.connect()) as db:

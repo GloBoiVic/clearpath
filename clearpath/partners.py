@@ -813,24 +813,32 @@ class PairingServer(HTTPServer):
         # Wait for connections still open. Each ends within its deadline and the send timeout.
         self.slots.wait_until_free()
         if hasattr(self, "pairing"):  # Not after a failed bind.
+            hold = self.pairing.decisions.hold
             try:
-                self.pairing.decisions.hold.alive(stopping=True)
+                # Any hold first: a record of running written without it would let it be lost.
+                hold.settle()
+                hold.alive(stopping=True)
             except sqlite3.Error:
                 pass  # The last record stands, so the next start holds a little more.
 
     def service_actions(self):
-        # A hold that began or ended is written within moments, so a restart keeps it.
+        # The service is seen running, and a hold that began or ended is written within moments, so
+        # a restart keeps it. The lock is taken only when there is something to write.
         hold = self.pairing.decisions.hold
-        with self.lock:
-            if hold.unsaved():
-                try:
-                    hold.settle()
-                except sqlite3.Error:
-                    pass  # Retried on the next turn of the loop. Nothing times out until it is written.
-            try:
-                hold.alive()
-            except sqlite3.Error:
-                pass  # Retried on the next turn. An older record only makes a later start hold more.
+        hold.tick()
+        if hold.unsaved() or hold.alive_due():
+            with self.lock:
+                if hold.unsaved():
+                    try:
+                        hold.settle()
+                    except sqlite3.Error:
+                        pass  # Retried on the next turn of the loop. Nothing times out until it is written.
+                # Not while a hold is unwritten: a later start would then hold only from this record.
+                if not hold.unsaved():
+                    try:
+                        hold.alive()
+                    except sqlite3.Error:
+                        pass  # Retried on the next turn. An older record only makes a later start hold more.
         now = time.monotonic()
         if now >= self.advance_at:
             self.advance_at = now + 30

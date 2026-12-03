@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
-from clearpath.decisions import ALIVE, COPY, LIFETIME, QUIET
+from clearpath.decisions import ALIVE, COPY, GAP, LIFETIME, QUIET
 from clearpath.partners import Pairing, PairingServer
 from fixtures.mail_sink import accept_all
 
@@ -32,16 +32,27 @@ class RefusalHolds(unittest.TestCase):
         settings.setdefault("connections", 8)
         settings.setdefault("anonymous_body_slots", 2)
         server_class = type("TestServer", (PairingServer,), settings)
-        self.server = server_class(0, Pairing(self.state, clock=lambda: self.now))
-        thread = Thread(target=self.server.serve_forever, daemon=True)
+        server = self.server = server_class(0, Pairing(self.state, clock=lambda: self.now))
+        thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
+        stopped = []
 
         def stop():
-            self.server.shutdown()
-            self.server.server_close()
-            thread.join()
+            """A clean shutdown, once."""
+            if not stopped:
+                stopped.append(True)
+                server.shutdown()
+                server.server_close()
+                thread.join()
+        self.stop = stop
         # Cleanups run last first: sockets a test opens close before the server stops.
         self.addCleanup(stop)
+
+    def kill(self):
+        """Stops the service loop as a crash or a killed process would: nothing more is recorded."""
+        self.server.pairing.decisions.hold.alive = lambda **_: None
+        self.server.pairing.decisions.hold.settle = lambda: None
+        self.server.shutdown()
 
     def request(self, method, path, body=None, *, owner=False, form=False):
         headers = {}
@@ -231,8 +242,7 @@ class RefusalHolds(unittest.TestCase):
         request_id, tokens = self.open_request()
         self.now += LIFETIME - DAY
         # The service is stopped for three days, past the original deadline, as by stopping the VM.
-        self.server.shutdown()
-        self.server.server_close()
+        self.stop()
         self.now += 3 * DAY
         self.start()
         self.assertEqual(self.status(request_id), "pending")
@@ -241,6 +251,39 @@ class RefusalHolds(unittest.TestCase):
         self.assertEqual(self.status(request_id), "pending")
         self.assertEqual(self.vote(tokens["primary"], "deny"), 200)
         self.assertEqual(self.status(request_id), "denied")
+
+    def test_a_frozen_or_suspended_service_holds_the_time_it_did_not_run(self):
+        self.start()
+        request_id, tokens = self.open_request()
+        hold = self.server.pairing.decisions.hold
+        running = [0.0]
+        with hold.lock:
+            hold.running, hold.ran = lambda: running[0], 0.0
+        self.now += LIFETIME - DAY
+        frozen = hold.clock()
+        # The process is frozen, or the VM suspended, for three days: both clocks move on together
+        # and nothing in the service runs meanwhile.
+        with hold.lock:
+            running[0] += 3 * DAY
+            self.now += 3 * DAY
+        self.assertEqual(self.status(request_id), "pending")
+        self.assertEqual(hold.clock(), frozen)
+        self.now += QUIET + DAY - 1
+        self.assertEqual(self.status(request_id), "pending")
+        self.assertEqual(self.vote(tokens["backup"], "deny"), 200)
+        self.assertEqual(self.status(request_id), "denied")
+
+    def test_a_pause_shorter_than_the_gap_is_not_held(self):
+        self.start()
+        hold = self.server.pairing.decisions.hold
+        running = [0.0]
+        with hold.lock:
+            hold.running, hold.ran = lambda: running[0], 0.0
+        before = hold.clock()
+        with hold.lock:
+            running[0] += GAP
+            self.now += GAP
+        self.assertEqual(hold.clock(), before + GAP)
 
     def test_a_stop_without_a_clean_shutdown_holds_from_the_last_record(self):
         self.start()
@@ -255,7 +298,7 @@ class RefusalHolds(unittest.TestCase):
         self.now += 1
         self.wait_for(lambda: self.alive() == started + ALIVE)
         # The service is killed ten seconds later, so it records nothing more, and is down a day.
-        self.server.pairing.decisions.hold.alive = lambda **_: None
+        self.kill()
         self.now += 10
         window = clock() - 10
         self.now += DAY
@@ -269,9 +312,37 @@ class RefusalHolds(unittest.TestCase):
         restarted.decisions.advance("http://127.0.0.1")
         self.assertEqual(restarted.decisions.status(request_id)["outcome"], "pending")
 
-    def alive(self):
+    def test_a_second_stop_soon_after_a_start_keeps_the_downtime_held(self):
+        self.start()
+        request_id, _ = self.open_request()
+        self.now += LIFETIME - DAY
+        frozen = self.server.pairing.decisions.clock()
+        stopped_at = self.now
+        self.stop()
+        self.now += 3 * DAY
+        self.start()
+        # The start writes its hold before anything else, then the loop records that it runs.
+        self.assertEqual(self.stored("since"), stopped_at)
+        self.wait_for(lambda: self.stored("alive") == self.now)
+        # Killed seconds later, before the hold ends, and started again.
+        self.kill()
+        self.now += 5
+        restarted = Pairing(self.state, clock=lambda: self.now)
+        self.assertEqual(restarted.decisions.clock(), frozen)
+        self.now += QUIET
+        restarted.decisions.advance("http://127.0.0.1")
+        self.assertEqual(restarted.decisions.status(request_id)["outcome"], "pending")
+        self.assertEqual(restarted.decisions.clock(), frozen)
+        self.now += DAY
+        restarted.decisions.advance("http://127.0.0.1")
+        self.assertEqual(restarted.decisions.status(request_id)["outcome"], "timed_out")
+
+    def stored(self, column):
         with sqlite3.connect(self.state / "pairing.sqlite3") as db:
-            return db.execute("SELECT alive FROM window_hold").fetchone()[0]
+            return db.execute(f"SELECT {column} FROM window_hold").fetchone()[0]
+
+    def alive(self):
+        return self.stored("alive")
 
     def test_nothing_times_out_while_a_hold_cannot_be_written(self):
         self.start()
@@ -362,6 +433,20 @@ class HoldMigration(unittest.TestCase):
             self.assertEqual(pairing.decisions.clock(), 950)
             with sqlite3.connect(state / "pairing.sqlite3") as db:
                 self.assertEqual(db.execute("SELECT * FROM window_hold").fetchall(), [(1, 50, None, None)])
+                # The same table with a hold open when that version stopped: the hold carries on.
+                db.executescript("""
+                    DROP TABLE window_hold;
+                    CREATE TABLE window_hold (
+                        singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                        held REAL NOT NULL CHECK (held >= 0),
+                        since REAL
+                    );
+                    INSERT INTO window_hold VALUES (1, 50, 600);
+                """)
+            pairing = Pairing(state, clock=lambda: 1000)
+            self.assertEqual(pairing.decisions.clock(), 550)
+            with sqlite3.connect(state / "pairing.sqlite3") as db:
+                self.assertEqual(db.execute("SELECT * FROM window_hold").fetchall(), [(1, 50, 600, None)])
 
     def test_an_open_hold_stored_ahead_of_a_rebooted_clock_holds_from_now(self):
         with tempfile.TemporaryDirectory() as directory:

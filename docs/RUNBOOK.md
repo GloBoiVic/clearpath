@@ -79,7 +79,7 @@ sudo clearpath-admin restore /var/backups/clearpath/clearpath-<time>.tar.gz
 
 The restore checks the file first: only the owner key, the database and the outbox, a valid key and an undamaged database. Anything else stops it with nothing changed. The state it replaces is kept beside it in `/var/lib/clearpath.before-restore-<time>`. Delete that folder once you're happy, since it holds an owner key too.
 
-What a restore brings back: the owner key the backup holds; partners and their status; open requests and their seven-day windows, which don't count the time since the backup; and any email that was waiting. Email already sent after the backup may be sent again, and changes made after it are lost. A backup made before an owner key rotation brings back the old key, and the paired Mac then can't reach the service until it pairs again.
+What a restore brings back: the owner key the backup holds; partners and their status; open requests and their seven-day windows, which don't count the time since the backup (for backups made by a version that holds downtime; an older backup's windows count it); and any email that was waiting. Email already sent after the backup may be sent again, and changes made after it are lost. A backup made before an owner key rotation brings back the old key, and the paired Mac then can't reach the service until it pairs again.
 
 ## Rebuild on a new VM
 
