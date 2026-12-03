@@ -458,6 +458,25 @@ class AdminBackupTests(TemporaryState):
         self.assertEqual(process.returncode, 0)
         self.assert_only_the_server_backup_is_left(copy)
 
+    def test_download_copy_is_deleted_when_nobody_answers(self):
+        process = self.admin("DOWNLOAD_WAIT=1; download", self.user())
+        self.addCleanup(process.kill)
+        copy = Path(process.stdout.readline().strip())
+        self.assertTrue(copy.exists())
+        # Input stays open: only the wait running out ends the command.
+        output = process.stdout.read()
+        self.assertEqual(process.wait(timeout=10), 0)
+        self.assertIn("It is deleted anyway in 0 minutes", output)
+        self.assertIn("Deleted the copy.", output)
+        self.assert_only_the_server_backup_is_left(copy)
+
+    def test_download_for_an_unknown_account_says_so(self):
+        (self.root / "bin/getent").write_text("#!/bin/sh\nexit 2\n")
+        code, output, error = self.run_admin("download", "nobody-here")
+        self.assertEqual((code, output), (1, ""))
+        self.assertEqual(error, "clearpath-admin: Couldn't find the home folder of nobody-here.\n")
+        self.assertEqual(list(self.backups.iterdir()), [])
+
     def test_download_needs_a_person_behind_sudo(self):
         for sudo_user in (None, "root"):
             with self.subTest(sudo_user=sudo_user):

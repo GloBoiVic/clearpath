@@ -356,7 +356,7 @@ The server backs itself up every night and keeps two weeks of copies, but those 
    ```
 
 2. Copy the path it prints. In the SSH window's toolbar, click **Download file** (the down-arrow button), paste the path, and click **Download**.
-3. Once the download has finished, press Enter in the SSH window. That deletes the copy in your home folder; the backup itself stays on the server.
+3. Once the download has finished, press Enter in the SSH window. That deletes the copy in your home folder, which also goes after 30 minutes or when the window closes; the backup itself stays on the server.
 4. On your Mac, put the downloaded file somewhere encrypted, then delete it from Downloads and empty the Trash. Either:
    - **An encrypted disk image.** Open **Disk Utility** → **File** → **New Image** → **Blank Image…**. Name it `Clearpath backups`, set **Size** to `100 MB` and **Encryption** to **256-bit AES (recommended)**, choose a password and save that password in your password manager, then click **Save**. Double-click the image to open it, drag the backup in, and eject it. Next time, double-click the image, enter its password and add the new backup. When it asks for the password, leave **Remember password in my keychain** unticked, so the image stays locked behind its own password.
    - **Your password manager**, if it can store files, for example as a document or an attachment to an item.

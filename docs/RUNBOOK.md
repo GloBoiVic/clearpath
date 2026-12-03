@@ -61,7 +61,7 @@ The server makes a backup every night and keeps 14. The nightly backup starts on
 
 1. `sudo clearpath-admin download` makes a backup, puts a copy in your home folder and prints its path.
 2. In the SSH window, click **Download file**, paste the printed path and click **Download**.
-3. Once the download has finished, press Enter in the SSH window. The copy in your home folder is deleted, also if you stop the command or close the window instead.
+3. Once the download has finished, press Enter in the SSH window. The copy in your home folder is deleted. It is also deleted if you stop the command, close the window or leave it for 30 minutes.
 4. On your Mac, move the file into encrypted storage, such as an encrypted disk image or your password manager's file storage ([DEPLOY.md](DEPLOY.md#24-make-your-first-backup-copy), step 24, shows how). Then delete it from Downloads and empty the Trash.
 
 A backup holds the owner key and your partners' addresses. Anyone with it can manage your partners, so treat it like a password.

@@ -10,6 +10,7 @@ STATE=/var/lib/clearpath
 BACKUPS=/var/backups/clearpath
 PORT=8765
 KEEP_BACKUPS=14
+DOWNLOAD_WAIT=1800  # seconds a downloadable copy waits for Enter before it is deleted anyway
 
 die() { echo "clearpath-admin: $*" >&2; exit 1; }
 
@@ -109,7 +110,7 @@ backup() {
 download() {
     local user=${SUDO_USER:-} home copy
     [[ -n $user && $user != root ]] || die "Run it with sudo from your own account."
-    home=$(getent passwd "$user" | cut -d: -f6)
+    home=$(getent passwd "$user" | cut -d: -f6) || home=
     [[ -n $home && -d $home ]] || die "Couldn't find the home folder of $user."
     make_backup
     copy=$home/$(basename "$saved")
@@ -119,7 +120,9 @@ download() {
     install -m 600 -o "$user" -g "$(id -g "$user")" "$saved" "$copy"
     echo "$copy"
     echo "In the SSH window, click Download file, paste the path above and click Download."
-    read -r -p "Press Enter once the download has finished, and this copy is deleted. " || true
+    echo "Press Enter once the download has finished, and this copy is deleted."
+    echo "It is deleted anyway in $((DOWNLOAD_WAIT / 60)) minutes, or if you close the window."
+    read -r -t "$DOWNLOAD_WAIT" || true
     rm -f -- "$copy"
     trap - EXIT
     echo "Deleted the copy. The backup stays on the server in $BACKUPS."
