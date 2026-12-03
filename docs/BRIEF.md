@@ -64,7 +64,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - Removing the primary leaves the backup as the backup, and the empty slot takes a new invitation. Removing the only partner is allowed: afterwards, as without a partner, removal requests apply after seven days and nobody is told.
 - **Check-ins.**
   - While paired, the app checks in at start and then hourly with two facts only: Clearpath is running, and whether protection is complete, the same judgement as the shield.
-  - Partners are alerted after 24 hours with no check-in.
+  - Partners are alerted after 24 hours with no check-in, and at once when the user quits Clearpath.
   - Partners are alerted when every check-in for 24 hours reported incomplete protection, once per stretch of incomplete protection.
   - Partners get a weekly note that says only whether Clearpath checked in that week.
 - **Hosting.**
@@ -72,6 +72,11 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - With deliberate effort they could stop the service or read a partner's link. The weekly note makes a stopped service visible.
   - A check-in reports what the app says. With the owner key from the Mac, they could also send check-ins that say protection is complete without Clearpath running.
 - **Without a partner service,** removals wait seven days on the Mac's clock. Without a partner, nobody is told when Clearpath is removed.
+- **Quitting Clearpath with a partner** ([#117](https://github.com/GloBoiVic/clearpath/issues/117)).
+  - When the user quits Clearpath (**Quit Clearpath**, ⌘Q, or a quit request from another app), the partner service emails each accepted partner at once that Clearpath was quit. Quitting can't be prevented, and this doesn't try to: it decides only how soon partners hear.
+  - Logging out, restarting or shutting down sends nothing. Neither does Clearpath reopening: partners get no "it's back" email.
+  - One notice per quit, and none again until Clearpath has checked in since.
+  - Quitting never waits on the network for more than a few seconds. A notice that can't be sent, Force Quit and a crash fall back to the missed-check-in alert after 24 hours, which is unchanged.
 - **Leaving Clearpath with a partner** ([#22](https://github.com/GloBoiVic/clearpath/issues/22)).
   - Leave Clearpath stays immediate: the same sentence and 60-second wait, then the partner service emails each accepted partner that Clearpath was removed, and the uninstall goes ahead. Partners are told, not asked, because the user can quit Clearpath or move it to the Trash without asking anyone, and the missed-check-in alert covers those routes.
   - If the service can't be told, the uninstall still goes ahead, and partners hear through the missed-check-in alert after 24 hours.

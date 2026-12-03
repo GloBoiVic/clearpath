@@ -43,10 +43,15 @@ final class PartnerCheckIns {
     /// Stops check-ins for good and waits for one being sent, so none can reach the partner service
     /// after Leave Clearpath's uninstall notice and start its 24 hours again.
     func stop() async {
-        stopped = true
+        halt()
         while sending {
             try? await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    /// Stops check-ins for good without waiting, for quitting, which must not wait on the network.
+    func halt() {
+        stopped = true
     }
 
     /// Sends one check-in if paired. A failure is retried at the next hour; the partners hear

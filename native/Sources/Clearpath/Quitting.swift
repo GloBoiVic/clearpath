@@ -1,0 +1,45 @@
+import AppKit
+import ClearpathCore
+
+/// When the user quits Clearpath, the partner service is told and emails the accepted partners at
+/// once. Logging out, restarting or shutting down sends nothing, and neither does a quit Clearpath
+/// makes for its own reasons. Force Quit and crashes can't send anything; the missed-check-in alert
+/// after 24 hours covers them, and a notice that can't be sent.
+@MainActor
+enum Quitting {
+    /// Set before Clearpath quits for its own reasons: after Leave Clearpath, which told the service
+    /// already, and when the copy in Applications takes over from this one.
+    static var quietly = false
+
+    /// How long a logout, restart or shutdown that macOS announced counts as under way. One that is
+    /// cancelled stops counting after this, so a later quit tells the partners again.
+    nonisolated static let sessionEndingWindow: Duration = .seconds(120)
+
+    /// Whether this quit tells the partner service. `quitReason` is whether macOS's quit request
+    /// gave a reason, which it does only when the user logs out, restarts or shuts down.
+    nonisolated static func notifies(quitReason: Bool, poweringOffSince: ContinuousClock.Instant?,
+                                     now: ContinuousClock.Instant, quietly: Bool) -> Bool {
+        if quietly || quitReason { return false }
+        if let poweringOffSince, now - poweringOffSince < sessionEndingWindow { return false }
+        return true
+    }
+
+    /// Whether the event that asked Clearpath to quit says the session is ending.
+    static var quitReason: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventClass == kCoreEventClass, event.eventID == kAEQuitApplication else { return false }
+        return event.attributeDescriptor(forKeyword: kAEQuitReason) != nil
+    }
+
+    /// Reads the pairing, then makes the one bounded attempt. Without a store the pairing can't
+    /// be read, which counts as not sent.
+    nonisolated static func send(store: RuleStore?, allowLoopbackHTTP: Bool) async -> QuitNotice {
+        let pairing = await Task.detached(priority: .userInitiated) {
+            Result<PartnerPairing?, Error> {
+                guard let store else { throw ClearpathError.failed("Clearpath can’t find its folder.") }
+                return try store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP)
+            }
+        }.value
+        return await QuitNotice.send(pairing)
+    }
+}

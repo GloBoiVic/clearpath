@@ -418,7 +418,8 @@ Some checks take real time, up to seven days, so start them together and tick th
 | Approve | Block `example.com`, then ask to remove it. Approve from one of the emails. | The block is removed. |
 | Deny | Block `example.net`, ask to remove it, and deny. | The block stays, and the request closes. |
 | Timeout | Block `example.org`, ask to remove it, and answer neither email. | After seven days, the block is removed and both partners get a notice. |
-| Missed check-in | Quit Clearpath for 25 hours. | Both partners get a missed check-in alert. Reopen Clearpath afterwards. |
+| Quit notice | Click **Quit Clearpath** in the menu. Reopen Clearpath from Applications a few minutes later. | Both partners get **Clearpath was quit** within a minute or two, and nothing when it reopens. |
+| Missed check-in | Quit Clearpath for 25 hours. | Both partners get **Clearpath was quit** at once, then a missed check-in alert about 24 hours after the last check-in. Reopen Clearpath afterwards. |
 | Incomplete protection | Leave Clearpath running with protection incomplete for 25 hours, for example with Firefox open. | Both partners get an incomplete-protection alert. |
 | Weekly note | Wait a week from acceptance. | Both partners get the weekly note. |
 | Restart | While the `example.org` request is waiting, run `sudo systemctl restart clearpath`, and on another day `sudo reboot`. | The request, its links and the partner list are unchanged. |

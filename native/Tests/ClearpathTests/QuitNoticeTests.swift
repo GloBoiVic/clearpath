@@ -1,0 +1,132 @@
+import ClearpathBrowser
+import Darwin
+import Foundation
+import XCTest
+@testable import Clearpath
+@testable import ClearpathCore
+
+/// The quit notice to the real partner service on loopback, with synthetic partners.
+@MainActor
+final class QuitNoticeTests: XCTestCase {
+    private var service: PartnerServiceProcess!
+
+    override func setUp() async throws {
+        service = try PartnerServiceProcess()
+        addTeardownBlock { [service] in service?.stop() }
+    }
+
+    /// The subjects of the check-in emails the service wrote.
+    private func checkInSubjects() throws -> [String] {
+        let mail = service.state.appendingPathComponent("mail")
+        return try FileManager.default.contentsOfDirectory(at: mail, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("check-in-") }
+            .flatMap { try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }
+            .map { try String(contentsOf: $0, encoding: .utf8) }
+            .compactMap { $0.split(separator: "\n").first { $0.hasPrefix("Subject: ") }.map(String.init) }
+    }
+
+    private func pairedStore() throws -> RuleStore {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let store = RuleStore(directory: folder)
+        try store.savePartnerPairing(try service.pairing())
+        return store
+    }
+
+    func test_quitting_a_paired_mac_emails_the_accepted_partners_at_once() async throws {
+        let client = PartnerClient(pairing: try service.pairing())
+        try await client.invite(.primary, email: "primary@example.test", revision: 0)
+        try service.accept(.primary)
+        try await client.invite(.backup, email: "backup@example.test", revision: 0)
+
+        let notice = await Quitting.send(store: try pairedStore(), allowLoopbackHTTP: true)
+        XCTAssertEqual(notice, .sent)
+        XCTAssertEqual(try checkInSubjects(), ["Subject: Clearpath was quit"], "Only the accepted partner is told.")
+    }
+
+    func test_an_unpaired_mac_sends_nothing_and_an_unreadable_pairing_is_not_sent() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let unpaired = await Quitting.send(store: RuleStore(directory: folder), allowLoopbackHTTP: true)
+        XCTAssertEqual(unpaired, .notPaired)
+        let noStore = await Quitting.send(store: nil, allowLoopbackHTTP: true)
+        XCTAssertEqual(noStore, .notSent)
+        let unreadable = await QuitNotice.send(.failure(ClearpathError.failed("unreadable")))
+        XCTAssertEqual(unreadable, .notSent)
+        XCTAssertEqual(try checkInSubjects(), [])
+    }
+
+    func test_a_refused_key_or_a_stopped_service_is_not_sent() async throws {
+        let origin = try service.pairing().origin.absoluteString
+        let stranger = try PartnerPairing(code: "\(origin)#\(String(repeating: "k", count: 43))", allowLoopbackHTTP: true)
+        let refused = await QuitNotice.send(.success(stranger))
+        XCTAssertEqual(refused, .notSent)
+        let pairing = try service.pairing()
+        service.stop()
+        let stopped = await QuitNotice.send(.success(pairing))
+        XCTAssertEqual(stopped, .notSent)
+    }
+
+    func test_a_service_that_never_answers_is_given_up_on_at_the_limit() async throws {
+        XCTAssertEqual(QuitNotice.limit, .seconds(3))
+        // A loopback listener that accepts connections into its backlog and never answers.
+        let listener = socket(AF_INET, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(listener, 0)
+        defer { close(listener) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(listener, $0, length) == 0 && Darwin.listen(listener, 4) == 0
+                    && getsockname(listener, $0, &length) == 0
+            }
+        }
+        XCTAssertTrue(bound)
+        let port = Int(UInt16(bigEndian: address.sin_port))
+        let silent = try PartnerPairing(code: "http://127.0.0.1:\(port)#\(String(repeating: "k", count: 43))",
+                                        allowLoopbackHTTP: true)
+        let start = ContinuousClock.now
+        let notice = await QuitNotice.send(.success(silent), limit: .milliseconds(500))
+        XCTAssertEqual(notice, .notSent)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(2), "Quitting doesn't wait for the 5-second timeout.")
+    }
+
+    func test_halted_check_ins_send_nothing_more_and_halting_does_not_wait() async throws {
+        let store = try pairedStore()
+        // Protection is still being checked, so this check-in waits to settle when it is halted.
+        let checkIns = PartnerCheckIns(store: store, allowLoopbackHTTP: true, protection: ProtectionModel())
+        let waiting = Task { await checkIns.checkIn() }
+        try await Task.sleep(for: .milliseconds(200))
+        checkIns.halt()
+        await waiting.value
+        await checkIns.checkIn()
+        XCTAssertEqual(try checkInSubjects(), [])
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        process.arguments = [service.state.appendingPathComponent("pairing.sqlite3").path,
+                             "SELECT IFNULL(last_received, 'never') FROM check_in"]
+        process.standardOutput = output
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines), "never")
+    }
+
+    func test_only_a_quit_the_user_chooses_tells_the_service() {
+        let now = ContinuousClock.now
+        // Quit Clearpath, Cmd-Q, or a quit request from another app with no reason.
+        XCTAssertTrue(Quitting.notifies(quitReason: false, poweringOffSince: nil, now: now, quietly: false))
+        // macOS logging out, restarting or shutting down gives a reason or announces it first.
+        XCTAssertFalse(Quitting.notifies(quitReason: true, poweringOffSince: nil, now: now, quietly: false))
+        XCTAssertFalse(Quitting.notifies(quitReason: false, poweringOffSince: now - .seconds(30), now: now,
+                                         quietly: false))
+        // A logout that was cancelled long ago doesn't hide a later quit.
+        XCTAssertTrue(Quitting.notifies(quitReason: false, poweringOffSince: now - .seconds(121), now: now,
+                                        quietly: false))
+        // After Leave Clearpath, or when the copy in Applications takes over.
+        XCTAssertFalse(Quitting.notifies(quitReason: false, poweringOffSince: nil, now: now, quietly: true))
+    }
+}
