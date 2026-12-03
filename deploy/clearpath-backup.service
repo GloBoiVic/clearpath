@@ -1,0 +1,7 @@
+# A daily copy of the partner service's state. Installed by deploy/install.sh.
+[Unit]
+Description=Back up the Clearpath partner service's state
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/clearpath-admin backup
