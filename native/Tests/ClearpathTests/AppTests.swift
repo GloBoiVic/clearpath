@@ -1,5 +1,5 @@
 import CoreGraphics
-import ClearpathCore
+@testable import ClearpathCore
 import Foundation
 import ClearpathBrowser
 import XCTest
@@ -155,7 +155,6 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(rules.check("allowed.test"), .excepted("allowed.test", rule: "allowed.test"))
         XCTAssertEqual(rules.check("example.com"), .notBlocked("example.com"))
         XCTAssertEqual(rules.check("not a domain"), .invalid)
-        XCTAssertEqual(rules.check("https://example.com/"), .invalid)
     }
 
     func testCheckASiteSaysWhichRuleBlocksIt() {
@@ -175,5 +174,46 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(RemovalConfirmation.message(.noneAccepted),
                        "No partner has accepted yet, so nobody is emailed. It’s unblocked after 7 days.")
         XCTAssertTrue(RemovalConfirmation.message(.unknown).hasPrefix("If you have partners"))
+    }
+
+    @MainActor
+    func testTheConfirmationHedgesUntilPartnerStatusIsReadAgain() throws {
+        func phase(_ status: String) throws -> PartnerModel.Phase {
+            let slot = try JSONDecoder().decode(PartnerSlot.self, from: Data(status.utf8))
+            let empty = try JSONDecoder().decode(PartnerSlot.self, from: Data(#"{"revision":0,"status":"empty"}"#.utf8))
+            return .ready(PartnerStatus(slots: [.primary: slot, .backup: empty],
+                                        setup: PartnerSetup(complete: false, solo: false), mail: .sending))
+        }
+        let accepted = try phase(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#)
+        let pending = try phase(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        XCTAssertEqual(RemovalConfirmation.partners(accepted, current: true), .accepted)
+        XCTAssertEqual(RemovalConfirmation.partners(pending, current: true), .noneAccepted)
+        XCTAssertEqual(RemovalConfirmation.partners(.unpaired, current: true), .unpaired)
+        // Before the read for this confirmation answers, or when it fails, the line hedges.
+        for stale in [accepted, pending, .unpaired, .checking, .unavailable(.unavailableUnreachable)] {
+            XCTAssertEqual(RemovalConfirmation.partners(stale, current: false), .unknown)
+        }
+        XCTAssertEqual(RemovalConfirmation.partners(.unavailable(.unavailableUnreachable), current: true), .unknown)
+    }
+
+    @MainActor
+    func testARequestMadeDuringARefreshIsSavedNotDropped() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = SiteBlockModel(store: RuleStore(directory: folder))
+        let added = await model.add("example.net")
+        XCTAssertTrue(added)
+        let refreshing = Task { await model.refresh(includeRequests: true) }
+        await Task.yield()
+        await model.requestRemoval("example.net", rule: .custom)
+        await refreshing.value
+        XCTAssertEqual(model.note?.domain, "example.net")
+        XCTAssertEqual(model.note?.text, "Removal requested for example.net. It applies in seven days.")
+        XCTAssertEqual(model.requests?.filter { !$0.finished }.map(\.domain), ["example.net"])
+    }
+
+    func testCheckASiteTakesTheHostOfAPastedAddress() throws {
+        XCTAssertEqual(try rules().check("https://www.adult-site.test/page?x=1"),
+                       .adult("www.adult-site.test", rule: "adult-site.test"))
     }
 }
