@@ -75,7 +75,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
                 show("uninstall", "Leave Clearpath", UninstallView(
                     store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
                     stopCheckIns: { [unowned self] in await checkIns.stop() }))
-            }
+            },
+            quit: { NSApp.terminate(nil) }
         ))
         let background = NSVisualEffectView()
         background.material = .popover
@@ -187,6 +188,7 @@ enum ClearpathMain {
 
     /// Never shown, since Clearpath has no menu bar of its own, but it gives the windows the
     /// standard shortcuts the SwiftUI app had: Cmd-W closes, Cmd-Q quits, editing keys work in fields.
+    /// The panel's own Quit Clearpath row quits the same way.
     private static func shortcutMenu() -> NSMenu {
         func menu(_ title: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags)]) -> NSMenuItem {
             let submenu = NSMenu(title: title)

@@ -110,6 +110,12 @@ Tab addresses exist only in memory for one scan. They are never stored, logged, 
 
 `./build.sh` builds `artifacts/Clearpath.app`, ad-hoc signed, with bundle id `io.clearpath.Clearpath`. On first open outside Applications, **Set up protection** offers **Move to Applications**. That copies the app as the user, needs no administrator password, checks that the copy has the same code hash, and reopens it. From Applications it registers to open at login with `SMAppService`.
 
+Each build has its own version: `CFBundleShortVersionString` is the base in `app/Info.plist` followed by a build number, and `CFBundleVersion` is that number. `scripts/build-version.sh` counts the commits, which only grows on `main`, and the bundle's `ClearpathCommit` names the commit, marked `-modified` when the app's sources (`app/`, `native/`, `clearpath/`, `build.sh`, `scripts/`) have changes on top, tracked or not. A shallow checkout, a folder that isn't the top of its own checkout, or a git error can't be counted and builds `0 unknown`: number 0 reads as older than every real build, and the guide treats it as a version it can't check. Finder's Get Info shows the version.
+
+Updating replaces only the app. The block list, removal requests and pairing stay in `~/Library/Application Support/Clearpath`, which no build or install step touches; only Leave Clearpath deletes it. The app creates that folder whenever it is missing, including while it runs, so a folder deleted by hand and put back later loses to the new, empty one ([DEPLOY.md](DEPLOY.md#update-an-installed-clearpath)).
+
+**Quit Clearpath** at the bottom of the menu-bar panel, and ⌘Q while the panel or a Clearpath window is focused, quit the app. Hiding Quit would protect nothing, since the user can stop Clearpath in [other ways](#known-limits).
+
 **Leave Clearpath** asks for a typed sentence and a 60-second wait. It reads the pairing, then moves the app to the Trash first, so a failure removes nothing and tells no one. Once the app is in the Trash, it stops check-ins, waiting for one already being sent, closes the block list and, while paired, sends the partner service its [uninstall notice](#partners). That comes before the cleanup because the cleanup deletes `pairing.json`. The notice is one attempt with the partner client's 5-second timeout and is never retried. Whatever its result, the cleanup goes ahead:
 
 1. unregisters the login item;

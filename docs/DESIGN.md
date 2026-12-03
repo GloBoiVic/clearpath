@@ -37,7 +37,7 @@ components:
 
 Clearpath feels quiet, familiar and reassuring. The menu-bar panel takes its status rows from Control Center. Setup and settings use the labeled groups found in System Settings. Follow the Mac’s light or dark appearance and accent preference. The hex pairs above are solid reference colors. Use native semantic colors, popover material, button styling and system accessibility settings at runtime.
 
-Use the system font throughout. Give the protection headline semibold weight and secondary values regular weight. Start the popover at 320 pt wide with 16 pt side insets. Use 8 pt between a symbol and its label and 12 pt between groups. Allow long status text to wrap. Use the system popover shadow and one separator between status and actions.
+Use the system font throughout. Give the protection headline semibold weight and secondary values regular weight. Start the popover at 320 pt wide with 16 pt side insets. Use 8 pt between a symbol and its label and 12 pt between groups. Allow long status text to wrap. Use the system popover shadow, one separator between status and actions, and one above **Quit Clearpath**.
 
 ## App icon
 
@@ -47,7 +47,7 @@ The Finder icon uses a white shield with a winding blue path on a rounded blue t
 
 The menu-bar mark is a monochrome path inside a shield when protection is on, and an empty shield with **!** when it isn't (**?** while the first checks run). Give it an accessibility label with the headline. The panel opens with **Clearpath**, then **Protection is on** with a green check when every open supported browser is being checked and the community list has loaded. Otherwise it shows **Protection is incomplete** in orange, or **Checking protection…** at launch. Problems the browser rows don't show appear as secondary text below the headline, for example **Firefox is open, and Clearpath can’t check it.**
 
-Below the headline come one status row each for **Safari**, **Chrome** and **Brave**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. Place **Block a site** directly below the divider, followed by **Blocked sites**, **Partners**, **Set up protection** and, when running from Applications, **Leave Clearpath**.
+Below the headline come one status row each for **Safari**, **Chrome** and **Brave**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. Place **Block a site** directly below the divider, followed by **Blocked sites**, **Partners**, **Set up protection** and, when running from Applications, **Leave Clearpath**. A second divider separates **Quit Clearpath**, the last row, with a power symbol and a trailing secondary **⌘Q**. It has no chevron, since it opens nothing. ⌘Q also quits while the panel or a Clearpath window is focused.
 
 The panel opens just below the menu bar with its left edge at the shield, so it extends to the right. When there is no room on the right, it flips so its right edge meets the shield's right edge, and it always stays on the icon's screen. It has no arrow and uses the popover material. Clicking outside it or pressing Escape closes it.
 
@@ -129,4 +129,5 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | Setup Partners section, solo warning and acknowledgement, partner change and removal controls, and partner-change and partner-removal email copy, as written above and in `clearpath/partner-copy.json` | Finishes setup with or without a partner and changes or removes an accepted partner through approval |
 | Panel opens below the menu bar, extending right from the shield, and flips left near the screen edge | Opens beside the shield rather than straight down, without covering the menu bar |
 | Settings windows close with Cmd-W, not Escape, and Escape is silent | Follows the Mac convention and avoids losing half-typed text |
+| A visible **Quit Clearpath** row at the bottom of the panel | Hiding Quit protects nothing, since the user can stop Clearpath in other ways, and an owner who can't find Quit can't update the app safely |
 | Browser status rows, **Protection is incomplete**, the problem lines in `native/Sources/ClearpathBrowser/Protection.swift`, the setup sections and the Leave Clearpath text above | Status for browser automation says per browser what is protected and how to fix what isn't |

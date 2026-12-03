@@ -11,6 +11,16 @@ mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$bin/Clearpath" "$bundle/Contents/MacOS/"
 cp app/AppIcon.icns app/blocked.html clearpath/partner-copy.json "$bundle/Contents/Resources/"
 cp app/Info.plist "$bundle/Contents/Info.plist"
+# Each build gets its own version: the base in app/Info.plist, then a build number that grows
+# with every commit (scripts/build-version.sh). ClearpathCommit names the exact commit.
+plist="$bundle/Contents/Info.plist"
+version="$(scripts/build-version.sh)"
+build="${version%% *}"
+commit="${version#* }"
+base="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $base.$build" -c "Set :CFBundleVersion $build" \
+  -c "Add :ClearpathCommit string $commit" "$plist"
+echo "Clearpath $base.$build ($commit)"
 codesign --force --sign - "$bundle"
 codesign --verify --strict --deep "$bundle"
 case "${1:-}" in

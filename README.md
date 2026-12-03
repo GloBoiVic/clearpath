@@ -21,6 +21,7 @@ This builds `artifacts/Clearpath.app`, ad-hoc signed, and changes nothing else. 
 - **Block a site** adds a domain and its subdomains at once. **Blocked sites** lists your blocks, the active community rules and pending removals. A removal applies seven days after you request it, or, once Clearpath is paired with a partner service, when a partner approves it or seven days pass with no answer.
 - The community list is [HaGeZi's NSFW list](https://github.com/hagezi/dns-blocklists), downloaded once a week. Reddit, X and Tumblr stay open unless you block them.
 - **Partners** connects Clearpath once to your partner service with its pairing code, then invites a primary and a backup partner by email and asks to change an accepted one. Partner status never changes the shield.
+- **Quit Clearpath**, at the bottom of the menu, quits it. It opens again at the next login.
 - **Leave Clearpath** removes the app, its login item, its block list and its Automation permissions after a typed sentence and a 60-second wait. It needs no administrator password. Once paired, it tells your partner service, which emails any partners you have that Clearpath was removed.
 
 Your block list is in `~/Library/Application Support/Clearpath`.

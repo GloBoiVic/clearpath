@@ -367,6 +367,40 @@ The backup holds the owner key and your partners' addresses, so treat it like a 
 
 Pair only once Parts 1 and 2 have passed. Pairing is permanent: Clearpath never lets the app pair with a different address.
 
+### Check which Clearpath you have
+
+Pairing needs a Clearpath built from the same commit you installed on the service (step 18), or later. An older Clearpath may have no **Partners** item in its menu.
+
+1. On your Mac, in a full clone of the repository (not one made with `--depth`), get that commit and build it, with your commit in place of `PASTE-THE-SHA`:
+
+   ```bash
+   git fetch origin
+   git checkout PASTE-THE-SHA
+   ./build.sh --build-only
+   ```
+
+   Its last lines say the version and the commit, in the form `Clearpath 0.2.<number> (<commit>)`. The commit is the first 12 characters of the SHA you pasted.
+2. If it says `Clearpath 0.2.0 (unknown)`, the build couldn't count the commits, because the clone is shallow or isn't a git clone. Its version can't be compared with anything: make a full clone with `git clone`, then go back to 1.
+3. In Finder, open Applications, select **Clearpath** and choose **File → Get Info**. Compare **Version** with the one the build printed.
+   - The same version: Clearpath is up to date. Go on to [Pair](#pair).
+   - A lower version, plain **0.2** (every build before versions were numbered) or **0.2.0** (a build that couldn't be numbered): update it first, below.
+   - A higher version: the installed app was built from a different commit than the service, for example a newer `main` or another branch. Update it to the build you just made, below, so the app and the service match.
+   - No Clearpath in Applications: open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window.
+
+### Update an installed Clearpath
+
+Your own blocks and, once paired, the pairing live in `~/Library/Application Support/Clearpath`, not in the app. Replacing the app keeps them.
+
+**Never delete, move or rename `~/Library/Application Support/Clearpath`**, not even to put it back later. While Clearpath is running it makes a new, empty folder within seconds, and putting the old one back then replaces or duplicates it. Your own blocks and the pairing are lost. If it has already happened, quit Clearpath, then put the folder back and choose **Replace** when Finder asks: that replaces the new, empty folder with yours. **Keep Both** leaves your blocks in a folder Clearpath never reads.
+
+1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
+2. In Applications, move the old **Clearpath** to the Trash. If you drag the new app in while the old one is still there, or still running, macOS refuses it.
+3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window. Clearpath reopens from Applications.
+4. A build you made yourself isn't notarized, so macOS may refuse to open it the first time. Right after opening the build you just made, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** beside the line about Clearpath, then confirm. Only do this for the Clearpath you built from `artifacts/`, never for an app you don't recognise.
+5. Check that **Version** in Get Info is the new one, and that **Blocked sites** still lists your own blocks.
+
+### Pair
+
 1. In the SSH window:
 
    ```bash
@@ -377,7 +411,12 @@ Pair only once Parts 1 and 2 have passed. Pairing is permanent: Clearpath never 
 3. In Clearpath on your Mac, open **Partners**, paste the code and click **Connect**.
 4. Clear the line from the SSH window: run `clear`, then close the window.
 
-You should see the partner slots in **Partners**, with no warning that email isn't going out.
+**What success looks like.** The window is titled **Partner settings**, and the **Pairing code** field is gone for good. It has a **Primary partner** and a **Backup partner** section. Each shows **No invitation**, an empty **Email** field and a greyed-out **Send invitation**, which turns on once you type an address. The backup section says **A backup partner is strongly recommended.** There is no **Partner email isn’t going out** warning and no **Partner service unavailable**.
+
+If it doesn't look like that:
+
+- **A line under the pairing code** (the code isn't valid, was refused, or the service couldn't be reached): nothing was saved. Check the service with `sudo clearpath-admin status` (step 21), then paste the code and click **Connect** again.
+- **Partner service unavailable**: the pairing was saved, but Clearpath can't reach the service right now or can't read its pairing. Don't pair again, since the code field doesn't come back. Check the service with `sudo clearpath-admin status`, then click **Refresh**.
 
 ## Part 4: Check everything with addresses you own
 
