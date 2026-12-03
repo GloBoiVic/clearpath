@@ -10,6 +10,7 @@ struct Panel: View {
     let openPartners: () -> Void
     let openSetup: () -> Void
     let openUninstall: () -> Void
+    let quit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -39,6 +40,15 @@ struct Panel: View {
             if SetupInstaller.runningFromApplications {
                 destination("Leave Clearpath", icon: "rectangle.portrait.and.arrow.right", action: openUninstall)
             }
+            Divider()
+            Button(action: quit) {
+                HStack(spacing: 8) {
+                    Image(systemName: "power").frame(width: 18).foregroundStyle(.secondary)
+                    Text("Quit Clearpath")
+                    Spacer()
+                    Text("⌘Q").foregroundStyle(.secondary).accessibilityHidden(true)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
         }
         .padding(16)
         .frame(width: 320)

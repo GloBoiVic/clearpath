@@ -371,6 +371,11 @@ class AdminBackupTests(TemporaryState):
     def user(self):
         return subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
 
+    def test_status_says_a_backup_is_one_hour_old_in_the_singular(self):
+        code, output, _ = self.run_admin("for h in 0 1 2 36; do hours_old $h; done", None)
+        self.assertEqual((code, output.splitlines()),
+                         (0, ["0 hours old", "1 hour old", "2 hours old", "36 hours old"]))
+
     def test_backup_says_the_server_copy_cannot_be_downloaded(self):
         saved = f"{self.backups}/clearpath-20260101T000000Z.tar.gz"
         code, output, _ = self.run_admin("backup", self.user())

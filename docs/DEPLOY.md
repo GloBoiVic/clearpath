@@ -367,6 +367,30 @@ The backup holds the owner key and your partners' addresses, so treat it like a 
 
 Pair only once Parts 1 and 2 have passed. Pairing is permanent: Clearpath never lets the app pair with a different address.
 
+### Check which Clearpath you have
+
+Pairing needs a Clearpath built from the same commit you installed on the service (step 18), or later. An older Clearpath may have no **Partners** item in its menu.
+
+1. On your Mac, build Clearpath from that commit with `./build.sh --build-only`. Its last lines say the version, for example `Clearpath 0.2.58 (ceaaa3272e56)`.
+2. In Finder, open Applications, select **Clearpath** and choose **File → Get Info**. Compare **Version** with the one the build printed.
+   - The same version: Clearpath is up to date. Go on to [Pair](#pair).
+   - A lower version, or plain **0.2**, which every build had before versions were numbered: update it first, below.
+   - No Clearpath in Applications: open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window.
+
+### Update an installed Clearpath
+
+Your own blocks and, once paired, the pairing live in `~/Library/Application Support/Clearpath`, not in the app. Replacing the app keeps them.
+
+**Never delete, move or rename `~/Library/Application Support/Clearpath`**, not even to put it back later. While Clearpath is running it makes a new, empty folder within seconds, and putting the old one back then replaces or duplicates it. Your own blocks and the pairing are lost. If it has already happened, quit Clearpath before you put the folder back.
+
+1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
+2. In Applications, move the old **Clearpath** to the Trash. If you drag the new app in while the old one is still there, or still running, macOS refuses it.
+3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window. Clearpath reopens from Applications.
+4. A build you made yourself isn't notarized, so macOS may refuse to open it the first time. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** beside the line about Clearpath, then confirm.
+5. Check that **Version** in Get Info is the new one, and that **Blocked sites** still lists your own blocks.
+
+### Pair
+
 1. In the SSH window:
 
    ```bash
@@ -377,7 +401,9 @@ Pair only once Parts 1 and 2 have passed. Pairing is permanent: Clearpath never 
 3. In Clearpath on your Mac, open **Partners**, paste the code and click **Connect**.
 4. Clear the line from the SSH window: run `clear`, then close the window.
 
-You should see the partner slots in **Partners**, with no warning that email isn't going out.
+**What success looks like.** The window is titled **Partner settings**, and the **Pairing code** field is gone for good. It has a **Primary partner** and a **Backup partner** section. Each shows **No invitation**, an empty **Email** field and a greyed-out **Send invitation**, which turns on once you type an address. The backup section says **A backup partner is strongly recommended.** There is no **Partner email isn’t going out** warning and no **Partner service unavailable**.
+
+If the window shows **Partner service unavailable** or a line under the pairing code instead, nothing was saved: check the service with `sudo clearpath-admin status` (step 21) and try again.
 
 ## Part 4: Check everything with addresses you own
 

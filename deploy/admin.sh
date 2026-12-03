@@ -189,6 +189,10 @@ pairing_code() {
         --state-dir "$STATE" --public-origin "$(origin)")
 }
 
+hours_old() {
+    if (( $1 == 1 )); then echo "1 hour old"; else echo "$1 hours old"; fi
+}
+
 status() {
     local latest age
     echo "Service:  $(systemctl is-active clearpath.service || true)"
@@ -198,7 +202,7 @@ status() {
     latest=$(find "$BACKUPS" -maxdepth 1 -name 'clearpath-*.tar.gz' -type f 2>/dev/null | sort | tail -n 1) || true
     if [[ -n $latest ]]; then
         age=$(( ($(date +%s) - $(stat -c %Y "$latest")) / 3600 ))
-        echo "Backup:   $latest, $age hours old"
+        echo "Backup:   $latest, $(hours_old "$age")"
         if (( age > 36 )); then
             echo "          The nightly backup is failing. See: sudo journalctl -u clearpath-backup -n 20"
         fi
