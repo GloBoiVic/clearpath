@@ -298,6 +298,17 @@ class Pairing:
         except (OSError, sqlite3.Error):
             pass  # The notice is recorded. The service loop retries the durable outbox.
 
+    def quit(self):
+        """The user quit Clearpath. The first notice since the last check-in emails the accepted
+        partners at once."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self.check_ins.quit(db)
+        try:
+            self.check_ins.deliver()
+        except (OSError, sqlite3.Error):
+            pass  # The notice is recorded. The service loop retries the durable outbox.
+
     def accept(self, role, token):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -564,6 +575,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/uninstall":
             self.submit_uninstall()
             return
+        if self.path == "/quit":
+            self.submit_quit()
+            return
         role = self.role("/partners/")
         if role:
             self.submit_invite(role)
@@ -632,6 +646,21 @@ class Handler(BaseHTTPRequestHandler):
             # The notice carries nothing: arriving says Clearpath is being uninstalled.
             self.json_form(set())
             self.server.pairing.uninstalled()
+        except ValueError:
+            self.respond(HTTPStatus.BAD_REQUEST)
+        except sqlite3.Error:
+            self.respond(HTTPStatus.SERVICE_UNAVAILABLE)
+        else:
+            self.respond(HTTPStatus.NO_CONTENT)
+
+    def submit_quit(self):
+        if not self.owner():
+            self.respond(HTTPStatus.UNAUTHORIZED)
+            return
+        try:
+            # The notice carries nothing: arriving says the user quit Clearpath.
+            self.json_form(set())
+            self.server.pairing.quit()
         except ValueError:
             self.respond(HTTPStatus.BAD_REQUEST)
         except sqlite3.Error:

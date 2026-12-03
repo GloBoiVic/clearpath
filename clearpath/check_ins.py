@@ -1,4 +1,4 @@
-"""Status-only check-ins, the partner alerts they drive, the weekly note and the uninstall notice.
+"""Status-only check-ins, the partner alerts they drive, the weekly note, and the quit and uninstall notices.
 
 A check-in says that Clearpath is running, by arriving, and whether protection is complete.
 """
@@ -18,6 +18,7 @@ KINDS = {
     "weekly": ("weeklyNote", "checkedIn"),
     "weekly-missed": ("weeklyNote", "notCheckedIn"),
     "uninstalled": ("uninstalled", "body"),
+    "quit": ("quit", "body"),
 }
 
 
@@ -56,6 +57,9 @@ class CheckIns:
                 # When Leave Clearpath said Clearpath was uninstalled. Until the next check-in, the
                 # service expects none and sends no alerts or weekly notes.
                 "uninstalled_at": "REAL",
+                # When the user last quit Clearpath, if no check-in has arrived since. Until one
+                # does, a repeated quit notice emails nobody again.
+                "quit_at": "REAL",
             })
             self.add_columns(db, "check_in_mail", {"kind": self.KIND})
             self.allow_every_kind(db)
@@ -122,8 +126,10 @@ class CheckIns:
             db.execute("""
                 UPDATE check_in SET week_started = CASE WHEN uninstalled_at IS NULL THEN week_started ELSE ? END
             """, (now,))
-            db.execute("UPDATE check_in SET revision = ?, last_received = ?, alerted = 0, uninstalled_at = NULL",
-                       (str(uuid4()), now))
+            db.execute("""
+                UPDATE check_in SET revision = ?, last_received = ?, alerted = 0, uninstalled_at = NULL,
+                    quit_at = NULL
+            """, (str(uuid4()), now))
             if complete:
                 # Complete protection ends the stretch, so the next one can alert again.
                 db.execute("UPDATE check_in SET incomplete_since = NULL, incomplete_alerted = 0")
@@ -201,6 +207,20 @@ class CheckIns:
                 incomplete_since = NULL, incomplete_alerted = 0
         """, (self.clock(), str(uuid4())))
         self.queue(db, "uninstalled")
+        return True
+
+    def quit(self, db):
+        """The user quit Clearpath. Emails the accepted partners at once, unless a quit since the
+        last check-in already did or Clearpath was uninstalled. Returns whether it queued the notice.
+
+        Nothing else changes: the missed-check-in alert still follows 24 hours after the last check-in,
+        and no email says Clearpath opened again.
+        """
+        quit_at, uninstalled_at = db.execute("SELECT quit_at, uninstalled_at FROM check_in").fetchone()
+        if quit_at is not None or uninstalled_at is not None:
+            return False
+        db.execute("UPDATE check_in SET quit_at = ?", (self.clock(),))
+        self.queue(db, "quit")
         return True
 
     def advance(self):

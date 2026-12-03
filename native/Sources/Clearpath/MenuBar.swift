@@ -52,6 +52,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var panel: MenuBarPanel!
     private var hosting: NSHostingView<Panel>!
     private var windows: [String: NSWindow] = [:]
+    /// When macOS last announced a logout, restart or shutdown.
+    private var poweringOffSince: ContinuousClock.Instant?
+    private var quitStarted = false
+    private var quitAnswered = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         siteBlocks.onPolicyChange = { [unowned self] in protection.reloadPolicy() }
@@ -108,12 +112,44 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         protection.onChange = { [weak self] in self?.protectionStateChanged() }
         protectionStateChanged()
         protection.start()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poweringOffSince = .now }
+        }
         partners.onPaired = { [unowned self] in Task { await checkIns.checkIn() } }
         checkIns.start()
         Task { await siteBlocks.refreshRequests() }
         if !SetupInstaller.runningFromApplications || ProcessInfo.processInfo.arguments.contains(SetupInstaller.continuation) {
             showSetup()
         }
+    }
+
+    /// A quit the user chooses tells the partner service first (see `Quitting`). Quitting waits for
+    /// one attempt of at most `QuitNotice.limit`, and a deadline answers in case anything holds it up.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !quitStarted else { return .terminateCancel }
+        guard Quitting.notifies(quitReason: Quitting.quitReason, poweringOffSince: poweringOffSince,
+                                now: .now, quietly: Quitting.quietly) else { return .terminateNow }
+        quitStarted = true
+        panel?.orderOut(nil)
+        // No check-in follows the notice.
+        checkIns.halt()
+        let store = protection.store
+        Task {
+            _ = await Quitting.send(store: store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
+            answerQuit()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(5)) { [weak self] in
+            MainActor.assumeIsolated { self?.answerQuit() }
+        }
+        return .terminateLater
+    }
+
+    private func answerQuit() {
+        guard !quitAnswered else { return }
+        quitAnswered = true
+        NSApp.reply(toApplicationShouldTerminate: true)
     }
 
     private func showSetup() {

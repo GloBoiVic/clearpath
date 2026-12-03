@@ -379,12 +379,12 @@ Pairing needs a Clearpath built from the same commit you installed on the servic
    ./build.sh --build-only
    ```
 
-   Its last lines say the version and the commit, in the form `Clearpath 0.2.<number> (<commit>)`. The commit is the first 12 characters of the SHA you pasted.
+   Its last lines say the version and the commit, in the form `Clearpath 0.2.<number> (<commit>)`. The commit is the first 12 characters of the SHA you pasted. When you're done with that build, run `git checkout main` to put the clone back on `main`.
 2. If it says `Clearpath 0.2.0 (unknown)`, the build couldn't count the commits, because the clone is shallow or isn't a git clone. Its version can't be compared with anything: make a full clone with `git clone`, then go back to 1.
 3. In Finder, open Applications, select **Clearpath** and choose **File → Get Info**. Compare **Version** with the one the build printed.
    - The same version: Clearpath is up to date. Go on to [Pair](#pair).
    - A lower version, plain **0.2** (every build before versions were numbered) or **0.2.0** (a build that couldn't be numbered): update it first, below.
-   - A higher version: the installed app was built from a different commit than the service, for example a newer `main` or another branch. Update it to the build you just made, below, so the app and the service match.
+   - A higher version: the installed app was built from a later commit than the service, for example a newer `main` or a branch. It may expect service features this service doesn't have yet. Either update the service to that later commit first (docs/RUNBOOK.md → Update), or replace the app with the build you just made, below. Going back to an older app is safe only while the block list's format is unchanged, which it has been since the partner feature; a release that changes it says so.
    - No Clearpath in Applications: open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window.
 
 ### Update an installed Clearpath
@@ -393,7 +393,7 @@ Your own blocks and, once paired, the pairing live in `~/Library/Application Sup
 
 **Never delete, move or rename `~/Library/Application Support/Clearpath`**, not even to put it back later. While Clearpath is running it makes a new, empty folder within seconds, and putting the old one back then replaces or duplicates it. Your own blocks and the pairing are lost. If it has already happened, quit Clearpath, then put the folder back and choose **Replace** when Finder asks: that replaces the new, empty folder with yours. **Keep Both** leaves your blocks in a folder Clearpath never reads.
 
-1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
+1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. Once you're paired and a partner has accepted, quitting emails your partners **Clearpath was quit**, so tell them beforehand that you're updating. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
 2. In Applications, move the old **Clearpath** to the Trash. If you drag the new app in while the old one is still there, or still running, macOS refuses it.
 3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window. Clearpath reopens from Applications.
 4. A build you made yourself isn't notarized, so macOS may refuse to open it the first time. Right after opening the build you just made, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** beside the line about Clearpath, then confirm. Only do this for the Clearpath you built from `artifacts/`, never for an app you don't recognise.
@@ -431,7 +431,8 @@ Some checks take real time, up to seven days, so start them together and tick th
 | Approve | Block `example.com`, then ask to remove it. Approve from one of the emails. | The block is removed. |
 | Deny | Block `example.net`, ask to remove it, and deny. | The block stays, and the request closes. |
 | Timeout | Block `example.org`, ask to remove it, and answer neither email. | After seven days, the block is removed and both partners get a notice. |
-| Missed check-in | Quit Clearpath for 25 hours. | Both partners get a missed check-in alert. Reopen Clearpath afterwards. |
+| Quit notice | Click **Quit Clearpath** in the menu. Reopen Clearpath from Applications a few minutes later. | Both partners get **Clearpath was quit** within a minute or two, and nothing when it reopens. |
+| Missed check-in | Quit Clearpath for 25 hours. | Both partners get **Clearpath was quit** at once, then a missed check-in alert about 24 hours after the last check-in. Reopen Clearpath afterwards. |
 | Incomplete protection | Leave Clearpath running with protection incomplete for 25 hours, for example with Firefox open. | Both partners get an incomplete-protection alert. |
 | Weekly note | Wait a week from acceptance. | Both partners get the weekly note. |
 | Restart | While the `example.org` request is waiting, run `sudo systemctl restart clearpath`, and on another day `sudo reboot`. | The request, its links and the partner list are unchanged. |

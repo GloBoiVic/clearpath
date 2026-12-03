@@ -41,6 +41,8 @@ enum SetupInstaller {
             configuration.arguments = [continuation]
             _ = try await NSWorkspace.shared.openApplication(at: destination, configuration: configuration)
         }
+        // The copy in Applications carries on, so this isn't the user quitting Clearpath.
+        Quitting.quietly = true
         NSApp.terminate(nil)
     }
 

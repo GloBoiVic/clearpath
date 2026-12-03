@@ -82,6 +82,8 @@ struct UninstallView: View {
                 .compactMap { $0 }.joined(separator: " ")
             alert.addButton(withTitle: "Done")
             alert.runModal()
+            // The service already has the uninstall notice.
+            Quitting.quietly = true
             NSApp.terminate(nil)
         }
     }

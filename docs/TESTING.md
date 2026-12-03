@@ -167,6 +167,17 @@ Required for changes to check-ins and the email they drive. It uses the loopback
 4. Open the app again. Its check-in at start reports incomplete protection, and the incomplete-protection alert reaches the outbox.
 5. Move the offset past seven days and check the weekly note. Check that the mail and the app's log hold no tab address, site name or owner key.
 
+## Quitting with a partner in the VM
+
+Required for changes to the quit notice or to how Clearpath quits. Use the loopback build and the fixture service and mail sink from [Partner removals in the VM](#partner-removals-in-the-vm), with a synthetic primary partner accepted with `curl`, and check that a check-in arrived (`last_received` in `pairing.sqlite3`).
+
+1. **Quit Clearpath.** Click **Quit Clearpath** in the panel. Clearpath is gone within a few seconds, and `/tmp/<state>/mail/check-in-*/primary.eml` says **Clearpath was quit**. Reopen it from Applications: after its check-in, no new check-in email.
+2. **⌘Q.** Open the panel, press ⌘Q: a second **Clearpath was quit**.
+3. **Not paired.** With the shipping build, unpaired, Quit Clearpath quits at once.
+4. **Service unreachable.** Stop the service, then Quit Clearpath: it quits within about 5 seconds. Start the service again and move the clock 25 hours past the last check-in: the missed-check-in alert reaches the outbox.
+5. **Logout.** Reopen Clearpath, let it check in, then log out of the guest and back in: no **Clearpath was quit** is added, and Clearpath opens again at login.
+6. Check the panel's **Quit Clearpath** row in light and dark, and that `log show --predicate 'process == "Clearpath"'` holds no owner key.
+
 ## Leaving with a partner in the VM
 
 Required for changes to Leave Clearpath's uninstall notice. Use the loopback build and the fixture service and mail sink from [Partner removals in the VM](#partner-removals-in-the-vm). Each path installs the loopback build fresh from the share with **Move to Applications**, and ends with [Browser blocking in the VM](#browser-blocking-in-the-vm) step 7: nothing of Clearpath is left.

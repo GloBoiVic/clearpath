@@ -483,3 +483,108 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.uninstall(), 204)
         self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
         self.assertFalse((self.mail / removal).exists())
+
+    def quit(self, body=None, *, owner=True):
+        """POST /quit: the user quit Clearpath, so the accepted partners hear at once."""
+        return self.request("/quit", {} if body is None else body, owner=owner)[0]
+
+    def test_a_quit_emails_the_accepted_partners_at_once_and_only_once_until_a_check_in(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(owner=False), 401)
+        for body in ({"quit": True}, {"reason": "user"}, []):
+            self.assertEqual(self.quit(body), 400, body)
+        self.assertEqual(self.request("/quit")[0], 404)
+        self.assertEqual(self.alerts(), [])
+
+        self.assertEqual(self.quit(), 204)
+        notices = self.alerts()
+        self.assertCountEqual([mail["To"] for mail in notices], ["primary@example.test", "backup@example.test"])
+        for mail in notices:
+            self.assertEqual(mail["Subject"], "Clearpath was quit")
+            content = mail.get_content()
+            self.assertIn("It normally opens again at the next login.", content)
+            self.assertIn("check in with the person you support", content)
+        # A repeat before the next check-in, such as a replay, tells nobody again.
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 2})
+
+        # Reopening checks in, and nobody is emailed about that.
+        self.now += 8 * 60 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 2})
+        # The next quit is told again.
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 4})
+
+    def test_the_missed_check_in_alert_still_follows_24_hours_after_the_last_check_in(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.now += 60 * 60
+        self.assertEqual(self.quit(), 204)
+        self.now += DAY - 60 * 60 - 1
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1})
+        self.now += 1
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath hasn't checked in": 1})
+
+    def test_a_quit_emails_nobody_without_an_accepted_partner_or_after_an_uninstall(self):
+        self.invite("primary")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.alerts(), [])
+        self.accept("primary")
+        self.assertEqual(self.alerts(), [])
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.request("/uninstall", {})[0], 204)
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
+
+    def test_a_database_from_before_the_quit_notice_keeps_its_data_and_queued_mail(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.stop()
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
+            last_received, revision = db.execute("SELECT last_received, revision FROM check_in").fetchone()
+            # check_in without quit_at, and check_in_mail as it was before the quit notice, with a
+            # weekly note waiting.
+            db.execute("ALTER TABLE check_in RENAME TO check_in_now")
+            db.execute("""
+                CREATE TABLE check_in (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    revision TEXT NOT NULL,
+                    last_received REAL,
+                    first_partner_since REAL,
+                    alerted INTEGER NOT NULL DEFAULT 0 CHECK (alerted IN (0, 1)),
+                    incomplete_since REAL,
+                    incomplete_alerted INTEGER NOT NULL DEFAULT 0 CHECK (incomplete_alerted IN (0, 1)),
+                    week_started REAL,
+                    uninstalled_at REAL
+                )
+            """)
+            db.execute("""
+                INSERT INTO check_in SELECT singleton, revision, last_received, first_partner_since, alerted,
+                    incomplete_since, incomplete_alerted, week_started, uninstalled_at FROM check_in_now
+            """)
+            db.execute("DROP TABLE check_in_now")
+            db.execute("DROP TABLE check_in_mail")
+            db.execute("""
+                CREATE TABLE check_in_mail (
+                    window TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
+                    email TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'missed'
+                        CHECK (kind IN ('missed', 'incomplete', 'weekly', 'weekly-missed', 'uninstalled')),
+                    PRIMARY KEY (window, role)
+                )
+            """)
+            db.execute("INSERT INTO check_in_mail VALUES ('5f0c6c8e-2a8a-4c47-9d0b-2a0bbd3c3f1e', 'primary',"
+                       " 'primary@example.test', 'weekly')")
+        self.start(automatic=False)
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT last_received, revision, quit_at FROM check_in").fetchone(),
+                             (last_received, revision, None))
+        self.assertEqual(self.subjects(), {"Clearpath weekly note": 1})
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath weekly note": 1, "Clearpath was quit": 1})
+        slots = json.loads(self.request("/partners")[1])
+        self.assertEqual(slots["primary"]["status"], "accepted")
