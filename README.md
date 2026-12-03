@@ -1,6 +1,6 @@
 # Clearpath
 
-Clearpath is a free, open-source macOS menu-bar app that blocks adult websites in Safari, Chrome and Brave, without spyware. It reads each open tab's address through Apple Events and sends a tab on a blocked site to a page bundled with the app. Addresses stay in memory for one check and are never saved or sent. Clearpath changes nothing in the Mac's networking, so VPNs, Tailscale, Docker and private browsing keep working.
+Clearpath is a free, open-source macOS menu-bar app that blocks adult websites in Safari, Chrome, Brave, Edge and Vivaldi, without spyware. It reads each open tab's address through Apple Events and sends a tab on a blocked site to a page bundled with the app. Addresses stay in memory for one check and are never saved or sent. Clearpath changes nothing in the Mac's networking, so VPNs, Tailscale, Docker and private browsing keep working.
 
 See the [product brief](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md) and the [design](docs/DESIGN.md).
 
@@ -16,7 +16,7 @@ This builds `artifacts/Clearpath.app`, ad-hoc signed, and changes nothing else. 
 
 ## Use
 
-- **Set up protection** moves Clearpath to Applications, turns on open at login, and asks macOS to let Clearpath check Safari, Chrome and Brave. macOS asks once per browser while that browser is open.
+- **Set up protection** moves Clearpath to Applications, turns on open at login, and asks macOS to let Clearpath check Safari, Chrome, Brave, Edge and Vivaldi. macOS asks once per browser while that browser is open.
 - The shield shows **Protection is on** when every open supported browser is being checked and the community blocklist has loaded. Otherwise it says what's missing, such as a browser that needs permission or an open browser Clearpath can't check, like Firefox.
 - **Block a site** adds a domain and its subdomains at once. **Blocked sites** lists your blocks, the active community rules and pending removals. A removal applies seven days after you request it, or, once Clearpath is paired with a partner service, when a partner approves it or seven days pass with no answer.
 - The community list is [HaGeZi's NSFW list](https://github.com/hagezi/dns-blocklists), downloaded once a week. Reddit, X and Tumblr stay open unless you block them.

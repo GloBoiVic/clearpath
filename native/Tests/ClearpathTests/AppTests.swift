@@ -62,6 +62,7 @@ final class CheckInContentTests: XCTestCase {
             [.denied(Browser.supported[0])],
             [.notChecking(Browser.supported[0], "it stopped answering")],
             [.unsupported("Firefox")],
+            [.browsersUnknown],
             [.communityListMissing],
             [.blockListUnreadable],
             [.appIncomplete],

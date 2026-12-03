@@ -1,6 +1,6 @@
 # Clearpath
 
-A free, open-source macOS app that blocks adult and NSFW websites in Safari, Chrome and Brave, without spyware.
+A free, open-source macOS app that blocks adult and NSFW websites in Safari, Chrome, Brave, Edge and Vivaldi, without spyware.
 
 ## Mission
 
@@ -29,7 +29,7 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 - Mixed sites that expose NSFW content (Reddit, X, Tumblr) stay open by default and are one click away from the user's block list, as are other search engines (Brave Search, Startpage).
 - A blocked tab goes to a page bundled with the app that says **Blocked by Clearpath**. The page carries nothing about the blocked address.
 
-**Browsers.** Safari, Chrome and Brave, in normal and private windows. Firefox is out of the current scope. Brave's Tor windows are left as they are, and their protection is unverified. While a browser Clearpath can't check is open, the menu bar says protection is incomplete.
+**Browsers.** Safari, Chrome, Brave, Edge and Vivaldi, in normal and private windows, including Brave's Tor windows. Firefox is out of the current scope, and Arc and Opera stay unsupported. Any app macOS lists as able to open web addresses counts as a browser, except a short reviewed list of apps that only pass links on to a browser. While a browser Clearpath can't check is open, the menu bar says protection is incomplete. A browser that is installed but not open doesn't change the shield.
 
 **Status.** The menu-bar shield says **Protection is on** only when every open supported browser is being checked and the community list has loaded. Otherwise it names what is missing and how to fix it, such as a browser that needs Automation permission.
 

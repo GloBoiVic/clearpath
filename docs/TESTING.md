@@ -16,6 +16,7 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - the weekly community list against a loopback HTTP fixture: catch-up after missed weeks, downloading again when the block list lost it, and refusing malformed, oversized, older, redirected or implausible lists;
   - tab decisions, including a 150,000-name list;
   - snapshot parsing, the compiled browser scripts and redirect pacing;
+  - which apps are browsers Clearpath can't check, from fake Launch Services answers: supported browsers, unsupported ones, link forwarders, none, and an unreadable bundle or answer, which fails closed;
   - the stale-status check and the status report;
   - panel placement, the uninstall confirmation and the uninstall notice;
   - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
@@ -46,6 +47,7 @@ How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) mac
 | `vm-windowid APP [TITLE]` | guest | Print `ID X Y W H` for an app's front window, for `screencapture -l`. |
 | `vm-typepw` | guest | Type one line read from stdin. The text is never an argument and is never printed. |
 | `vm-ocr IMAGE` | host | Print each text line in a screenshot with its centre point. `--find TEXT` keeps matching lines. |
+| `vm-testbrowser install FOLDER` | guest | Write **Clearpath Test Browser.app**, a synthetic browser that registers for `http` and `https` and shows one empty window. Make it only in the guest: on any other Mac, Launch Services would list it as a browser. `--print-plist` prints its Info.plist. |
 | `partner-service-clock.py` | guest | Run the partner service with a clock moved forward by the seconds in `--offset-file`. Copy it next to the `clearpath` package. |
 
 `vm-click`, `vm-key` and `vm-typepw` accept `--dry-run`, which prints what they would do and posts nothing. `tests/test_vm_helpers.py` checks the helpers on the host with `--dry-run`, bad input and a synthetic image. It never posts an event. `vm-key` has no `[` or `,`: use `cmd+left` for Back and the app menu for Settings.
@@ -105,16 +107,16 @@ Use a lab folder `artifacts/<lab>` for the share and for evidence, and name the 
 
 Required for changes to browser automation, install, uninstall or permissions (`AGENTS.md` → Verification). Use synthetic blocks only: `example.org` and `example.net` are blocked through **Block a site**, and `example.com` is the allowed control. No adult site is visited, even though the community list is loaded.
 
-1. Build the app on the host with `./build.sh --build-only`, copy `artifacts/Clearpath.app` into the lab folder, and record `sw_vers` and the browser versions in the guest. Save `scutil --dns`.
+1. Build the app on the host with `./build.sh --build-only`, copy `artifacts/Clearpath.app` into the lab folder, and record `sw_vers` and the browser versions in the guest. Save `scutil --dns`. `clearpath-83-browsers` has no Edge or Vivaldi: when the plan names it, download each in the guest from its maker's site (`microsoft.com/edge`, `vivaldi.com`), install it into `/Applications` and open it once before Clearpath runs.
 2. Open the app from the share. Choose **Move to Applications**, and check that Clearpath reopens from Applications and **Open at login** turns on. Check that the community list loads (**Set up protection → Community blocklist**).
 3. Open each browser. Allow the Automation prompt as the plan names it, and check that the row reads **Protected**. In one browser, choose **Don't Allow** instead and check that the shield says protection is incomplete and offers **Open Settings…**. To allow it afterwards, turn it on in System Settings → Privacy & Security → Automation, or run `tccutil reset AppleEvents io.clearpath.Clearpath` in the guest and reopen Clearpath to be asked again. On macOS 27.2, System Settings sometimes opens on Login Items instead of Automation when it was already open, or right after a login item was added.
-4. Add `example.org` and `example.net` with **Block a site**. In a normal and a private window of each browser, check each of these:
+4. Add `example.org` and `example.net` with **Block a site**. In a normal and a private window of each browser, and in a Brave Tor window (**File → New Private Window with Tor**), check each of these:
    - a typed URL, a link click, Back and Forward, a new tab, and a subdomain;
    - a blocked tab in a background window and in a background browser;
    - each blocked case ends on the block page, and `example.com` stays open.
 5. Check status honesty:
    - quit a browser and the shield stays on;
-   - open an unsupported browser, if one is installed, and it shows incomplete;
+   - make the synthetic browser with `vm-testbrowser install ~/Applications` in the guest. While it is installed but not open, the shield stays on. Open it, and the panel says **Clearpath Test Browser is open, and Clearpath can’t check it.** Quit it, and the shield is on again;
    - edit `policy.json` to be invalid, and the shield says the list can't be read, then restore it.
 6. Request removal of `example.net` and check **Blocked sites** shows the date it applies. Re-add it and check the request is gone.
 7. Choose **Leave Clearpath**, type the sentence and wait 60 seconds. Check that:

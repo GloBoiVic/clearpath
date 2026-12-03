@@ -13,8 +13,10 @@ public struct Browser: Sendable, Hashable {
     public static let safari = Browser(name: "Safari", bundleIdentifier: "com.apple.Safari", family: .safari)
     public static let chrome = Browser(name: "Chrome", bundleIdentifier: "com.google.Chrome", family: .chromium)
     public static let brave = Browser(name: "Brave", bundleIdentifier: "com.brave.Browser", family: .chromium)
+    public static let edge = Browser(name: "Edge", bundleIdentifier: "com.microsoft.edgemac", family: .chromium)
+    public static let vivaldi = Browser(name: "Vivaldi", bundleIdentifier: "com.vivaldi.Vivaldi", family: .chromium)
 
-    public static let supported: [Browser] = [.safari, .chrome, .brave]
+    public static let supported: [Browser] = [.safari, .chrome, .brave, .edge, .vivaldi]
 
     /// The script for this browser. The bundle identifier is a fixed constant from the list above, the
     /// only value placed in the source; page URLs are passed to the handlers as parameters.
@@ -197,16 +199,16 @@ final class BrowserAdapter {
 }
 
 extension Browser {
-    /// Browsers Clearpath can't check. While one runs, Clearpath says protection is incomplete.
+    /// Browsers Clearpath can't check, with the names it shows. Any running app that macOS lists as
+    /// able to open web addresses is also unchecked (`BrowserDetection`); this list names the known
+    /// ones and catches them even if macOS doesn't list them.
     public static let unsupported: [String: String] = [
         "org.mozilla.firefox": "Firefox",
         "org.mozilla.firefoxdeveloperedition": "Firefox Developer Edition",
         "org.mozilla.nightly": "Firefox Nightly",
         "org.torproject.torbrowser": "Tor Browser",
-        "com.microsoft.edgemac": "Microsoft Edge",
         "company.thebrowser.Browser": "Arc",
         "com.operasoftware.Opera": "Opera",
-        "com.vivaldi.Vivaldi": "Vivaldi",
         "com.duckduckgo.macos.browser": "DuckDuckGo",
         "com.kagi.kagimacOS": "Orion",
         "app.zen-browser.zen": "Zen",
