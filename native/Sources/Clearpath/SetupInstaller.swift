@@ -46,6 +46,14 @@ enum SetupInstaller {
         NSApp.terminate(nil)
     }
 
+    /// Registers Clearpath to open at login if it isn't yet. Returns false when macOS refused.
+    @MainActor
+    static func registerLoginItem() -> Bool {
+        let service = loginItem
+        guard service.status == .notRegistered || service.status == .notFound else { return true }
+        do { try service.register(); return true } catch { return false }
+    }
+
     /// Copies this app into Applications as the signed-in user, then checks the copy is this exact build.
     /// Returns a sentence for the user when it couldn't.
     static func copyToApplications() -> String? {

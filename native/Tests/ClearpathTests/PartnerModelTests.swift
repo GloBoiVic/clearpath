@@ -82,23 +82,22 @@ final class PartnerModelTests: XCTestCase {
         model.code = try code()
         await model.pair()
 
-        model.email[.primary] = "primary@example.test"
-        await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]))
+        let sent = await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]), email: "primary@example.test")
+        XCTAssertTrue(sent)
         var primary = try XCTUnwrap(model.status?.slots[.primary])
         XCTAssertEqual(primary.status, .pending)
-        XCTAssertEqual(model.email[.primary], "primary@example.test")
 
-        model.email[.backup] = "not an address"
-        await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
+        let refused = await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]), email: "not an address")
+        XCTAssertFalse(refused)
         XCTAssertEqual(model.feedback, .invalidEmail)
         XCTAssertEqual(model.status?.slots[.backup]?.status, .empty)
 
         // A slot that changed since it was shown is a conflict, and what's shown stays.
         let stale = primary
-        model.email[.primary] = "replacement@example.test"
-        await model.submit(.primary, slot: stale)
+        await model.submit(.primary, slot: stale, email: "replacement@example.test")
         XCTAssertNil(model.feedback)
-        await model.submit(.primary, slot: stale)
+        let conflicted = await model.submit(.primary, slot: stale, email: "replacement@example.test")
+        XCTAssertFalse(conflicted)
         XCTAssertEqual(model.feedback, .conflict)
         XCTAssertNotNil(model.status)
 
@@ -107,10 +106,8 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertNil(model.feedback)
         primary = try XCTUnwrap(model.status?.slots[.primary])
         XCTAssertEqual(primary.status, .accepted)
-        XCTAssertEqual(model.email[.primary], "")
 
-        model.email[.primary] = "next@example.test"
-        await model.submit(.primary, slot: primary)
+        await model.submit(.primary, slot: primary, email: "next@example.test")
         XCTAssertEqual(model.status?.slots[.primary]?.change?.email, "next@example.test")
         XCTAssertEqual(model.status?.slots[.primary]?.change?.outcome, .pending)
     }
@@ -118,8 +115,7 @@ final class PartnerModelTests: XCTestCase {
     func test_requests_removal_of_an_accepted_partner() async throws {
         model.code = try code()
         await model.pair()
-        model.email[.backup] = "backup@example.test"
-        await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
+        await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]), email: "backup@example.test")
         // An unaccepted invitation isn't removed through approval.
         await model.remove(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
         XCTAssertNil(model.status?.slots[.backup]?.change)
@@ -164,7 +160,6 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .unavailable(.unavailableUnreachable))
         XCTAssertNil(model.status)
 
-        model.email[.primary] = "primary@example.test"
         await model.refresh()
         XCTAssertEqual(model.phase, .unavailable(.unavailableUnreachable))
     }
@@ -199,14 +194,21 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertNotNil(model.status)
     }
 
-    func test_typed_addresses_survive_a_reload_of_an_unchanged_slot() async throws {
+    func test_resends_a_pending_invitation_to_the_same_address() async throws {
         model.code = try code()
         await model.pair()
-        model.email[.backup] = "typed@example.test"
-        model.email[.primary] = "primary@example.test"
-        await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]))
+        await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]), email: "primary@example.test")
+        let pending = try XCTUnwrap(model.status?.slots[.primary])
+        let resent = await model.resend(.primary, slot: pending)
+        XCTAssertTrue(resent)
+        XCTAssertEqual(model.status?.slots[.primary]?.email, "primary@example.test")
         XCTAssertEqual(model.status?.slots[.primary]?.status, .pending)
-        XCTAssertEqual(model.email[.backup], "typed@example.test")
+        // The slot moved on, so resending what was shown before is a conflict.
+        let stale = await model.resend(.primary, slot: pending)
+        XCTAssertFalse(stale)
+        XCTAssertEqual(model.feedback, .conflict)
+        model.clearFeedback()
+        XCTAssertNil(model.feedback)
     }
 
     func test_a_cancelled_first_check_runs_again() async throws {

@@ -52,6 +52,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var panel: MenuBarPanel!
     private var hosting: NSHostingView<Panel>!
     private var windows: [String: NSWindow] = [:]
+    private var settings: SettingsWindowController?
     /// When macOS last announced a logout, restart or shutdown.
     private var poweringOffSince: ContinuousClock.Instant?
     private var quitStarted = false
@@ -71,10 +72,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             siteBlocks: siteBlocks,
             openBlockSite: { [unowned self] in show("block-site", "Block a site", BlockSiteView(model: siteBlocks)) },
             openBlockedSites: { [unowned self] in show("blocked-sites", "Blocked sites", BlockedSitesView(model: siteBlocks)) },
-            openPartners: { [unowned self] in
-                show("partner-settings", PartnerCopy.bundled?[.title] ?? "Partner settings", PartnerSettingsView(model: partners))
+            openPartners: { [unowned self] in showSettings(.partners) },
+            // Until Clearpath runs from Applications, setup is where it goes next.
+            openSettings: { [unowned self] in
+                if SetupInstaller.runningFromApplications { showSettings(.general) } else { showSetup() }
             },
-            openSetup: { [unowned self] in showSetup() },
             quit: { NSApp.terminate(nil) }
         ))
         let background = NSVisualEffectView()
@@ -148,8 +150,19 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func showSetup() {
-        show("protection-setup", "Set up protection", ProtectionSetup(
-            protection: protection, partners: partners, openUninstall: { [unowned self] in showUninstall() }))
+        show("protection-setup", "Set up protection", ProtectionSetup(protection: protection, partners: partners))
+    }
+
+    private func showSettings(_ tab: SettingsWindowController.Tab) {
+        panel.orderOut(nil)
+        // A closed window is rebuilt so its tabs load fresh, as the other windows do.
+        if settings?.window.isVisible != true, settings?.window.isMiniaturized != true {
+            settings = SettingsWindowController(
+                protection: protection, partners: partners,
+                openUninstall: { [unowned self] in showUninstall() },
+                finishPartnerSetup: { [unowned self] in showSetup() })
+        }
+        settings?.show(tab)
     }
 
     private func showUninstall() {

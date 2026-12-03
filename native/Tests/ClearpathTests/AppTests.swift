@@ -1,4 +1,6 @@
 import CoreGraphics
+import ClearpathCore
+import Foundation
 import ClearpathBrowser
 import XCTest
 @testable import Clearpath
@@ -81,6 +83,48 @@ final class CheckInContentTests: XCTestCase {
         ]
         for problems in incomplete {
             XCTAssertFalse(PartnerCheckIns.complete(ProtectionReport(problems: problems)), "\(problems)")
+        }
+    }
+}
+
+final class PartnerActionsTests: XCTestCase {
+    private func slot(_ json: String) throws -> PartnerSlot {
+        try JSONDecoder().decode(PartnerSlot.self, from: Data(json.utf8))
+    }
+
+    func testEachSlotOffersOneTask() throws {
+        let empty = PartnerActions(try slot(#"{"revision":0,"status":"empty"}"#))
+        XCTAssertEqual(empty.sheet, .invite)
+        XCTAssertFalse(empty.resend)
+
+        let pending = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#))
+        XCTAssertEqual(pending.sheet, .replace)
+        XCTAssertTrue(pending.resend)
+
+        // An invitation from an approved change can only be resent or changed through approval.
+        let approved = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"pending","approved":true}"#))
+        XCTAssertEqual(approved.sheet, .change)
+        XCTAssertTrue(approved.resend)
+
+        let expired = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"expired"}"#))
+        XCTAssertEqual(expired.sheet, .invite)
+        XCTAssertFalse(expired.resend)
+
+        let accepted = PartnerActions(try slot(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#))
+        XCTAssertEqual(accepted.sheet, .change)
+        XCTAssertFalse(accepted.resend)
+
+        let denied = PartnerActions(try slot(
+            #"{"email":"a@example.test","revision":3,"status":"accepted","change":{"email":"b@example.test","outcome":"denied"}}"#))
+        XCTAssertEqual(denied.sheet, .change)
+    }
+
+    func testAPendingChangeOffersNothing() throws {
+        for change in [#"{"email":"b@example.test","outcome":"pending"}"#, #"{"remove":true,"outcome":"pending"}"#] {
+            let actions = PartnerActions(try slot(
+                #"{"email":"a@example.test","revision":3,"status":"accepted","change":"# + change + "}"))
+            XCTAssertNil(actions.sheet)
+            XCTAssertFalse(actions.resend)
         }
     }
 }

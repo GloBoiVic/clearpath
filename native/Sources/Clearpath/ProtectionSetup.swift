@@ -6,7 +6,6 @@ import SwiftUI
 struct ProtectionSetup: View {
     @ObservedObject var protection: ProtectionModel
     @ObservedObject var partners: PartnerModel
-    let openUninstall: () -> Void
     @State private var location: SetupInstaller.Location?
     @State private var loginStatus = SMAppService.Status.notFound
     @State private var loginFailed = false
@@ -16,7 +15,7 @@ struct ProtectionSetup: View {
     var body: some View {
         Form {
             installation
-            browsers
+            BrowserSection(protection: protection)
             communityList
             SetupPartners(model: partners)
         }
@@ -30,6 +29,7 @@ struct ProtectionSetup: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             loginStatus = SetupInstaller.loginItem.status
+            Task { await partners.refresh() }
         }
     }
 
@@ -58,23 +58,10 @@ struct ProtectionSetup: View {
                 if loginFailed, loginStatus != .enabled, loginStatus != .requiresApproval {
                     Text("Clearpath couldn’t register to open at login. Try again.")
                 }
-                Button("Leave Clearpath…", action: openUninstall)
             case nil:
                 Text("Checking where Clearpath is installed…")
             }
             if let feedback { Text(feedback).textSelection(.enabled) }
-        }
-    }
-
-    private var browsers: some View {
-        Section {
-            ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
-                BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
-            }
-        } header: {
-            Text("Browsers")
-        } footer: {
-            Text("Clearpath checks the tabs of Safari, Chrome, Brave, Edge and Vivaldi, including private windows and Brave’s Tor windows, and sends a blocked site to its block page. A blocked site can show for a moment first. Clearpath can’t check Firefox, Arc, Opera or other browsers, and says protection is incomplete while one is open. Addresses are never saved or sent anywhere.")
         }
     }
 
@@ -128,11 +115,8 @@ struct ProtectionSetup: View {
     }
 
     private func registerLoginItem() {
-        let service = SetupInstaller.loginItem
-        if service.status == .notRegistered || service.status == .notFound {
-            do { try service.register(); loginFailed = false } catch { loginFailed = true }
-        }
-        loginStatus = service.status
+        loginFailed = !SetupInstaller.registerLoginItem()
+        loginStatus = SetupInstaller.loginItem.status
     }
 }
 
@@ -141,6 +125,8 @@ struct BrowserRow: View {
     let browser: Browser
     let status: BrowserStatus?
     @ObservedObject var protection: ProtectionModel
+    /// Offers Open for an installed browser that isn't open, so macOS asks for permission then.
+    var offersOpen = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -154,6 +140,8 @@ struct BrowserRow: View {
             case .denied?:
                 Button("Open Settings…", action: protection.openAutomationSettings)
                     .accessibilityLabel("Open Automation settings for \(browser.name)")
+            case .notRunning? where offersOpen:
+                Button("Open \(browser.name)") { protection.open(browser) }
             default:
                 Text(value).foregroundStyle(.secondary)
             }
