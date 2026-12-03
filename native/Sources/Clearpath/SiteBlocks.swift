@@ -1,16 +1,94 @@
 import ClearpathCore
 import SwiftUI
 
-/// The rules the Blocked sites window lists. Adult rules covered by an exception aren't active.
+/// The rules the Blocked sites window shows. The adult list is shown as a count, never domain by
+/// domain; adult rules covered by an exception aren't active.
 struct SiteRules {
     let custom: [String]
     let allow: [String]
-    let activeAdult: [String]
+    let activeAdultCount: Int
+    private let adult: Set<String>
+    private let customRules: Set<String>
+    private let allowRules: Set<String>
 
     init(_ policy: Policy) {
         custom = policy.custom.sorted()
         allow = policy.allow.sorted()
-        activeAdult = policy.adult.filter { !Policy.matches($0, rules: policy.allow) }.sorted()
+        adult = policy.adult
+        customRules = policy.custom
+        allowRules = policy.allow
+        activeAdultCount = policy.adult.reduce(0) { $0 + (Policy.matches($1, rules: policy.allow) ? 0 : 1) }
+    }
+
+    /// Whether one domain is blocked, and by which rule, in the order the browser check decides.
+    func check(_ input: String) -> SiteCheck {
+        guard let name = try? Policy.domain(input.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            return .invalid
+        }
+        if let rule = Self.closest(name, in: customRules) { return .custom(name, rule: rule) }
+        if let rule = Self.closest(name, in: allowRules) { return .excepted(name, rule: rule) }
+        if let rule = Self.closest(name, in: adult) { return .adult(name, rule: rule) }
+        return .notBlocked(name)
+    }
+
+    /// The most specific rule that covers `name`: the name itself, then each parent domain.
+    private static func closest(_ name: String, in rules: Set<String>) -> String? {
+        var suffix = name[...]
+        while true {
+            if rules.contains(String(suffix)) { return String(suffix) }
+            guard let dot = suffix.firstIndex(of: ".") else { return nil }
+            suffix = suffix[suffix.index(after: dot)...]
+        }
+    }
+}
+
+/// The answer to Check a site. Only the domain typed and the rule that covers it are shown.
+enum SiteCheck: Equatable {
+    case invalid
+    case custom(String, rule: String)
+    case excepted(String, rule: String)
+    case adult(String, rule: String)
+    case notBlocked(String)
+
+    var message: String {
+        switch self {
+        case .invalid: return "Enter a domain such as example.com."
+        case .custom(let name, let rule):
+            return name == rule ? "\(name) is one of your sites." : "\(name) is blocked by \(rule), one of your sites."
+        case .excepted(let name, let rule):
+            return name == rule ? "\(name) is an exception to the adult list, so it isn’t blocked."
+                : "\(name) is covered by the exception \(rule), so it isn’t blocked."
+        case .adult(let name, let rule):
+            return name == rule ? "\(name) is on the adult list." : "\(name) is blocked by \(rule) on the adult list."
+        case .notBlocked(let name): return "\(name) isn’t blocked."
+        }
+    }
+}
+
+/// What a removal request leads to, said before anything is sent.
+enum RemovalConfirmation {
+    /// Whether this Mac is paired, and whether a partner has accepted, as far as Clearpath knows.
+    enum Partners { case unpaired, accepted, noneAccepted, unknown }
+
+    static func title(_ domain: String) -> String { "Request removal of \(domain)?" }
+
+    static func message(_ partners: Partners) -> String {
+        switch partners {
+        case .unpaired: return "It’s unblocked in 7 days."
+        case .accepted: return "Your partners are emailed the site’s name and decide. With no answer, it’s unblocked after 7 days."
+        case .noneAccepted: return "No partner has accepted yet, so nobody is emailed. It’s unblocked after 7 days."
+        case .unknown: return "If you have partners, they’re emailed the site’s name and decide. With no answer, it’s unblocked after 7 days."
+        }
+    }
+
+    @MainActor
+    static func partners(_ model: PartnerModel) -> Partners {
+        switch model.phase {
+        case .unpaired: return .unpaired
+        case .ready(let status):
+            return status.slots.values.contains { $0.status == .accepted } ? .accepted : .noneAccepted
+        case .checking, .unavailable: return .unknown
+        }
     }
 }
 
@@ -41,15 +119,23 @@ extension SiteRemoval {
     }
 }
 
+struct Note: Equatable {
+    let domain: String
+    let text: String
+}
+
 @MainActor
 final class SiteBlockModel: ObservableObject {
     @Published private(set) var rules: SiteRules?
+    /// When the community list last loaded, for the adult list's summary line.
+    @Published private(set) var communityListUpdated: Date?
     @Published private(set) var listError: String?
     @Published private(set) var busy = false
     @Published private(set) var addMessage: String?
     @Published private(set) var requests: [SiteRemoval]?
     @Published private(set) var requestError: String?
-    @Published private(set) var removalMessage: String?
+    /// The result of the last request or close, shown under the row it is about.
+    @Published private(set) var note: Note?
 
     private let store: RuleStore?
     private let allowLoopbackHTTP: Bool
@@ -71,7 +157,7 @@ final class SiteBlockModel: ObservableObject {
         await readRules()
         if includeRequests {
             // The last request's note may be out of date, such as one saying it isn't sent yet.
-            removalMessage = nil
+            note = nil
             await readRequests()
             if await reconcile(ignoringBackoff: true) {
                 onPolicyChange?()
@@ -123,7 +209,7 @@ final class SiteBlockModel: ObservableObject {
     func requestRemoval(_ domain: String, rule: RemovalRule) async {
         guard !busy, let store else { return }
         busy = true
-        removalMessage = nil
+        note = nil
         let result = await Task.detached(priority: .userInitiated) {
             Result { try store.requestRemoval(domain, rule: rule, now: Date()) }
         }.value
@@ -136,9 +222,9 @@ final class SiteBlockModel: ObservableObject {
                     try? store.removals().first { $0.id == id }
                 }.value ?? request
             }
-            removalMessage = request.requestedMessage
+            note = Note(domain: domain, text: request.requestedMessage)
         case .failure(let error):
-            removalMessage = (error as? ClearpathError)?.description ?? "Clearpath couldn’t request this removal."
+            note = Note(domain: domain, text: (error as? ClearpathError)?.description ?? "Clearpath couldn’t request this removal.")
         }
         await readRequests()
         busy = false
@@ -148,14 +234,16 @@ final class SiteBlockModel: ObservableObject {
     func closeRequest(_ request: SiteRemoval) async {
         guard !busy, let store else { return }
         busy = true
-        removalMessage = nil
+        note = nil
         let id = request.id
         let result = await Task.detached(priority: .userInitiated) { Result { try store.closeRemoval(id) } }.value
         switch result {
         case .success:
-            removalMessage = "Closed the request for \(request.domain). It stays blocked, and you can request removal again."
+            note = Note(domain: request.domain,
+                        text: "Closed the request for \(request.domain). It stays blocked, and you can request removal again.")
         case .failure(let error):
-            removalMessage = (error as? ClearpathError)?.description ?? "Clearpath couldn’t close this request."
+            note = Note(domain: request.domain,
+                        text: (error as? ClearpathError)?.description ?? "Clearpath couldn’t close this request.")
         }
         await readRequests()
         busy = false
@@ -179,7 +267,11 @@ final class SiteBlockModel: ObservableObject {
 
     private func readRules() async {
         guard let store else { rules = nil; listError = "Clearpath can’t find its folder."; return }
-        rules = await Task.detached(priority: .userInitiated) { (try? store.policy()).map(SiteRules.init) }.value
+        let read = await Task.detached(priority: .userInitiated) {
+            ((try? store.policy()).map(SiteRules.init), try? store.communityListStatus())
+        }.value
+        rules = read.0
+        communityListUpdated = read.1?.lastSuccess
         listError = rules == nil ? "Clearpath can’t read your block list." : nil
     }
 }
@@ -240,72 +332,82 @@ struct BlockSiteView: View {
     }
 }
 
+/// A removal the user is about to request: the rule's domain and which list it is on.
+struct RemovalTarget: Identifiable, Equatable {
+    let domain: String
+    let rule: RemovalRule
+    var id: String { "\(rule)-\(domain)" }
+}
+
 struct BlockedSitesView: View {
+    static let title = "Blocked sites"
     @ObservedObject var model: SiteBlockModel
+    @ObservedObject var partners: PartnerModel
+    @State private var checkInput = ""
+    @State private var checked: SiteCheck?
+    @State private var confirming: RemovalTarget?
+    @State private var historyShown = false
 
     var body: some View {
-        VStack {
+        Group {
             if let rules = model.rules {
-                List {
+                Form {
                     requests
-                    Section("Sites you added") {
-                        if rules.custom.isEmpty { Text("No sites added yet.").foregroundStyle(.secondary) }
-                        domains(rules.custom, rule: .custom)
-                    }
-                    Section("Adult list rules") {
-                        let active = rules.activeAdult
-                        if active.isEmpty { Text("No adult list rules.").foregroundStyle(.secondary) }
-                        domains(active, rule: .adult)
-                    }
-                    if !rules.allow.isEmpty {
-                        Section("Adult list exceptions") {
-                            ForEach(rules.allow, id: \.self) { Text($0).textSelection(.enabled) }
-                        }
-                    }
+                    yourSites(rules)
+                    adultList(rules)
                 }
-                .listStyle(.inset)
+                .formStyle(.grouped)
             } else if let error = model.listError {
                 Text(error).foregroundStyle(.secondary).padding()
             } else {
-                ProgressView("Loading blocked sites…")
+                ProgressView("Loading blocked sites…").padding()
             }
-            HStack {
-                if let message = model.removalMessage {
-                    Text(message).foregroundStyle(.secondary).textSelection(.enabled)
-                }
-                Spacer()
-                Button("Refresh") { Task { await model.refresh(includeRequests: true) } }.disabled(model.busy)
-            }
-            .padding()
         }
-        .frame(minWidth: 440, maxWidth: 440, minHeight: 320)
+        .frame(minWidth: 480, maxWidth: 480, minHeight: 420)
+        .confirmationDialog(confirming.map { RemovalConfirmation.title($0.domain) } ?? "",
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            presenting: confirming) { target in
+            Button("Request removal") { Task { await model.requestRemoval(target.domain, rule: target.rule) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(RemovalConfirmation.message(RemovalConfirmation.partners(partners)))
+        }
         .task {
-            await model.refresh(includeRequests: true)
+            await refresh()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
                 if !Task.isCancelled { await model.refreshRequests() }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            guard (notification.object as? NSWindow)?.title == Self.title else { return }
+            Task { await refresh() }
+        }
     }
 
-    private var requests: some View {
+    private func refresh() async {
+        await model.refresh(includeRequests: true)
+        await partners.refresh()
+    }
+
+    // MARK: Removal requests
+
+    @ViewBuilder private var requests: some View {
         Section("Removal requests") {
             if let requests = model.requests {
-                if requests.isEmpty { Text("No removal requests.").foregroundStyle(.secondary) }
-                ForEach(requests.reversed()) { request in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(request.domain).textSelection(.enabled)
-                            let rule = request.rule == .custom ? "Custom block" : "Adult list rule"
-                            Text("\(rule) · \(request.status)").foregroundStyle(.secondary)
-                        }
-                        if request.closable {
-                            Spacer()
-                            Button("Close request") { Task { await model.closeRequest(request) } }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("Close the request for \(request.domain)")
-                                .disabled(model.busy)
-                        }
+                let open = requests.filter { !$0.finished }.reversed()
+                let finished = requests.filter(\.finished).reversed()
+                if open.isEmpty { Text("No open requests.").foregroundStyle(.secondary) }
+                ForEach(Array(open)) { request in
+                    requestRow(request)
+                    noteLine(for: request.domain, at: .openRequest)
+                }
+                if let note = model.note, anchor(for: note.domain) == .section {
+                    FieldError(text: note.text)
+                }
+                if !finished.isEmpty {
+                    DisclosureGroup("History (\(finished.count))", isExpanded: $historyShown) {
+                        ForEach(Array(finished)) { requestRow($0) }
                     }
                 }
             } else if let error = model.requestError {
@@ -314,21 +416,98 @@ struct BlockedSitesView: View {
         }
     }
 
-    private func domains(_ names: [String], rule: RemovalRule) -> some View {
-        let pending = Set(model.requests?.filter { !$0.finished && $0.rule == rule }.map(\.domain) ?? [])
-        return ForEach(names, id: \.self) { domain in
-            HStack {
-                Text(domain).textSelection(.enabled)
+    private func requestRow(_ request: SiteRemoval) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(request.domain).textSelection(.enabled)
+                let rule = request.rule == .custom ? "Your site" : "Adult list"
+                Text("\(rule) · \(request.status)").foregroundStyle(.secondary)
+            }
+            if request.closable {
                 Spacer()
-                if pending.contains(domain) {
-                    Text("Requested").foregroundStyle(.secondary)
-                } else {
-                    Button("Request removal") { Task { await model.requestRemoval(domain, rule: rule) } }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Request removal of \(domain)")
-                        .disabled(model.busy || model.requests == nil)
+                Button("Close request") { Task { await model.closeRequest(request) } }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Close the request for \(request.domain)")
+                    .disabled(model.busy)
+            }
+        }
+    }
+
+    // MARK: Your sites
+
+    private func yourSites(_ rules: SiteRules) -> some View {
+        Section("Your sites") {
+            if rules.custom.isEmpty { Text("No sites added yet.").foregroundStyle(.secondary) }
+            ForEach(rules.custom, id: \.self) { domain in
+                HStack {
+                    Text(domain).textSelection(.enabled)
+                    Spacer()
+                    removal(domain, rule: .custom)
+                }
+                noteLine(for: domain, at: .yourSite)
+            }
+        }
+    }
+
+    // MARK: Adult list
+
+    private func adultList(_ rules: SiteRules) -> some View {
+        Section("Adult list") {
+            Text(listSummary(rules)).foregroundStyle(.secondary)
+            TextField("Check a site", text: $checkInput, prompt: Text("example.com"))
+                .onSubmit { checked = checkInput.isEmpty ? nil : rules.check(checkInput) }
+                .onChange(of: checkInput) { checked = nil }
+            if let checked {
+                HStack {
+                    Text(checked.message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    Spacer()
+                    if case .adult(_, let rule) = checked { removal(rule, rule: .adult) }
+                }
+                if case .adult(_, let rule) = checked { noteLine(for: rule, at: .check) }
+            }
+            if !rules.allow.isEmpty {
+                LabeledContent("Exceptions") {
+                    Text(rules.allow.joined(separator: "\n")).textSelection(.enabled)
                 }
             }
+        }
+    }
+
+    private func listSummary(_ rules: SiteRules) -> String {
+        let count = "\(rules.activeAdultCount.formatted()) sites"
+        guard let updated = model.communityListUpdated else { return count }
+        return "\(count) · updated \(updated.formatted(date: .abbreviated, time: .omitted))"
+    }
+
+    // MARK: Shared pieces
+
+    /// "Requested" for a rule with an open request, otherwise Request removal…, which confirms first.
+    @ViewBuilder private func removal(_ domain: String, rule: RemovalRule) -> some View {
+        let requested = model.requests?.contains { !$0.finished && $0.rule == rule && $0.domain == domain } == true
+        if requested {
+            Text("Requested").foregroundStyle(.secondary)
+        } else {
+            Button("Request removal…") { confirming = RemovalTarget(domain: domain, rule: rule) }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Request removal of \(domain)")
+                .disabled(model.busy || model.requests == nil)
+        }
+    }
+
+    private enum Anchor { case openRequest, yourSite, check, section }
+
+    /// The note shows under the open request it is about, else under the row it came from.
+    private func anchor(for domain: String) -> Anchor {
+        if model.requests?.contains(where: { !$0.finished && $0.domain == domain }) == true { return .openRequest }
+        if model.rules?.custom.contains(domain) == true { return .yourSite }
+        if case .adult(_, let rule) = checked, rule == domain { return .check }
+        return .section
+    }
+
+    @ViewBuilder private func noteLine(for domain: String, at place: Anchor) -> some View {
+        if let note = model.note, note.domain == domain, anchor(for: domain) == place {
+            Text(note.text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 }

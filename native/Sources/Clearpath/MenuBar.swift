@@ -71,7 +71,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             protection: protection,
             siteBlocks: siteBlocks,
             openBlockSite: { [unowned self] in show("block-site", "Block a site", BlockSiteView(model: siteBlocks)) },
-            openBlockedSites: { [unowned self] in show("blocked-sites", "Blocked sites", BlockedSitesView(model: siteBlocks)) },
+            openBlockedSites: { [unowned self] in show("blocked-sites", BlockedSitesView.title, BlockedSitesView(model: siteBlocks, partners: partners)) },
             openPartners: { [unowned self] in showSettings(.partners) },
             // Until Clearpath runs from Applications, setup is where it goes next.
             openSettings: { [unowned self] in
