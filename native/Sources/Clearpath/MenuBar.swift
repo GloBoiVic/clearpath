@@ -53,6 +53,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var hosting: NSHostingView<Panel>!
     private var windows: [String: NSWindow] = [:]
     private var settings: SettingsWindowController?
+    private var loginRegisteredOnContinue = false
     /// When macOS last announced a logout, restart or shutdown.
     private var poweringOffSince: ContinuousClock.Instant?
     private var quitStarted = false
@@ -73,9 +74,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             openBlockSite: { [unowned self] in show("block-site", "Block a site", BlockSiteView(model: siteBlocks)) },
             openBlockedSites: { [unowned self] in show("blocked-sites", BlockedSitesView.title, BlockedSitesView(model: siteBlocks, partners: partners)) },
             openPartners: { [unowned self] in showSettings(.partners) },
-            // Until Clearpath runs from Applications, setup is where it goes next.
+            // Until setup is finished, the setup assistant is where Settings goes next.
             openSettings: { [unowned self] in
-                if SetupInstaller.runningFromApplications { showSettings(.general) } else { showSetup() }
+                // A Mac whose partner service already recorded setup finished it before this version.
+                if partners.status?.setup.complete == true { SetupFlow.markFinished() }
+                if SetupInstaller.runningFromApplications, SetupFlow.finished { showSettings(.general) } else { showSetup() }
             },
             quit: { NSApp.terminate(nil) }
         ))
@@ -149,8 +152,20 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         NSApp.reply(toApplicationShouldTerminate: true)
     }
 
-    private func showSetup() {
-        show("protection-setup", "Set up protection", ProtectionSetup(protection: protection, partners: partners))
+    /// Opens the setup assistant on the steps this run needs. `partnersOnly` shows Partners and Done.
+    private func showSetup(partnersOnly: Bool = false) {
+        // The copy that just moved itself to Applications turns on open at login before steps are counted.
+        if !loginRegisteredOnContinue, ProcessInfo.processInfo.arguments.contains(SetupInstaller.continuation) {
+            loginRegisteredOnContinue = true
+            if SetupInstaller.location() == .installHere { _ = SetupInstaller.registerLoginItem() }
+        }
+        let steps = SetupFlow.steps(
+            installDone: SetupInstaller.runningFromApplications && SetupInstaller.loginItem.status == .enabled,
+            browsersNeedAttention: protection.browsers.values.contains { $0 == .needsPermission || $0 == .denied },
+            finishedBefore: SetupFlow.finished, partnersOnly: partnersOnly)
+        show("setup", SetupAssistant.title, SetupAssistant(
+            flow: SetupFlow(steps: steps), protection: protection, partners: partners, siteBlocks: siteBlocks,
+            close: { [unowned self] in windows["setup"]?.close() }))
     }
 
     private func showSettings(_ tab: SettingsWindowController.Tab) {
@@ -160,7 +175,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             settings = SettingsWindowController(
                 protection: protection, partners: partners,
                 openUninstall: { [unowned self] in showUninstall() },
-                finishPartnerSetup: { [unowned self] in showSetup() })
+                finishPartnerSetup: { [unowned self] in showSetup(partnersOnly: true) })
         }
         settings?.show(tab)
     }

@@ -1,0 +1,52 @@
+import ClearpathBrowser
+import SwiftUI
+
+/// A browser's protection status with the action that fixes it, if any.
+struct BrowserRow: View {
+    let browser: Browser
+    let status: BrowserStatus?
+    @ObservedObject var protection: ProtectionModel
+    /// Offers Open for an installed browser that isn't open, so macOS asks for permission then.
+    var offersOpen = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(status == .protected ? Color.green : .secondary)
+            Text(browser.name)
+            Spacer()
+            switch status {
+            case .needsPermission?:
+                Button("Allow…") { protection.requestPermission(browser) }
+                    .accessibilityLabel("Allow Clearpath to check \(browser.name)")
+            case .denied?:
+                Button("Open Settings…", action: protection.openAutomationSettings)
+                    .accessibilityLabel("Open Automation settings for \(browser.name)")
+            case .notRunning? where offersOpen:
+                Button("Open \(browser.name)") { protection.open(browser) }
+            default:
+                Text(value).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var symbol: String {
+        switch status {
+        case .protected?: return "checkmark.shield"
+        case .notRunning?, .notInstalled?, nil: return "shield"
+        default: return "exclamationmark.shield"
+        }
+    }
+
+    private var value: String {
+        switch status {
+        case .protected?: return "Protected"
+        case .notRunning?: return "Not open"
+        case .notInstalled?: return "Not installed"
+        case .checking?, nil: return "Checking…"
+        case .needsPermission?: return "Needs permission"
+        case .denied?: return "Not allowed"
+        case .failing?: return "Can’t check"
+        }
+    }
+}

@@ -1,5 +1,5 @@
 import CoreGraphics
-import ClearpathCore
+@testable import ClearpathCore
 import Foundation
 import ClearpathBrowser
 import XCTest
@@ -175,5 +175,72 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(RemovalConfirmation.message(.noneAccepted),
                        "No partner has accepted yet, so nobody is emailed. It’s unblocked after 7 days.")
         XCTAssertTrue(RemovalConfirmation.message(.unknown).hasPrefix("If you have partners"))
+    }
+}
+
+@MainActor
+final class SetupFlowTests: XCTestCase {
+    func testFirstRunShowsEveryStepNotYetDone() {
+        XCTAssertEqual(SetupFlow.steps(installDone: false, browsersNeedAttention: false, finishedBefore: false, partnersOnly: false),
+                       [.install, .browsers, .sites, .partners, .done])
+        XCTAssertEqual(SetupFlow.steps(installDone: true, browsersNeedAttention: false, finishedBefore: false, partnersOnly: false),
+                       [.browsers, .sites, .partners, .done])
+    }
+
+    func testAfterAnUpdateOnlyWhatNeedsSomethingIsShown() {
+        XCTAssertEqual(SetupFlow.steps(installDone: true, browsersNeedAttention: false, finishedBefore: true, partnersOnly: false),
+                       [.done])
+        XCTAssertEqual(SetupFlow.steps(installDone: false, browsersNeedAttention: true, finishedBefore: true, partnersOnly: false),
+                       [.install, .browsers, .done])
+    }
+
+    func testFinishPartnerSetupShowsPartnersAndDone() {
+        XCTAssertEqual(SetupFlow.steps(installDone: false, browsersNeedAttention: true, finishedBefore: false, partnersOnly: true),
+                       [.partners, .done])
+    }
+
+    func testTheStepCountMovesWithBackAndContinue() {
+        let flow = SetupFlow(steps: [.browsers, .sites, .done])
+        XCTAssertFalse(flow.canGoBack)
+        flow.next(); flow.next(); flow.next()
+        XCTAssertEqual(flow.step, .done)
+        flow.back()
+        XCTAssertEqual(flow.step, .sites)
+        XCTAssertEqual(SetupFlow(steps: []).steps, [.done])
+    }
+}
+
+@MainActor
+final class DoneLinesTests: XCTestCase {
+    private func status(_ slots: String, mail: PartnerMail = .sending, complete: Bool = false) throws -> PartnerModel.Phase {
+        let decoded = try JSONDecoder().decode([String: PartnerSlot].self, from: Data(slots.utf8))
+        var roles: [PartnerRole: PartnerSlot] = [:]
+        for role in PartnerRole.allCases { roles[role] = decoded[role.rawValue] }
+        return .ready(PartnerStatus(slots: roles, setup: PartnerSetup(complete: complete, solo: false), mail: mail))
+    }
+
+    private let empty = #"{"revision":0,"status":"empty"}"#
+
+    func testThePartnerLineNeverClaimsMoreThanTheServiceSays() throws {
+        let file = PartnerServiceProcess.root.appendingPathComponent("clearpath/partner-copy.json")
+        let copy = try XCTUnwrap(PartnerCopy(data: try Data(contentsOf: file)))
+        let pending = #"{"email":"alex@example.test","revision":1,"status":"pending"}"#
+        XCTAssertEqual(DoneLines.partner(try status(#"{"primary":\#(pending),"backup":\#(empty)}"#), solo: false, copy: copy),
+                       .init(text: "Invitation sent to alex@example.test", done: true))
+        // While the service's email isn't going out, the invitation isn't sent yet.
+        XCTAssertEqual(DoneLines.partner(try status(#"{"primary":\#(pending),"backup":\#(empty)}"#, mail: .failing),
+                                         solo: false, copy: copy),
+                       .init(text: "The invitation to alex@example.test is waiting to be sent", done: false))
+        let accepted = #"{"email":"sam@example.test","revision":2,"status":"accepted"}"#
+        XCTAssertEqual(DoneLines.partner(try status(#"{"primary":\#(pending),"backup":\#(accepted)}"#), solo: false, copy: copy),
+                       .init(text: "sam@example.test accepted", done: true))
+        XCTAssertNil(DoneLines.partner(try status(#"{"primary":\#(empty),"backup":\#(empty)}"#), solo: false, copy: copy))
+        XCTAssertEqual(DoneLines.partner(.unpaired, solo: true, copy: copy)?.text, "Continuing without a partner")
+        XCTAssertNil(DoneLines.partner(.unpaired, solo: false, copy: copy))
+    }
+
+    func testTheRemovalLineFollowsThePairing() {
+        XCTAssertEqual(DoneLines.removal(paired: false, copy: nil), "Removing a block now takes 7 days.")
+        XCTAssertTrue(DoneLines.removal(paired: true, copy: nil).contains("partner approval or a 7-day wait"))
     }
 }
