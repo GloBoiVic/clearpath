@@ -55,13 +55,13 @@ The service logs only fixed sentences, such as *Email delivery failed: the mail 
 
 The server makes a backup every night and keeps 14. The nightly backup starts once the Gmail details are entered with `sudo clearpath-admin smtp`; until then the service and the backup timer are both off. Each backup stops the service for about a second, so the database and the outbox are copied together. A service you stopped on purpose stays stopped. If the state folder holds anything unexpected, the backup stops with a message rather than making a copy that couldn't be restored. `sudo clearpath-admin status` shows the latest backup's age and says so when the nightly backup has stopped working.
 
-**Make one now:** `sudo clearpath-admin backup` prints the new file's path.
+**Make one now:** `sudo clearpath-admin backup` saves one on the server and prints its path. That folder is readable only by root, so the SSH window can't download from it.
 
 **Keep a copy off the server, once a month and before risky changes:**
 
-1. `b=$(sudo clearpath-admin backup) && sudo install -m 600 -o "$USER" "$b" ~/ && echo "$HOME/$(basename "$b")"`
+1. `sudo clearpath-admin download` makes a backup, puts a copy in your home folder and prints its path.
 2. In the SSH window, click **Download file**, paste the printed path and click **Download**.
-3. `rm ~/clearpath-*.tar.gz`
+3. Once the download has finished, press Enter in the SSH window. The copy in your home folder is deleted, also if you stop the command or close the window instead.
 4. On your Mac, move the file into encrypted storage, such as an encrypted disk image or your password manager's file storage ([DEPLOY.md](DEPLOY.md#24-make-your-first-backup-copy), step 24, shows how). Then delete it from Downloads and empty the Trash.
 
 A backup holds the owner key and your partners' addresses. Anyone with it can manage your partners, so treat it like a password.

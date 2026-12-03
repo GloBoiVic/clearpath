@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import sqlite3
 import stat
@@ -322,6 +323,109 @@ class MailStatusTests(TemporaryState):
         # The service refuses a request for any other host, as it does behind Tailscale Funnel.
         result = run_ops("mail-status", str(state), "https://other.example.test", "--port", port)
         self.assertEqual(result.stdout, "not answering\n")
+
+class AdminBackupTests(TemporaryState):
+    """deploy/admin.sh's backup and download, with the backup itself replaced by a fake file.
+
+    The real script needs root and systemd. Here it runs as the current user, which may give a
+    file to itself, and getent answers with a temp folder as that user's home.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.root / "home"
+        self.home.mkdir(mode=0o700)
+        self.backups = self.root / "backups"
+        self.backups.mkdir(mode=0o700)
+        tools = self.root / "bin"
+        tools.mkdir()
+        getent = tools / "getent"
+        getent.write_text(f"#!/bin/sh\necho \"$2:x:1:1::{self.home}:/bin/bash\"\n")
+        getent.chmod(0o755)
+        self.path = f"{tools}:{os.environ['PATH']}"
+
+    def admin(self, command, sudo_user):
+        script = f"""
+            source {ROOT / 'deploy/admin.sh'}
+            BACKUPS={self.backups}
+            make_backup() {{
+                saved=$BACKUPS/clearpath-20260101T000000Z.tar.gz
+                echo backup > "$saved"
+            }}
+            {command}
+        """
+        env = {"PATH": self.path, "HOME": str(self.root)}
+        if sudo_user is not None:
+            env["SUDO_USER"] = sudo_user
+        return subprocess.Popen(["bash", "-c", script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, env=env)
+
+    def run_admin(self, command, sudo_user, stdin=""):
+        process = self.admin(command, sudo_user)
+        output, error = process.communicate(stdin, timeout=10)
+        return process.returncode, output, error
+
+    def user(self):
+        return subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+
+    def test_backup_says_the_server_copy_cannot_be_downloaded(self):
+        saved = f"{self.backups}/clearpath-20260101T000000Z.tar.gz"
+        code, output, _ = self.run_admin("backup", self.user())
+        self.assertEqual(code, 0)
+        self.assertEqual(output.splitlines(), [
+            "Saved on the server: " + saved,
+            "That folder can't be downloaded. To download a copy, run: sudo clearpath-admin download",
+        ])
+        # The nightly backup has no sudo user, so its log has only the path.
+        code, output, _ = self.run_admin("backup", None)
+        self.assertEqual((code, output), (0, f"Saved on the server: {saved}\n"))
+
+    def start_download(self):
+        process = self.admin("download", self.user())
+        self.addCleanup(process.kill)
+        copy = Path(process.stdout.readline().strip())
+        self.assertEqual(copy, self.home / "clearpath-20260101T000000Z.tar.gz")
+        self.assertEqual(copy.read_text(), "backup\n")
+        self.assertEqual(stat.S_IMODE(copy.stat().st_mode), 0o600)
+        self.assertEqual(copy.stat().st_uid, os.getuid())
+        self.assertIn("click Download file", process.stdout.readline())
+        return process, copy
+
+    def assert_only_the_server_backup_is_left(self, copy):
+        self.assertFalse(copy.exists())
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertEqual([path.name for path in self.backups.iterdir()], ["clearpath-20260101T000000Z.tar.gz"])
+
+    def test_download_copy_is_private_to_the_user_and_deleted_after_enter(self):
+        process, copy = self.start_download()
+        output, _ = process.communicate("\n", timeout=10)
+        self.assertEqual(process.returncode, 0)
+        self.assertIn("Deleted the copy.", output)
+        self.assert_only_the_server_backup_is_left(copy)
+
+    def test_download_copy_is_deleted_when_the_window_closes_or_the_command_stops(self):
+        for name in ("SIGHUP", "SIGINT", "SIGTERM"):
+            with self.subTest(name):
+                process, copy = self.start_download()
+                process.send_signal(getattr(signal, name))
+                process.communicate(timeout=10)
+                self.assertNotEqual(process.returncode, 0)
+                self.assert_only_the_server_backup_is_left(copy)
+
+    def test_download_copy_is_deleted_when_input_ends(self):
+        process, copy = self.start_download()
+        process.communicate("", timeout=10)
+        self.assertEqual(process.returncode, 0)
+        self.assert_only_the_server_backup_is_left(copy)
+
+    def test_download_needs_a_person_behind_sudo(self):
+        for sudo_user in (None, "root"):
+            with self.subTest(sudo_user=sudo_user):
+                code, output, error = self.run_admin("download", sudo_user)
+                self.assertEqual((code, output), (1, ""))
+                self.assertEqual(error, "clearpath-admin: Run it with sudo from your own account.\n")
+                self.assertEqual(list(self.backups.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

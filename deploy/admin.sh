@@ -78,18 +78,50 @@ running() {
     esac
 }
 
-backup() {
+# Stop the service, copy its state to a new backup and start it again. Sets $saved to the backup's path.
+make_backup() {
     # A stopped service gives a consistent copy of the database and the outbox together. Stopping
     # also cancels a pending restart. A service someone stopped on purpose stays stopped afterwards.
     local was_running=false
     if running; then was_running=true; fi
     systemctl stop clearpath.service
     if $was_running; then trap 'systemctl start clearpath.service' EXIT; fi
-    archive_stopped
+    saved=$(archive_stopped)
     if $was_running; then
         systemctl start clearpath.service
         trap - EXIT
     fi
+}
+
+backup() {
+    make_backup
+    echo "Saved on the server: $saved"
+    # The nightly backup runs without sudo, so this only shows for a person.
+    if [[ -n ${SUDO_USER:-} ]]; then
+        echo "That folder can't be downloaded. To download a copy, run: sudo clearpath-admin download"
+    fi
+}
+
+# Make a backup and put a copy in the home folder of whoever ran sudo, where the SSH window's
+# Download file can reach it. The copy holds the owner key, so it is deleted when they press
+# Enter, stop the command or close the window.
+download() {
+    local user=${SUDO_USER:-} home copy
+    [[ -n $user && $user != root ]] || die "Run it with sudo from your own account."
+    home=$(getent passwd "$user" | cut -d: -f6)
+    [[ -n $home && -d $home ]] || die "Couldn't find the home folder of $user."
+    make_backup
+    copy=$home/$(basename "$saved")
+    # Bash runs this on a signal too, such as the hangup when the window closes. Expanded now:
+    # the variable is gone by the time the script exits.
+    trap "rm -f -- $(printf %q "$copy")" EXIT
+    install -m 600 -o "$user" -g "$(id -g "$user")" "$saved" "$copy"
+    echo "$copy"
+    echo "In the SSH window, click Download file, paste the path above and click Download."
+    read -r -p "Press Enter once the download has finished, and this copy is deleted. " || true
+    rm -f -- "$copy"
+    trap - EXIT
+    echo "Deleted the copy. The backup stays on the server in $BACKUPS."
 }
 
 restore() {
@@ -173,15 +205,18 @@ status() {
     tailscale funnel status
 }
 
+# Tests read the functions without running a command.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 [[ $EUID -eq 0 ]] || die "Run it with sudo."
 case ${1:-} in
     start) start ;;
     smtp) smtp ;;
     backup) backup ;;
+    download) download ;;
     restore) restore "${2:-}" ;;
     rotate-owner-key) rotate_owner_key ;;
     test-email) test_email "${2:-}" ;;
     pairing-code) pairing_code ;;
     status) status ;;
-    *) die "Usage: sudo clearpath-admin start|status|smtp|backup|restore <file>|test-email <address>|rotate-owner-key|pairing-code" ;;
+    *) die "Usage: sudo clearpath-admin start|status|smtp|backup|download|restore <file>|test-email <address>|rotate-owner-key|pairing-code" ;;
 esac
