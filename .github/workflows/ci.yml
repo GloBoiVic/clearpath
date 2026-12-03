@@ -53,8 +53,9 @@ jobs:
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --ignore-gitleaks-allow --log-opts="$range"
 
   check:
-    # Intel runner: it has both Python 3.9 and the macOS SDK the checks need.
-    runs-on: macos-15-intel
+    # Intel runner: it has both Python 3.9 and the macOS 26 SDK the checks need.
+    # Clearpath's minimum is macOS 26, so its tests can't run on an older runner.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
