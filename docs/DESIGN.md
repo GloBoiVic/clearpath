@@ -4,8 +4,8 @@ description: A quiet, familiar macOS 26 utility. Liquid Glass on the controls, s
 platform: "macOS 26 or later, Liquid Glass"
 colors:
   # The app uses the native semantic colors. The hex pairs are reference values
-  # for the web pages (block page, partner pages) and mockups. They are darker
-  # than the system colors for contrast, so mockups differ slightly from the app.
+  # for the web pages (block page, partner pages) and mockups. They are chosen
+  # for contrast, so mockups differ slightly from the app's system colors.
   text: {native: labelColor, light: "#19191B", dark: "#F5F5F7"}
   secondary-text: {native: secondaryLabelColor, light: "#5B5B60", dark: "#B8B8BE"}
   separator: {native: separatorColor, light: "#D3D3D8", dark: "#49494E"}
@@ -108,7 +108,7 @@ flowchart LR
     Settings -->|"Partners: Finish partner setup"| Setup
 ~~~
 
-The setup assistant, Settings, Block a site, Blocked sites and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows. The Settings window, and **Leave Clearpath…** in it, can always be reached through the panel's **Partners** row, even before setup is finished.
+The setup assistant, Settings, Block a site, Blocked sites and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows. The Settings window can always be reached through the panel's **Partners** row, even before setup is finished, and so can **Leave Clearpath…** in it when Clearpath runs from Applications.
 
 ## Menu-bar panel
 
