@@ -139,7 +139,7 @@ If you created the VM before this guide asked for **No service account**, fix it
 1. In the `clearpath` row, click **SSH**.
 2. A new browser window opens. If it asks to authorize SSH-in-browser, click **Authorize**. It may say it is connecting through Cloud Identity-Aware Proxy; that is expected.
 
-You should see a prompt ending in `@clearpath:~$`. Every command below is pasted into this window. To paste, use ⌘V, or the clipboard button if ⌘V doesn't work.
+You should see a prompt ending in `@clearpath:~$`. Every command below is pasted into this window. To paste, use ⌘V, or the clipboard button if ⌘V doesn't work. Only you can type here: an assistant helping you can't type into this window, so paste each command yourself and copy back what it prints.
 
 ### 9. Check what the VM can reach
 
@@ -289,7 +289,7 @@ sudo bash install.sh "$c"
 
 It takes a few minutes. You should see `Installed. Next, set up email: sudo clearpath-admin smtp`.
 
-The installer adds the `clearpath` user that runs the service, installs the service and a daily backup, turns on automatic security updates (for Debian and for Tailscale), and records the public address from Tailscale. It never asks for a password.
+The installer adds the `clearpath` user that runs the service, installs the service and a daily backup, turns on automatic security updates (for Debian and for Tailscale), and records the public address from Tailscale. It never asks for a password. The service and the nightly backup stay off until you enter the Gmail details in step 20.
 
 ### 20. Enter the Gmail details
 
@@ -308,7 +308,14 @@ You should see `Saved. Only the service can read it.` and then `The service is r
 sudo clearpath-admin status
 ```
 
-You should see `Service: active`, `Email: sending`, your address, and `Funnel` pointing at `http://127.0.0.1:8765`.
+You should see:
+
+- `Service: active`
+- `Address:` your `https://clearpath.<your tailnet>.ts.net` address
+- `Email: sending`
+- `Release:` the commit you installed
+- `Backup: none yet`, until step 24 makes the first one. After that it shows the latest backup and its age, and warns if the nightly backup stops working.
+- `Funnel` pointing at `http://127.0.0.1:8765`
 
 Then, on your Mac:
 
@@ -329,7 +336,7 @@ Use an address you own, such as your personal email.
 sudo clearpath-admin test-email you@example.com
 ```
 
-You should see `Gmail accepted it.` within a minute, then find an email titled **Clearpath test email** from **Clearpath** in that inbox. Check the spam folder too. If it landed in spam, mark it **Not spam**, so partners' email is less likely to land there too.
+You should see `Gmail accepted it.` within a minute, then find an email titled **Clearpath test email** from **Clearpath** in that inbox. Gmail often puts a new sender's first email in **Spam**, so look there if it isn't in the inbox. If it's in Spam, open it and click **Not spam** (or **Report not spam**). Partners' first emails may land in Spam too; Part 4 covers telling them.
 
 ### 23. Check a reboot
 
@@ -350,7 +357,9 @@ The server backs itself up every night and keeps two weeks of copies, but those 
 
 2. Copy the path it prints. In the SSH window's toolbar, click **Download file** (the down-arrow button), paste the path, and click **Download**.
 3. Delete the server-side copy in your home folder: `rm ~/clearpath-*.tar.gz`
-4. On your Mac, move the downloaded file out of Downloads into your password manager (as an attachment) or an encrypted folder.
+4. On your Mac, put the downloaded file somewhere encrypted, then delete it from Downloads and empty the Trash. Either:
+   - **An encrypted disk image.** Open **Disk Utility** → **File** → **New Image** → **Blank Image…**. Name it `Clearpath backups`, set **Size** to `100 MB` and **Encryption** to **256-bit AES (recommended)**, choose a password and save that password in your password manager, then click **Save**. Double-click the image to open it, drag the backup in, and eject it. Next time, double-click the image, enter its password and add the new backup.
+   - **Your password manager**, if it can store files, for example as a document or an attachment to an item.
 
 The backup holds the owner key and your partners' addresses, so treat it like a password. Repeat this once a month; [RUNBOOK.md](RUNBOOK.md#back-up) has the details.
 
@@ -374,7 +383,7 @@ You should see the partner slots in **Partners**, with no warning that email isn
 
 Before you invite a real partner, run the whole partner flow with your own addresses. Gmail ignores anything after a `+`, so `yourname+primary@gmail.com` and `yourname+backup@gmail.com` both reach your own inbox. For sites, use test domains such as `example.com`, `example.net` and `example.org`.
 
-Some checks take real time, up to seven days, so start them together and tick them off as they arrive.
+Some checks take real time, up to seven days, so start them together and tick them off as they arrive. Gmail may put the service's emails in **Spam** at first: look there for anything that doesn't arrive, and mark it **Not spam**.
 
 | Check | What to do | What you should see |
 | --- | --- | --- |
@@ -389,6 +398,8 @@ Some checks take real time, up to seven days, so start them together and tick th
 | Restart | While the `example.org` request is waiting, run `sudo systemctl restart clearpath`, and on another day `sudo reboot`. | The request, its links and the partner list are unchanged. |
 
 When everything has passed, replace the test partners with real ones through **Partners**. Each change emails your test address for approval, which you can approve yourself.
+
+**Before you invite a real partner, tell them to expect email from the Clearpath Gmail address.** Ask them to look in their spam or junk folder if the invitation doesn't arrive, mark it as not spam, and add the address to their contacts so later emails reach the inbox. A removal request or alert that sits unread in spam is one they never answer: a removal request then applies on its own after seven days.
 
 ## Part 5: Check the first bill is $0
 
