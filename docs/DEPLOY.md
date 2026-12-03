@@ -393,7 +393,7 @@ Your own blocks and, once paired, the pairing live in `~/Library/Application Sup
 
 **Never delete, move or rename `~/Library/Application Support/Clearpath`**, not even to put it back later. While Clearpath is running it makes a new, empty folder within seconds, and putting the old one back then replaces or duplicates it. Your own blocks and the pairing are lost. If it has already happened, quit Clearpath, then put the folder back and choose **Replace** when Finder asks: that replaces the new, empty folder with yours. **Keep Both** leaves your blocks in a folder Clearpath never reads.
 
-1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
+1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. Once you're paired and a partner has accepted, quitting emails your partners **Clearpath was quit**, so tell them beforehand that you're updating. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
 2. In Applications, move the old **Clearpath** to the Trash. If you drag the new app in while the old one is still there, or still running, macOS refuses it.
 3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window. Clearpath reopens from Applications.
 4. A build you made yourself isn't notarized, so macOS may refuse to open it the first time. Right after opening the build you just made, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** beside the line about Clearpath, then confirm. Only do this for the Clearpath you built from `artifacts/`, never for an app you don't recognise.

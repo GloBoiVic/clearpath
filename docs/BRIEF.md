@@ -74,6 +74,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 - **Without a partner service,** removals wait seven days on the Mac's clock. Without a partner, nobody is told when Clearpath is removed.
 - **Quitting Clearpath with a partner** ([#117](https://github.com/GloBoiVic/clearpath/issues/117)).
   - When the user quits Clearpath (**Quit Clearpath**, ⌘Q, or a quit request from another app), the partner service emails each accepted partner at once that Clearpath was quit. Quitting can't be prevented, and this doesn't try to: it decides only how soon partners hear.
+  - Updating Clearpath starts with quitting it, so once a partner has accepted, an update emails the partners too; the update guide says to tell them first.
   - Logging out, restarting or shutting down sends nothing. Neither does Clearpath reopening: partners get no "it's back" email.
   - One notice per quit, and none again until Clearpath has checked in since.
   - Quitting never waits on the network for more than a few seconds. A notice that can't be sent, Force Quit and a crash fall back to the missed-check-in alert after 24 hours, which is unchanged.
