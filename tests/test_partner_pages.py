@@ -5,6 +5,7 @@ import email
 from html.parser import HTMLParser
 from http.client import HTTPConnection
 import json
+import re
 from pathlib import Path
 import tempfile
 from threading import Thread
@@ -150,7 +151,8 @@ class PartnerPages(unittest.TestCase):
         for path in ("/decision", "/partner-change", "/partner-removal"):
             _, _, html = self.page("GET", path)
             # decision.js writes the request into the page's first paragraph.
-            self.assertEqual(html.index("<p>"), html.index("<p>Checking your decision link…</p>"))
+            # Any p element counts, with or without attributes.
+            self.assertEqual(re.search(r"<p[\s>]", html).start(), html.index("<p>Checking your decision link…</p>"))
         _, _, script = self.page("GET", "/decision.js")
         self.assertIn("show(" + json.dumps(PAGES["gone"]) + ")", script)
 
