@@ -114,6 +114,10 @@ final class PartnerActionsTests: XCTestCase {
         XCTAssertEqual(accepted.sheet, .change)
         XCTAssertFalse(accepted.resend)
 
+        let approvedExpired = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"expired","approved":true}"#))
+        XCTAssertEqual(approvedExpired.sheet, .change)
+        XCTAssertTrue(approvedExpired.resend)
+
         let denied = PartnerActions(try slot(
             #"{"email":"a@example.test","revision":3,"status":"accepted","change":{"email":"b@example.test","outcome":"denied"}}"#))
         XCTAssertEqual(denied.sheet, .change)
@@ -126,5 +130,36 @@ final class PartnerActionsTests: XCTestCase {
             XCTAssertNil(actions.sheet)
             XCTAssertFalse(actions.resend)
         }
+    }
+}
+
+final class PartnerTaskTests: XCTestCase {
+    private func slot(_ json: String) throws -> PartnerSlot {
+        try JSONDecoder().decode(PartnerSlot.self, from: Data(json.utf8))
+    }
+
+    func testTheTaskTheUserOpenedDecidesTheRequest() {
+        XCTAssertTrue(PartnerActions.Sheet.change.requestsChange)
+        XCTAssertFalse(PartnerActions.Sheet.invite.requestsChange)
+        XCTAssertFalse(PartnerActions.Sheet.replace.requestsChange)
+    }
+
+    func testRemovalIsOfferedForEveryPartnerWhoChangesThroughApproval() throws {
+        let accepted = try slot(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#)
+        let approvedPending = try slot(#"{"email":"a@example.test","revision":3,"status":"pending","approved":true}"#)
+        let approvedExpired = try slot(#"{"email":"a@example.test","revision":3,"status":"expired","approved":true}"#)
+        let pending = try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        for locked in [accepted, approvedPending, approvedExpired] {
+            XCTAssertTrue(PartnerActions.Sheet.change.offersRemoval(locked))
+        }
+        XCTAssertFalse(PartnerActions.Sheet.replace.offersRemoval(pending))
+        XCTAssertFalse(PartnerActions.Sheet.change.offersRemoval(pending))
+    }
+
+    func testAnOpenedTaskKeepsTheSlotItWasOpenedFor() throws {
+        let shown = try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        let opened = PartnerActions.Opened(kind: .replace, slot: shown)
+        XCTAssertEqual(opened.slot, shown)
+        XCTAssertEqual(opened.kind, .replace)
     }
 }

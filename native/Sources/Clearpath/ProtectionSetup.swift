@@ -127,6 +127,7 @@ struct BrowserRow: View {
     @ObservedObject var protection: ProtectionModel
     /// Offers Open for an installed browser that isn't open, so macOS asks for permission then.
     var offersOpen = false
+    @State private var openFailed = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -140,8 +141,10 @@ struct BrowserRow: View {
             case .denied?:
                 Button("Open Settings…", action: protection.openAutomationSettings)
                     .accessibilityLabel("Open Automation settings for \(browser.name)")
+            case .notRunning? where offersOpen && openFailed:
+                Text("Couldn’t open \(browser.name)").foregroundStyle(.secondary)
             case .notRunning? where offersOpen:
-                Button("Open \(browser.name)") { protection.open(browser) }
+                Button("Open \(browser.name)") { Task { openFailed = !(await protection.open(browser)) } }
             default:
                 Text(value).foregroundStyle(.secondary)
             }

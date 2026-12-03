@@ -135,14 +135,15 @@ final class PartnerModel: ObservableObject {
         feedback = nil
     }
 
-    /// Sends or replaces an invitation, or asks to change an accepted partner. Returns whether the
-    /// service accepted it.
+    /// Sends or replaces an invitation, or with `change` asks to change a partner who changes only
+    /// through approval. The caller says which, from the task the user chose, so a reload in the
+    /// meantime can't turn one into the other. Returns whether the service accepted it.
     @discardableResult
-    func submit(_ role: PartnerRole, slot: PartnerSlot, email: String) async -> Bool {
+    func submit(_ role: PartnerRole, slot: PartnerSlot, email: String, change: Bool) async -> Bool {
         let address = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty else { return false }
         return await perform { client in
-            if slot.locked {
+            if change {
                 try await client.requestChange(role, email: address, revision: slot.revision)
             } else {
                 try await client.invite(role, email: address, revision: slot.revision)
@@ -257,6 +258,17 @@ struct PartnerActions: Equatable {
         /// Asks to change or remove a partner who can only change through approval.
         case change
         var id: String { rawValue }
+        /// The service request this task makes: a partner change, or an invitation.
+        var requestsChange: Bool { self == .change }
+        /// Remove this partner… is part of the task only for a partner who changes through approval.
+        func offersRemoval(_ slot: PartnerSlot) -> Bool { self == .change && slot.locked }
+    }
+
+    /// A task as the user opened it: the slot is kept as it was then, so the sheet acts on what it shows.
+    struct Opened: Identifiable {
+        let kind: Sheet
+        let slot: PartnerSlot
+        var id: String { kind.rawValue }
     }
 
     var resend = false
@@ -286,7 +298,7 @@ struct PartnerRow: View {
     let role: PartnerRole
     let slot: PartnerSlot
     let copy: PartnerCopy
-    @State private var sheet: PartnerActions.Sheet?
+    @State private var task: PartnerActions.Opened?
     /// Why Resend didn't go through, shown under this row.
     @State private var resendError: PartnerCopy.Key?
 
@@ -316,26 +328,31 @@ struct PartnerRow: View {
                 Button(copy[.resendAction]) {
                     resendError = nil
                     Task {
-                        if !(await model.resend(role, slot: slot)) { resendError = model.feedback }
-                        model.clearFeedback()
+                        if !(await model.resend(role, slot: slot)) {
+                            resendError = model.feedback
+                            model.clearFeedback()
+                            // A row has nothing to close, so it shows the partners as they are now.
+                            if resendError == .conflict { await model.refresh() }
+                        }
                     }
                 }
+                .disabled(model.busy)
                 .accessibilityLabel("\(copy[.resendAction]): \(copy[role])")
             }
             if let kind = actions.sheet {
                 Button(copy[label(kind)]) {
                     resendError = nil
-                    model.clearFeedback()
-                    sheet = kind
+                    task = PartnerActions.Opened(kind: kind, slot: slot)
                 }
+                .disabled(model.busy)
                 .accessibilityLabel("\(copy[label(kind)]) \(copy[role])")
             }
         }
         if let resendError { FieldError(text: copy[resendError]) }
         }
-        .onChange(of: slot) { resendError = nil }
-        .sheet(item: $sheet) { kind in
-            PartnerSheet(model: model, role: role, slot: slot, kind: kind, copy: copy)
+        .onChange(of: slot) { if resendError != .conflict { resendError = nil } }
+        .sheet(item: $task) { task in
+            PartnerSheet(model: model, role: role, slot: task.slot, kind: task.kind, copy: copy)
         }
     }
 
@@ -384,6 +401,8 @@ private struct PartnerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var email = ""
     @State private var confirmingRemoval = false
+    /// This sheet's own error, so a reload or another window can't clear it or show one here.
+    @State private var error: PartnerCopy.Key?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -397,15 +416,15 @@ private struct PartnerSheet: View {
                     .textContentType(.emailAddress)
                     .focused($focused)
                     .onSubmit(submit)
-                if let feedback = model.feedback {
-                    FieldError(text: copy[feedback])
+                if let error {
+                    FieldError(text: copy[error])
                 }
             }
             if kind == .change {
                 Text(copy[.changeRule]).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                if kind == .change, slot.status == .accepted {
+                if kind.offersRemoval(slot) {
                     Button(copy[.removeAction]) { confirmingRemoval = true }
                 }
                 Spacer()
@@ -422,7 +441,11 @@ private struct PartnerSheet: View {
         .onAppear { focused = true }
         .confirmationDialog(copy[.removalConfirm], isPresented: $confirmingRemoval) {
             Button(copy[.requestRemoval], role: .destructive) {
-                Task { if await model.remove(role, slot: slot) { dismiss() } }
+                error = nil
+                Task {
+                    if await model.remove(role, slot: slot) { dismiss() } else { error = model.feedback }
+                    model.clearFeedback()
+                }
             }
         } message: {
             Text(removalMessage)
@@ -439,14 +462,21 @@ private struct PartnerSheet: View {
 
     private func submit() {
         guard !model.busy, !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        Task { if await model.submit(role, slot: slot, email: email) { dismiss() } }
+        error = nil
+        Task {
+            if await model.submit(role, slot: slot, email: email, change: kind.requestsChange) {
+                dismiss()
+            } else {
+                error = model.feedback
+            }
+            model.clearFeedback()
+        }
     }
 
     /// A slot that changed since it was shown keeps what is shown until the sheet closes; then the
     /// partners are read again.
     private func close() {
-        let stale = model.feedback == .conflict
-        model.clearFeedback()
+        let stale = error == .conflict
         dismiss()
         if stale { Task { await model.refresh() } }
     }
@@ -487,7 +517,7 @@ private struct PairingFields: View {
         }
         Button(copy[.connect]) { Task { await model.pair() } }
             .buttonStyle(.borderedProminent)
-            .disabled(model.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(model.busy || model.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }
 
@@ -571,7 +601,6 @@ struct PartnerSettingsView: View {
                     }
                 }
                 .formStyle(.grouped)
-                .disabled(model.busy)
             } else {
                 Text(PartnerCopy.missing).padding(24)
             }
@@ -616,8 +645,11 @@ struct SetupPartners: View {
                             Button(copy[.finish]) {
                                 finishError = nil
                                 Task {
-                                    if !(await model.finish(solo: status.solo)) { finishError = model.feedback }
-                                    model.clearFeedback()
+                                    if !(await model.finish(solo: status.solo)) {
+                                        finishError = model.feedback
+                                        model.clearFeedback()
+                                        if finishError == .conflict { await model.refresh() }
+                                    }
                                 }
                             }
                             .buttonStyle(.borderedProminent)

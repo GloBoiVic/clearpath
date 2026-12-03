@@ -82,21 +82,21 @@ final class PartnerModelTests: XCTestCase {
         model.code = try code()
         await model.pair()
 
-        let sent = await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]), email: "primary@example.test")
+        let sent = await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]), email: "primary@example.test", change: false)
         XCTAssertTrue(sent)
         var primary = try XCTUnwrap(model.status?.slots[.primary])
         XCTAssertEqual(primary.status, .pending)
 
-        let refused = await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]), email: "not an address")
+        let refused = await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]), email: "not an address", change: false)
         XCTAssertFalse(refused)
         XCTAssertEqual(model.feedback, .invalidEmail)
         XCTAssertEqual(model.status?.slots[.backup]?.status, .empty)
 
         // A slot that changed since it was shown is a conflict, and what's shown stays.
         let stale = primary
-        await model.submit(.primary, slot: stale, email: "replacement@example.test")
+        await model.submit(.primary, slot: stale, email: "replacement@example.test", change: false)
         XCTAssertNil(model.feedback)
-        let conflicted = await model.submit(.primary, slot: stale, email: "replacement@example.test")
+        let conflicted = await model.submit(.primary, slot: stale, email: "replacement@example.test", change: false)
         XCTAssertFalse(conflicted)
         XCTAssertEqual(model.feedback, .conflict)
         XCTAssertNotNil(model.status)
@@ -107,7 +107,14 @@ final class PartnerModelTests: XCTestCase {
         primary = try XCTUnwrap(model.status?.slots[.primary])
         XCTAssertEqual(primary.status, .accepted)
 
-        await model.submit(.primary, slot: primary, email: "next@example.test")
+        // A sheet opened to replace the invitation, still open when the partner accepted, sends an
+        // invitation, never a partner change, and the service refuses it.
+        let invitationAfterAcceptance = await model.submit(.primary, slot: primary, email: "next@example.test", change: false)
+        XCTAssertFalse(invitationAfterAcceptance)
+        XCTAssertNil(model.status?.slots[.primary]?.change)
+        model.clearFeedback()
+
+        await model.submit(.primary, slot: primary, email: "next@example.test", change: true)
         XCTAssertEqual(model.status?.slots[.primary]?.change?.email, "next@example.test")
         XCTAssertEqual(model.status?.slots[.primary]?.change?.outcome, .pending)
     }
@@ -115,7 +122,7 @@ final class PartnerModelTests: XCTestCase {
     func test_requests_removal_of_an_accepted_partner() async throws {
         model.code = try code()
         await model.pair()
-        await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]), email: "backup@example.test")
+        await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]), email: "backup@example.test", change: false)
         // An unaccepted invitation isn't removed through approval.
         await model.remove(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]))
         XCTAssertNil(model.status?.slots[.backup]?.change)
@@ -197,7 +204,7 @@ final class PartnerModelTests: XCTestCase {
     func test_resends_a_pending_invitation_to_the_same_address() async throws {
         model.code = try code()
         await model.pair()
-        await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]), email: "primary@example.test")
+        await model.submit(.primary, slot: try XCTUnwrap(model.status?.slots[.primary]), email: "primary@example.test", change: false)
         let pending = try XCTUnwrap(model.status?.slots[.primary])
         let resent = await model.resend(.primary, slot: pending)
         XCTAssertTrue(resent)
