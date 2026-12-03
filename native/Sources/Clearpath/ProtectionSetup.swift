@@ -58,11 +58,14 @@ struct ProtectionSetup: View {
                 if loginFailed, loginStatus != .enabled, loginStatus != .requiresApproval {
                     Text("Clearpath couldn’t register to open at login. Try again.")
                 }
-                Button("Leave Clearpath…", action: openUninstall)
             case nil:
                 Text("Checking where Clearpath is installed…")
             }
             if let feedback { Text(feedback).textSelection(.enabled) }
+            // Uninstalling needs only Clearpath running from Applications, whatever the install check says.
+            if SetupInstaller.runningFromApplications {
+                Button("Leave Clearpath…", action: openUninstall)
+            }
         }
     }
 
