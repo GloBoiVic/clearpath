@@ -55,7 +55,7 @@ Use words and symbols together for status. Keep browsing history, blocked-attemp
 
 ## Block page
 
-A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Blocked by Clearpath** and **This site is on your block list.**, centred, in the system font, following light and dark appearance. It never shows or carries the blocked address.
+A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Blocked by Clearpath** and **This site is on your block list.**, centred, in the system font, following light and dark appearance. It never shows or carries the blocked address. Brave's Tor windows refuse local pages, so there the tab shows Brave's own **This page has been blocked by Brave** error instead; the blocked site is still gone.
 
 ## Screens
 
