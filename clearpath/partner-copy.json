@@ -73,7 +73,7 @@
   },
   "quit": {
     "subject": "Clearpath was quit",
-    "body": "Clearpath was quit on this Mac, so it isn't blocking sites there until it's opened again. It normally opens again at the next login. If it hasn't checked in for 24 hours, you'll get another email. Please check in with the person you support."
+    "body": "Clearpath was quit. It normally opens again at the next login. If it hasn't checked in for 24 hours, you'll get another email. Please check in with the person you support."
   },
   "change": {
     "subject": "Clearpath partner change request",

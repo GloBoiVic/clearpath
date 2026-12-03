@@ -132,7 +132,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         guard Quitting.notifies(quitReason: Quitting.quitReason, poweringOffSince: poweringOffSince,
                                 now: .now, quietly: Quitting.quietly) else { return .terminateNow }
         quitStarted = true
-        panel.orderOut(nil)
+        panel?.orderOut(nil)
         // No check-in follows the notice.
         checkIns.halt()
         let store = protection.store

@@ -503,7 +503,7 @@ class CheckInTests(unittest.TestCase):
         for mail in notices:
             self.assertEqual(mail["Subject"], "Clearpath was quit")
             content = mail.get_content()
-            self.assertIn("Clearpath was quit on this Mac", content)
+            self.assertIn("It normally opens again at the next login.", content)
             self.assertIn("check in with the person you support", content)
         # A repeat before the next check-in, such as a replay, tells nobody again.
         self.assertEqual(self.quit(), 204)
