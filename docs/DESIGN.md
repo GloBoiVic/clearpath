@@ -3,8 +3,9 @@ name: Clearpath
 description: A quiet, familiar macOS 26 utility. Liquid Glass on the controls, solid content underneath, one job per window.
 platform: "macOS 26 or later, Liquid Glass"
 colors:
-  # The app uses the native semantic colors on the right. The hex pairs are
-  # reference values for the web pages (block page, partner pages) and mockups.
+  # The app uses the native semantic colors. The hex pairs are reference values
+  # for the web pages (block page, partner pages) and mockups. They are darker
+  # than the system colors for contrast, so mockups differ slightly from the app.
   text: {native: labelColor, light: "#19191B", dark: "#F5F5F7"}
   secondary-text: {native: secondaryLabelColor, light: "#5B5B60", dark: "#B8B8BE"}
   separator: {native: separatorColor, light: "#D3D3D8", dark: "#49494E"}
@@ -34,7 +35,7 @@ components:
 
 # Clearpath design system
 
-This document describes the design every Clearpath screen follows. Interface pull requests bring screens into line with it one at a time, and until a screen's pull request merges the app can still show that screen's earlier layout. Each screen's description below is what it should do.
+This document describes the design every Clearpath screen follows. Interface pull requests bring screens into line with it one at a time, and until a screen's pull request merges the app can still show that screen's earlier layout. The same goes for the macOS 26 minimum, which takes effect with the pull request that raises it in the build. Each screen's description below is what it should do.
 
 ## Principles
 
@@ -58,13 +59,13 @@ Clearpath targets macOS 26 and later, with one look and no fallback for older sy
 
 **Color on glass.** Don't tint glass, except the system accent on a prominent button. Status colors never tint a surface. On glass, color goes on the symbol and words use the label colors. In rows on solid backgrounds, a status word may take its status color when it keeps at least 4.5:1 contrast in both appearances; otherwise it uses the label color and the symbol carries the color.
 
-**Reduce Transparency.** Native glass turns opaque on its own. Any custom surface reads the setting and uses a solid window background instead. Nothing is readable only through translucency.
+**Reduce Transparency.** Native glass becomes frosted and far more opaque on its own; check readability there rather than assuming it. Any custom surface reads the setting and uses a solid window background instead. Nothing is readable only through translucency.
 
 **Increase Contrast.** Use the system's high-contrast colors and borders, which native controls apply on their own. Custom separators and outlines use `separatorColor`, never a fixed hex. Status still reads from symbol and word with no color at all.
 
 **Reduce Motion.** Glass transitions and morphing come from the system and follow the setting. Clearpath adds no motion of its own.
 
-**Checks.** Every interface pull request is checked in light and dark appearance, with **Reduce Transparency** on, and with **Increase Contrast** on.
+**Checks.** Every interface pull request is checked in light and dark appearance, with **Reduce Transparency** on, with **Increase Contrast** on, and with the **Tinted** Liquid Glass appearance where the system offers it.
 
 ### Colors
 
@@ -96,18 +97,18 @@ The Finder icon uses a white shield with a winding blue path on a rounded blue t
 
 ~~~mermaid
 flowchart LR
-    Panel[Menu-bar panel] --> Add[Block a site]
-    Panel --> Sites[Blocked sites]
-    Panel -- Pending removals --> Sites
-    Panel -- Partners --> SP[Settings → Partners]
-    Panel -- Settings, setup finished --> Settings
-    Panel -- Settings, setup not finished --> Setup[Setup assistant]
-    Settings --> SP
-    Settings -- General --> Leave[Leave Clearpath]
-    SP -- Finish partner setup --> Setup
+    Launch["First launch"] --> Setup["Setup assistant"]
+    Panel["Menu-bar panel"] --> Add["Block a site"]
+    Panel --> Sites["Blocked sites"]
+    Panel -->|"Pending removals"| Sites
+    Panel -->|"Partners: opens the Partners tab"| Settings["Settings: General, Browsers, Partners"]
+    Panel -->|"Settings, setup finished"| Settings
+    Panel -->|"Settings, setup not finished"| Setup
+    Settings -->|"General: Leave Clearpath…"| Leave["Leave Clearpath"]
+    Settings -->|"Partners: Finish partner setup"| Setup
 ~~~
 
-The setup assistant, Settings, Block a site, Blocked sites and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows.
+The setup assistant, Settings, Block a site, Blocked sites and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows. The Settings window, and **Leave Clearpath…** in it, can always be reached through the panel's **Partners** row, even before setup is finished.
 
 ## Menu-bar panel
 
@@ -149,7 +150,7 @@ A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Bl
 
 First run uses a short assistant: one fixed-size window, about 560 pt wide, with no scrolling. The top shows **Set up Clearpath** and the step, such as **Step 2 of 5**, counting only the steps this run shows. A glass bar at the bottom holds **Back** and the step's next action. The steps are **Install**, **Browsers**, **Sites**, **Partners** and **Done**. The assistant skips steps that are already done, for example after an update, so it can open straight on **Done**.
 
-**Install.** Skipped when Clearpath already runs from Applications. Outside Applications it says Clearpath runs from Applications and opens at login, and that no administrator password is needed, with **Move to Applications**. After the move, Clearpath reopens from Applications, turns on open at login and goes to **Browsers**. When macOS needs approval for open at login, the step shows **Open Login Items Settings** instead. When the item in Applications is an older Clearpath, the step says so and asks the user to quit it and move it to the Trash, then try again.
+**Install.** Skipped when Clearpath already runs from Applications and open at login is on. Outside Applications it says Clearpath runs from Applications and opens at login, and that no administrator password is needed, with **Move to Applications**. After the move, Clearpath reopens from Applications, turns on open at login and goes to **Browsers**. When macOS needs approval for open at login, the step shows **Open Login Items Settings** instead. Running from Applications with open at login off, the step shows **Turn on open at login**. When the item in Applications is an older Clearpath, the step says so and asks the user to quit it and move it to the Trash, then try again. The other install states keep their meaning: a copy already in Applications offers **Open Clearpath in Applications**, an item there that isn't Clearpath is named as a different item to move first, and a build that can't be verified is refused with the advice to build a fresh copy.
 
 **Browsers.** Asks the user to open each browser they use and click Allow when macOS asks.
 
@@ -186,7 +187,7 @@ The path is the same before and after pairing, so "not now" is always possible. 
     Chrome needs permission.               [ Allow… ]
 
   ✓ Opens at login
-  ✓ Adult blocklist loaded
+  ✓ Community blocklist loaded
   ✓ Invitation sent to alex@example.com
 
   Removing a block or changing an accepted partner now
@@ -195,7 +196,7 @@ The path is the same before and after pairing, so "not now" is always possible. 
 ```
 
 - The headline is the panel's: **Protection is on**, **Protection is incomplete** or **Checking protection…**, with the panel's problem lines and their fix buttons.
-- A checklist of what is set: open at login, the community list, and the partner state (an invitation sent, a partner accepted, or continuing without a partner). When the list hasn't loaded, its line says it is loading and only the sites the user adds are blocked until it does, with **Try again**.
+- A checklist of what is set: open at login, the community list, and the partner state (an invitation sent, a partner accepted, or continuing without a partner). A line that isn't true shows its fix instead of a check: open at login off shows **Turn on open at login** or **Open Login Items Settings**. When the community list hasn't loaded, its line says so and that only the sites the user adds are blocked until it does, with **Try again**; it says loading only while a download is running. An invitation counts as sent only once the service has sent its email: while the service's email isn't going out, the line says the invitation is waiting, and the **Partner email isn’t going out** lines show above the checklist.
 - One line on what removing a block now takes: seven days before pairing, and once paired, partner approval or seven days with no answer.
 - **Finish setup** is the prominent button. It ends the assistant and, once paired, records setup on the partner service.
 
@@ -249,7 +250,7 @@ A standard Mac settings window with **General**, **Browsers** and **Partners** t
 
 - **Removal requests** lists open requests with their status in the row. Finished ones (removed, denied, cancelled or closed) move under **History**.
 - **Your sites** lists the user's own blocks. A site with a pending request shows **Requested**; the others offer **Request removal…**.
-- **Adult list** shows the adult list as a count with when it updated, never domain by domain. **Check a site** answers whether one domain is on it and offers **Request removal…** for that domain only. Exceptions to the adult list show as a short list only when there are any.
+- **Adult list** shows the community list as a count with when it updated, never domain by domain. **Check a site** answers whether one domain is on it and offers **Request removal…** for that domain only. Exceptions to the adult list show as a short list only when there are any.
 
 **Request removal…** opens a confirmation, **Request removal of** the site, that says what happens next before anything is sent: once paired, *Your partners are emailed the site's name and decide. With no answer, it's unblocked after 7 days.*; paired with no accepted partner, that nobody is emailed and it's unblocked after 7 days; before pairing, *It's unblocked in 7 days.* It has **Cancel** and **Request removal**. When Clearpath can't reach the service, the result says Clearpath will send the request when it can.
 
@@ -287,8 +288,9 @@ The copy is in `clearpath/partner-copy.json`, which the build bundles with the a
   - a sent invitation shows **Invitation pending**, with **Resend** and **Change email…**, which replaces the invitation;
   - an accepted partner shows **Accepted** with **Change…**;
   - a pending request shows **Change requested** with the new address, or **Removal requested**, and no buttons;
-  - a denied one shows **Change denied** or **Removal denied**.
-- **Sheets.** One task each, with the form, an error under the field it's about, **Cancel** and the action. **Invite…** takes an email and sends it with **Send invitation**; **Change email…** does the same with **Replace invitation**. **Change…** shows the current address, a **New partner email** field, the change rule once, **Changing or removing an accepted partner needs approval from the other partner or the one being replaced or removed, or 7 days with no answer. That partner is told.**, and **Request change**, with **Remove this partner…** at the leading edge. A version of the rule that names the people, for example that the backup partner or the current partner approves and the current partner is told, is new copy. A slot that changed since it was shown, or an address the service refuses, keeps what is shown and says so in the sheet.
+  - a denied one shows **Change denied** or **Removal denied**;
+  - an expired invitation shows **Invitation expired** with **Invite…**.
+- **Sheets.** One task each, with the form, an error under the field it's about, **Cancel** and the action. **Invite…** takes an email and sends it with **Send invitation**; **Change email…** does the same with **Replace invitation**. **Change…** shows the current address, a **New partner email** field, the change rule once, **Changing or removing an accepted partner needs approval from the other partner or the one being replaced or removed, or 7 days with no answer. That partner is told.**, and **Request change**, with **Remove this partner…** at the leading edge. A version of the rule that names the people, for example that the backup partner or the current partner approves and the current partner is told, is new copy. A slot that changed since it was shown, or an address the service refuses, keeps what is shown and says so in the sheet. Today's failure and conflict lines tell the user to refresh; with no **Refresh** outside the unavailable state, they are changed partner copy.
 - **Removing a partner.** **Remove this partner…** asks **Request removal of this partner?** in a confirmation dialog: **Your partners are emailed now to approve it, and you can't take the request back. Nobody is invited in their place.** When no other partner has accepted, the dialog adds the solo warning. Its **Request removal** button is destructive.
 - **Unavailable.** When the service can't be reached, refuses the pairing or answers unexpectedly, the tab shows **Partner service unavailable** with an orange warning symbol, one line on why, and **Refresh**. No partner rows are shown empty.
 - **Email not going out.** When the service says its email isn't going out, a **Partner service** section above the rows shows **Partner email isn’t going out** with an orange warning symbol, then one line on why. When sending fails it says the service can't send email right now, that invitations, requests and alerts are waiting unsent, that a request's seven days start only once its email is sent, and that the service's log says why. Without an email account it says so in the same way. Nothing shows while email is going out.
