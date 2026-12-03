@@ -83,14 +83,11 @@ final class ProtectionModel: ObservableObject {
         for browser in Browser.supported {
             current[browser] = monitor?.status(of: browser) ?? .failing("Clearpath isn’t running its checks")
         }
-        let unsupported = NSWorkspace.shared.runningApplications.compactMap { app in
-            app.bundleIdentifier.flatMap { Browser.unsupported[$0] }
-        }
         let next = ProtectionReport(browsers: Browser.supported.map { ($0, current[$0]!) },
                                     blockPageAvailable: blockPage != nil,
                                     blockListReadable: blockListReadable,
                                     communityListLoaded: communityList != nil && communityRulesPresent,
-                                    unsupportedRunning: Array(Set(unsupported)))
+                                    uncheckedRunning: LaunchServices.uncheckedRunning())
         guard next != report || current != browsers else { return }
         report = next
         browsers = current

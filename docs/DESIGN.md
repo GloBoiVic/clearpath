@@ -114,9 +114,9 @@ The setup assistant, Settings, Block a site, Blocked sites and Leave Clearpath o
 
 The menu-bar mark is a monochrome path inside a shield when protection is on, and an empty shield with **!** when it isn't (**?** while the first checks run). Give it an accessibility label with the headline.
 
-The panel is a glass surface. It opens with **Clearpath**, then **Protection is on** with a green check when every open supported browser is being checked and the community list has loaded. Otherwise it shows **Protection is incomplete** with an orange warning symbol, or **Checking protection…** at launch. Problems the browser rows don't show appear as secondary text below the headline, for example **Firefox is open, and Clearpath can’t check it.**
+The panel is a glass surface. It opens with **Clearpath**, then **Protection is on** with a green check when every open supported browser is being checked and the community list has loaded. Otherwise it shows **Protection is incomplete** with an orange warning symbol, or **Checking protection…** at launch. Problems the browser rows don't show appear as secondary text below the headline, for example **Firefox is open, and Clearpath can’t check it.** When macOS can't say which apps are browsers, the line is **Clearpath can’t tell which browsers are open.** An installed browser that isn't open never changes the headline.
 
-Below the headline, an inset group on a solid background holds one status row each for **Safari**, **Chrome** and **Brave**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. **Pending removals** shows its count and a chevron, and opens **Blocked sites**.
+Below the headline, an inset group on a solid background holds one status row each for **Safari**, **Chrome**, **Brave**, **Edge** and **Vivaldi**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. **Pending removals** shows its count and a chevron, and opens **Blocked sites**.
 
 Below a divider, **Block a site** is the panel's one prominent glass button. Navigation rows follow: **Blocked sites**, **Partners**, which opens **Settings → Partners**, and **Settings**. Until setup is finished, **Settings** opens the setup assistant. **Leave Clearpath** isn't in the panel. A second divider separates **Quit Clearpath**, the last row, with a power symbol and a trailing secondary **⌘Q**. It has no chevron, since it opens nothing. ⌘Q also quits while the panel or a Clearpath window is focused.
 
@@ -128,6 +128,8 @@ Below a divider, **Block a site** is the panel's one prominent glass button. Nav
 │ │ ✓ Safari          Protected    │ │
 │ │ – Chrome          Not open     │ │
 │ │ – Brave           Not installed│ │
+│ │ ✓ Edge            Protected    │ │
+│ │ – Vivaldi         Not open     │ │
 │ │   Pending removals       1   › │ │
 │ └────────────────────────────────┘ │
 ├────────────────────────────────────┤
@@ -144,7 +146,7 @@ Start the panel at 320 pt wide with 16 pt side insets. It opens just below the m
 
 ## Block page
 
-A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Blocked by Clearpath** and **This site is on your block list.**, centred, in the system font, following light and dark appearance. It never shows or carries the blocked address. Liquid Glass doesn't apply to it.
+A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Blocked by Clearpath** and **This site is on your block list.**, centred, in the system font, following light and dark appearance. It never shows or carries the blocked address. Liquid Glass doesn't apply to it. Brave's Tor windows refuse local pages, so there the tab shows Brave's own **This page has been blocked by Brave** error instead; the blocked site is still gone.
 
 ## Setup assistant
 
@@ -154,9 +156,9 @@ First run uses a short assistant: one fixed-size window, about 560 pt wide, with
 
 **Browsers.** Asks the user to open each browser they use and click Allow when macOS asks.
 
-- The same rows as the panel, for Safari, Chrome and Brave. A browser that is installed but not open shows **Open** with its name, such as **Open Brave**, which opens it so macOS asks at the right moment. **Allow…** and **Open Settings…** work as in the panel.
-- **Other browsers on this Mac** comes below the rows. It is where other installed browsers are listed as **Not checked** ([#123](https://github.com/GloBoiVic/clearpath/issues/123)). Without that list, it is one sentence that Clearpath can't check other browsers.
-- **What Clearpath checks ⓘ** holds the reference text: which browsers Clearpath checks, that a blocked site can show for a moment first, that Firefox and other browsers aren't checked, that Brave's Tor windows haven't been verified, and that addresses are never saved or sent.
+- The same rows as the panel, for Safari, Chrome, Brave, Edge and Vivaldi. A browser that is installed but not open shows **Open** with its name, such as **Open Brave**, which opens it so macOS asks at the right moment. **Allow…** and **Open Settings…** work as in the panel.
+- **Other browsers on this Mac** comes below the rows. It lists each installed browser Clearpath can't check by name as **Not checked** ([#123](https://github.com/GloBoiVic/clearpath/issues/123)), from `LaunchServices.uncheckedInstalled()`. With none, it says so. When macOS can't say which browsers are installed, it says Clearpath couldn't check, never that there are none. Being listed here doesn't change the shield.
+- **What Clearpath checks ⓘ** holds the reference text: which browsers Clearpath checks, that a blocked site can show for a moment first, that private windows and Brave's Tor windows are checked too, that Firefox, Arc, Opera and other browsers aren't checked and make protection incomplete while open, and that addresses are never saved or sent.
 - **Continue** always works. **Done** says honestly what isn't protected yet.
 
 **Sites.** Optional. It offers the same one-click blocks as **Block a site**: Reddit, X and Tumblr under **Mixed sites**, Brave Search and Startpage under **Other search engines**, each showing the domain it covers and **Added** once saved. It carries Block a site's note that removing a block later takes seven days or a partner's approval. The bar offers **Skip** until a site is added, then **Continue**.
@@ -359,4 +361,5 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | Settings windows close with Cmd-W, not Escape, and Escape is silent | Follows the Mac convention and avoids losing half-typed text |
 | **Clearpath was quit** email copy, as written above and in `clearpath/partner-copy.json` | Tells partners at once without alarming them, and says the 24-hour alert still follows |
 | A visible **Quit Clearpath** row at the bottom of the panel | Hiding Quit protects nothing, since the user can stop Clearpath in other ways, and an owner who can't find Quit can't update the app safely |
+| Any app macOS lists for web addresses is a browser, except reviewed link forwarders; Edge and Vivaldi are checked; an installed browser that isn't open is listed in setup only and never changes the shield | Protection is never shown while an unchecked browser is open, without a daily false alarm for one that is merely installed |
 | Browser status rows, **Protection is incomplete**, the problem lines in `native/Sources/ClearpathBrowser/Protection.swift`, the setup steps and the Leave Clearpath text above | Status for browser automation says per browser what is protected and how to fix what isn't |

@@ -1,6 +1,6 @@
 # Architecture
 
-Clearpath is one menu-bar app that runs as the signed-in user. It reads the address of every open tab in Safari, Chrome and Brave through Apple Events and sends a tab on a blocked site to a page bundled with the app. It changes nothing in the Mac's networking: no DNS, proxy, VPN, certificate, profile, root daemon or system extension ([#84](https://github.com/GloBoiVic/clearpath/pull/84)).
+Clearpath is one menu-bar app that runs as the signed-in user. It reads the address of every open tab in Safari, Chrome, Brave, Edge and Vivaldi through Apple Events and sends a tab on a blocked site to a page bundled with the app. It changes nothing in the Mac's networking: no DNS, proxy, VPN, certificate, profile, root daemon or system extension ([#84](https://github.com/GloBoiVic/clearpath/pull/84)).
 
 ~~~mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
         CheckIns[Hourly check-in] --> Pairing
         Leave[Leave Clearpath] --> Pairing
     end
-    Monitor <-- Apple Events --> Safari & Chrome & Brave
+    Monitor <-- Apple Events --> Browsers[Safari, Chrome, Brave, Edge, Vivaldi]
     Updater -- one HTTPS GET a week --> HaGeZi[HaGeZi NSFW list on GitHub]
     Partners -- HTTPS with the owner key, once paired --> Service[The user's partner service]
     CheckIns -- running, and whether protection is complete --> Service
@@ -25,7 +25,7 @@ flowchart LR
 
 Each browser has one AppleScript, compiled once. Its handlers take URLs as parameters, so no address is ever placed in script source. Every handler checks `is running`, so a scan never launches a browser, and bounds each event with a 2-second timeout. A scan reads every tab of every window, addressed by window id:
 
-- Chrome and Brave: `properties of every tab` in one event, so an id and a URL can't be paired wrongly. Each row also has the window's mode, normal or incognito.
+- Chrome, Brave, Edge and Vivaldi (Chromium): `properties of every tab` in one event, so an id and a URL can't be paired wrongly. Each row also has the window's mode, normal or incognito.
 - Safari: tabs by position.
 
 A scan error fails the whole scan, except a window that closed during it.
@@ -49,8 +49,18 @@ Anything else says **Protection is incomplete** and names the problem. It shows 
 
 - **Automation permission** is checked per browser with `AEDeterminePermissionToAutomateTarget` without prompting. The scan loop never raises a prompt, because an open prompt would stall every browser's scan. Clearpath asks once per run, when a browser that needs permission is open, and the panel and setup window offer **Allow…**. A denied browser links to System Settings → Privacy & Security → Automation.
 - **Stale status.** A browser shown as protected whose last scan finished more than 20 s ago (three background intervals plus five seconds) is reported as not protected. A stuck scan or a stopped timer therefore never leaves a stale green shield. After the screens wake, scans get one interval to resume before the check applies.
-- **Unsupported browsers.** While Firefox, Edge, Arc, Opera, Vivaldi, Tor Browser, DuckDuckGo, Orion, Zen, Safari Technology Preview or a Chrome or Brave beta channel is running, protection is incomplete.
+- **Unsupported browsers.** While any browser Clearpath can't check is running, protection is incomplete and the panel names it. See [Browser detection](#browser-detection).
 - Status text carries only an AppleScript error number, never its message, which could quote a tab's address.
+
+### Browser detection
+
+`BrowserDetection` (`native/Sources/ClearpathBrowser/BrowserDetection.swift`) decides which apps are browsers Clearpath can't check. Its inputs are plain values, so tests give it fake Launch Services answers; `LaunchServices` reads the real ones.
+
+- **What counts as a browser.** Any app Launch Services lists as able to open `http` or `https` addresses (`NSWorkspace.urlsForApplications(toOpen:)`). A running app matches by bundle identifier or by location. The fixed `Browser.unsupported` list names known browsers, such as Firefox, Arc, Opera and Tor Browser, and catches them even if macOS doesn't list them.
+- **Not browsers.** The supported browsers, which the monitor checks, and link forwarders: apps such as Velja, Choosy, Finicky and Browserosaurus that register for web addresses only to pass each link to a browser the user picks. They never load the addresses they are handed, so they leave nothing unchecked. The list is `BrowserDetection.linkForwarders`, and an app joins it only after review confirms it never shows the pages it is handed. It matches by bundle identifier alone, so an app that copies a forwarder's identifier isn't detected; like quitting Clearpath, that is evasion by the user, which honest status doesn't try to stop. Any other app that registers for web addresses is treated as a browser: a false alarm is fixed by review, never by guessing.
+- **Failing closed.** An app whose bundle can't be read is a browser, named by its file. An empty or missing answer from Launch Services means "couldn't check", never "none": Safari is always registered, so an empty list means macOS didn't answer. For running apps the shield then says **Clearpath can’t tell which browsers are open.**
+- **Running, not installed.** Only a running browser makes protection incomplete. `LaunchServices.uncheckedInstalled()` lists installed browsers Clearpath can't check for **Set up protection**; an installed browser that isn't running never changes the shield or a check-in.
+- Nothing about installed or running apps is stored, logged or sent. Check-ins stay `{"revision", "complete"}`.
 
 ## Block list
 
@@ -168,13 +178,13 @@ The partner service runs on a Google Cloud Always Free `e2-micro` VM with Debian
 
 ## Known limits
 
-Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 158 ([#84](https://github.com/GloBoiVic/clearpath/pull/84)). Items that mention the trial come from a daily-use Mac in the real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)):
+Measured in a disposable macOS 27.2 VM with Safari 27.2, Chrome 158 and Brave 158 ([#84](https://github.com/GloBoiVic/clearpath/pull/84)). Edge 158 and Vivaldi 8.3 passed the same blocking checks later, without timing measurements. Items that mention the trial come from a daily-use Mac in the real-world trial ([#54](https://github.com/GloBoiVic/clearpath/issues/54)):
 
 - **A blocked page can show briefly before the redirect.** Median time to the block page was 0.77 s in Safari, 0.69 s in Chrome and 0.51 s in Brave for the frontmost browser. It can take up to about 5 s in a background browser.
-- **Safari's tab race.** Safari addresses tabs by position. In 1,000 randomized steps, 5 same-tab navigations raced the redirect. Chrome and Brave had none.
+- **Safari's tab race.** Safari addresses tabs by position. In 1,000 randomized steps, 5 same-tab navigations raced the redirect. Chrome and Brave had none. Edge and Vivaldi address tabs by id like them but weren't measured.
 - **Resources.** About 130 MB of memory with the full list, and 0.8–2.6% of one core. On the trial Mac, about 47 MB and 0.5% of one core on average once the list had loaded, with a peak of about 180 MB at install.
-- **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front. Safari doesn't. The two-day trial reported no problems, but no blocked sites were opened there, so it didn't really exercise this.
-- **Coverage.** Firefox and other browsers can't be checked. Brave's Tor windows are left as they are and their protection is unverified.
+- **Focus.** Redirecting a tab in a background Chrome or Brave window brings that browser to the front; Edge and Vivaldi weren't checked for this. Safari doesn't. The two-day trial reported no problems, but no blocked sites were opened there, so it didn't really exercise this.
+- **Coverage.** Firefox, Arc, Opera and other browsers can't be checked; while one runs, the shield says so. Brave's Tor windows are checked like Brave's other windows, but Brave won't show a local page there: a blocked tab is taken off the site and shows Brave's own **This page has been blocked by Brave** error at the block page's address instead of the block page. In Safari, a blocked site reached from a local `file://` page gets Safari's **Confirm the file to load** dialog instead of the block page, because Safari asks before a local page opens another local file ([#127](https://github.com/GloBoiVic/clearpath/issues/127)). A browser built into another app, such as a web view in a chat or notes app, isn't a browser to Launch Services and isn't checked. Pages in a browser's side panel, such as Vivaldi's Web Panels or Edge's sidebar, aren't tabs and probably aren't checked ([#128](https://github.com/GloBoiVic/clearpath/issues/128)). Clearpath reads Launch Services on every status refresh, every 2 seconds, rather than caching it, so a browser registered a moment ago is never missed; that cost wasn't measured.
 - **Friction.** The user can quit Clearpath, turn off its Automation permission or edit the block list without an administrator password. Deleting `policy.json` loses the user's own blocks; the community list downloads again at once, and status stays incomplete until it has. Before pairing, moving the Mac's clock forward shortens the seven-day wait; once paired, only the service's clock counts. Deleting `pairing.json` by hand puts new requests back on the Mac's clock, though requests made while paired then never apply. Honest status is the counterweight. Stronger removal friction is deferred. Once paired, partners hear after 24 hours without a check-in or of incomplete protection, and at once when the user quits Clearpath or Leave Clearpath removes it. Force Quit, a crash or a blocked network skips the quit notice, and partners then hear after 24 hours. A check-in is the app's own report, so a user with the owner key from `pairing.json` could send check-ins without Clearpath running. Sending the uninstall notice with that key tells the partners Clearpath was removed, as uninstalling does.
 - **Undelivered partner email.** A request whose partner email the server never accepts stays open, and the block stays, for as long as that lasts. A change replacing or removing a partner also goes to that partner, so it can't time out while their address is refused either. With a backup, the other partner can approve the change. With only one partner whose address the server keeps refusing, that partner can't be replaced or removed, and removals stay blocked until the address works ([#104](https://github.com/GloBoiVic/clearpath/issues/104)). The app shows that email isn't going out only while a partner screen is open.
 - **A busy or stopped service.** Someone who keeps the partner service full, or stops it, delays every open request, and partners can't answer, for as long as they keep it up; the blocks stay meanwhile ([Held windows](#partner-email)). Partners notice a stopped service only by a missing weekly note. The service sees only refusals at its own connection and body slots and its own downtime. Partners kept out while it runs, such as by flooding Funnel or the VM's network or by Funnel being off, aren't detected or held. Whoever can change the server, such as by editing its database or its clock or by pausing the service again and again for less than 10 seconds at a time, isn't held by any of this.

@@ -222,9 +222,9 @@ final class ProtectionStatusTests: XCTestCase {
     }
 
     private func report(_ statuses: [BrowserStatus], blockPage: Bool = true, readable: Bool = true, list: Bool = true,
-                        unsupported: [String] = []) -> ProtectionReport {
+                        unchecked: UncheckedBrowsers = .found([])) -> ProtectionReport {
         ProtectionReport(browsers: Array(zip(Browser.supported, statuses)), blockPageAvailable: blockPage,
-                         blockListReadable: readable, communityListLoaded: list, unsupportedRunning: unsupported)
+                         blockListReadable: readable, communityListLoaded: list, uncheckedRunning: unchecked)
     }
 
     func testProtectionIsOnOnlyWhenEveryRunningBrowserIsCheckedAndTheListIsLoaded() {
@@ -244,7 +244,11 @@ final class ProtectionStatusTests: XCTestCase {
             (report([.protected, .notRunning, .notRunning], list: false), .communityListMissing),
             (report([.protected, .notRunning, .notRunning], readable: false), .blockListUnreadable),
             (report([.protected, .notRunning, .notRunning], blockPage: false), .appIncomplete),
-            (report([.protected, .notRunning, .notRunning], unsupported: ["Firefox"]), .unsupported("Firefox")),
+            (report([.protected, .notRunning, .notRunning], unchecked: .found(["Firefox"])), .unsupported("Firefox")),
+            (report([.protected, .notRunning, .notRunning], unchecked: .unknown), .browsersUnknown),
+            (report([.notRunning, .notRunning, .notRunning, .denied, .protected]), .denied(.edge)),
+            (report([.notRunning, .notRunning, .notRunning, .protected, .failing("x")]), .notChecking(.vivaldi, "x")),
+            (report([.notRunning, .notRunning, .notRunning, .needsPermission, .notInstalled]), .needsPermission(.edge)),
         ]
         for (report, problem) in cases {
             XCTAssertFalse(report.isOn)
@@ -252,5 +256,121 @@ final class ProtectionStatusTests: XCTestCase {
             XCTAssertEqual(report.headline, "Protection is incomplete")
             XCTAssertEqual(report.problems, [problem])
         }
+    }
+}
+
+final class BrowserDetectionTests: XCTestCase {
+    private func app(_ id: String?, _ name: String, at path: String? = nil) -> AppIdentity {
+        AppIdentity(bundleIdentifier: id, bundleURL: URL(fileURLWithPath: path ?? "/Applications/\(name).app"), name: name)
+    }
+
+    private lazy var safari = app("com.apple.Safari", "Safari")
+    private lazy var chrome = app("com.google.Chrome", "Google Chrome")
+    private lazy var edge = app("com.microsoft.edgemac", "Microsoft Edge")
+    private lazy var vivaldi = app("com.vivaldi.Vivaldi", "Vivaldi")
+    private lazy var firefox = app("org.mozilla.firefox", "Firefox")
+    private lazy var orion = app("com.example.orion", "Orion")
+    private lazy var velja = app("com.sindresorhus.Velja", "Velja")
+    private lazy var choosy = app("com.choosyosx.Choosy", "Choosy")
+    private lazy var notes = app("com.apple.Notes", "Notes")
+
+    func testEdgeAndVivaldiAreCheckedLikeChromeAndBrave() {
+        XCTAssertEqual(Browser.edge.family, .chromium)
+        XCTAssertEqual(Browser.vivaldi.family, .chromium)
+        XCTAssertTrue(Browser.supported.contains(.edge))
+        XCTAssertTrue(Browser.supported.contains(.vivaldi))
+        for browser in Browser.supported {
+            XCTAssertNil(Browser.unsupported[browser.bundleIdentifier], browser.name)
+            XCTAssertNil(BrowserDetection.linkForwarders[browser.bundleIdentifier], browser.name)
+        }
+    }
+
+    // Installed
+
+    func testSupportedBrowsersAreNotListedAsUnchecked() {
+        XCTAssertEqual(BrowserDetection.installed(webApps: [safari, chrome, edge, vivaldi]), .found([]))
+    }
+
+    func testUnsupportedBrowsersAreListedByName() {
+        XCTAssertEqual(BrowserDetection.installed(webApps: [safari, firefox, orion, chrome]),
+                       .found(["Firefox", "Orion"]))
+    }
+
+    func testLinkForwardersAreNotBrowsers() {
+        XCTAssertEqual(BrowserDetection.installed(webApps: [safari, velja, choosy]), .found([]))
+    }
+
+    func testTwoCopiesOfABrowserAreListedOnce() {
+        let copy = app("org.mozilla.firefox", "Firefox", at: "/Users/test/Applications/Firefox.app")
+        XCTAssertEqual(BrowserDetection.installed(webApps: [safari, firefox, copy]), .found(["Firefox"]))
+    }
+
+    func testAnUnreadableBundleIsABrowserNamedByItsFile() {
+        let unreadable = app(nil, "Mystery")
+        XCTAssertEqual(BrowserDetection.installed(webApps: [safari, unreadable]), .found(["Mystery"]))
+    }
+
+    func testAnEmptyAnswerForEitherSchemeMeansMacOSDidntAnswer() {
+        XCTAssertNil(BrowserDetection.merge([[], [safari]]))
+        XCTAssertNil(BrowserDetection.merge([[safari], []]))
+        XCTAssertNil(BrowserDetection.merge([]))
+        let copy = AppIdentity(bundleIdentifier: "com.apple.Safari", bundleURL: URL(fileURLWithPath: "/Applications/Safari.app/"),
+                               name: "Safari")
+        XCTAssertEqual(BrowserDetection.merge([[safari, chrome], [copy, firefox]]), [safari, chrome, firefox])
+        XCTAssertEqual(BrowserDetection.installed(webApps: BrowserDetection.merge([[safari], []])), .unknown)
+    }
+
+    func testEdgeAndVivaldiPreviewChannelsAreNamedUnsupported() {
+        let beta = app("com.microsoft.edgemac.Beta", "Microsoft Edge Beta")
+        XCTAssertEqual(BrowserDetection.running([beta], webApps: [safari]), .found(["Edge Beta"]))
+    }
+
+    func testAnUnreadableOrEmptyAnswerIsUnknownNeverNone() {
+        XCTAssertEqual(BrowserDetection.installed(webApps: nil), .unknown)
+        XCTAssertEqual(BrowserDetection.installed(webApps: []), .unknown)
+    }
+
+    // Running
+
+    func testRunningSupportedBrowsersLeaveNothingUnchecked() {
+        XCTAssertEqual(BrowserDetection.running([safari, chrome, edge, vivaldi, notes],
+                                                webApps: [safari, chrome, edge, vivaldi, firefox]), .found([]))
+    }
+
+    func testARunningUnsupportedBrowserIsNamed() {
+        XCTAssertEqual(BrowserDetection.running([safari, orion, notes], webApps: [safari, orion]), .found(["Orion"]))
+    }
+
+    func testAnInstalledBrowserThatIsNotRunningIsNotReportedAsRunning() {
+        XCTAssertEqual(BrowserDetection.running([safari, notes], webApps: [safari, firefox, orion]), .found([]))
+    }
+
+    func testARunningLinkForwarderIsNotABrowser() {
+        XCTAssertEqual(BrowserDetection.running([safari, velja], webApps: [safari, velja]), .found([]))
+    }
+
+    func testAppsThatDontOpenWebAddressesAreNotBrowsers() {
+        XCTAssertEqual(BrowserDetection.running([notes], webApps: [safari]), .found([]))
+    }
+
+    func testAKnownUnsupportedBrowserIsCaughtEvenIfMacOSDoesntListIt() {
+        XCTAssertEqual(BrowserDetection.running([firefox], webApps: [safari]), .found(["Firefox"]))
+    }
+
+    func testARunningAppIsMatchedByLocationWhenItsBundleCantBeRead() {
+        let listed = app(nil, "Mystery", at: "/Applications/Mystery.app")
+        let running = AppIdentity(bundleIdentifier: nil, bundleURL: URL(fileURLWithPath: "/Applications/Mystery.app/"),
+                                  name: "Mystery")
+        XCTAssertEqual(BrowserDetection.running([running], webApps: [safari, listed]), .found(["Mystery"]))
+    }
+
+    func testRunningDetectionFailsClosedWhenMacOSCantSay() {
+        XCTAssertEqual(BrowserDetection.running([safari], webApps: nil), .unknown)
+        XCTAssertEqual(BrowserDetection.running([safari], webApps: []), .unknown)
+    }
+
+    func testTheProblemsMessages() {
+        XCTAssertEqual(ProtectionReport.Problem.browsersUnknown.message, "Clearpath can’t tell which browsers are open.")
+        XCTAssertEqual(ProtectionReport.Problem.unsupported("Orion").message, "Orion is open, and Clearpath can’t check it.")
     }
 }

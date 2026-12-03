@@ -10,6 +10,8 @@ public struct ProtectionReport: Equatable, Sendable {
         case denied(Browser)
         case notChecking(Browser, String)
         case unsupported(String)
+        /// macOS couldn't say which running apps are browsers.
+        case browsersUnknown
 
         public var message: String {
             switch self {
@@ -29,6 +31,8 @@ public struct ProtectionReport: Equatable, Sendable {
                 return "\(browser.name) isn’t protected: \(reason)."
             case .unsupported(let name):
                 return "\(name) is open, and Clearpath can’t check it."
+            case .browsersUnknown:
+                return "Clearpath can’t tell which browsers are open."
             }
         }
     }
@@ -55,9 +59,9 @@ public struct ProtectionReport: Equatable, Sendable {
     ///   - blockPageAvailable: the app bundle has its block page; without it nothing can be redirected.
     ///   - blockListReadable: the block list loaded; when false, blocking may be out of date or off.
     ///   - communityListLoaded: the community list has loaded at least once.
-    ///   - unsupportedRunning: names of running browsers Clearpath can't check.
+    ///   - uncheckedRunning: running browsers Clearpath can't check, or `.unknown` when macOS couldn't say.
     public init(browsers: [(Browser, BrowserStatus)], blockPageAvailable: Bool, blockListReadable: Bool,
-                communityListLoaded: Bool, unsupportedRunning: [String]) {
+                communityListLoaded: Bool, uncheckedRunning: UncheckedBrowsers) {
         var problems: [Problem] = []
         if !blockPageAvailable { problems.append(.appIncomplete) }
         if !blockListReadable { problems.append(.blockListUnreadable) }
@@ -71,7 +75,10 @@ public struct ProtectionReport: Equatable, Sendable {
             case .failing(let reason): problems.append(.notChecking(browser, reason))
             }
         }
-        problems += unsupportedRunning.sorted().map(Problem.unsupported)
+        switch uncheckedRunning {
+        case .unknown: problems.append(.browsersUnknown)
+        case .found(let names): problems += names.sorted().map(Problem.unsupported)
+        }
         self.problems = problems
     }
 }

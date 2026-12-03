@@ -96,6 +96,20 @@ class VMHelperTests(unittest.TestCase):
         self.assertIn("No on-screen window", result.stderr)
         self.assertEqual(run("vm-windowid").returncode, 2)
 
+    def test_test_browser_registers_for_web_addresses_and_writes_only_where_asked(self):
+        import plistlib
+        printed = run("vm-testbrowser", "--print-plist")
+        self.assertEqual(printed.returncode, 0, printed.stderr)
+        info = plistlib.loads(printed.stdout.encode())
+        self.assertEqual(info["CFBundleIdentifier"], "io.clearpath.test.browser")
+        self.assertEqual(info["CFBundleExecutable"], "vm-testbrowser")
+        self.assertEqual(info["CFBundleURLTypes"][0]["CFBundleURLSchemes"], ["http", "https"])
+        # Never build the bundle here: Launch Services on this Mac would list it as a browser.
+        for args in ([], ["install"], ["install", "a", "b"], ["--other"]):
+            result = run("vm-testbrowser", *args)
+            self.assertEqual(result.returncode, 2, args)
+            self.assertIn("Usage", result.stderr)
+
     def test_ocr_prints_the_centre_of_each_line_and_can_find_one(self):
         with tempfile.TemporaryDirectory() as folder:
             script, image = Path(folder) / "draw.swift", Path(folder) / "shot.png"
