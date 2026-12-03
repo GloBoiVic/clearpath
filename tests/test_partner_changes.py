@@ -187,6 +187,7 @@ class PartnerChanges(unittest.TestCase):
         status, page = self.vote(backup_change, "approve")
         self.assertEqual(status, 200)
         self.assertIn("Request approved", page)
+        self.assertIn("The new partner is invited, and the partner being replaced is told.", page)
         slots = self.slots()
         self.assertEqual(slots["primary"]["email"], "new@example.test")
         self.assertEqual(slots["primary"]["status"], "pending")
@@ -347,6 +348,7 @@ class PartnerChanges(unittest.TestCase):
         status, page = self.vote(primary_request, "approve")
         self.assertEqual(status, 200)
         self.assertIn("Request approved", page)
+        self.assertIn("The partner is removed and told. Nobody is invited in their place.", page)
         # The emptied slot keeps its revision, so the next partner's revisions continue from it.
         self.assertEqual(self.slots()["backup"], {"status": "empty", "revision": revision})
         self.assertEqual(self.slots()["primary"]["status"], "accepted")

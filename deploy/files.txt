@@ -6,6 +6,8 @@ clearpath/decisions.py
 clearpath/mail.py
 clearpath/pairing_code.py
 clearpath/partner-copy.json
+clearpath/partner-icon.png
+clearpath/partner-pages.css
 clearpath/partners.py
 deploy/52clearpath-upgrades
 deploy/admin.sh
