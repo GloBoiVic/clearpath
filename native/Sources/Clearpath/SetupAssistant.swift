@@ -586,7 +586,8 @@ private struct DoneStep: View {
                     if case .unavailable(let reason) = partners.phase {
                         finishError = copy?[reason] ?? PartnerCopy.missing
                     } else {
-                        finishError = key.flatMap { copy?[$0] } ?? PartnerCopy.missing
+                        // No reason means nothing was sent (another action was running, or the window closed), so nothing is claimed.
+                        finishError = key.flatMap { copy?[$0] }
                         if key == .conflict { await partners.refresh() }
                     }
                     return

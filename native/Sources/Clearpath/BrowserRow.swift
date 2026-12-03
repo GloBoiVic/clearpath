@@ -31,6 +31,8 @@ struct BrowserRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+        // A browser opened or quit by hand gets its Open button back.
+        .onChange(of: status) { openFailed = false }
     }
 
     private var symbol: String {

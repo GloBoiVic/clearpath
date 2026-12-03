@@ -350,7 +350,8 @@ struct PartnerRow: View {
                 .accessibilityLabel("\(copy[label(kind)]) \(copy[role])")
             }
         }
-        if let resendError { FieldError(text: copy[resendError]) }
+        // A conflict line stays through the reload it causes, but only while the row still offers Resend.
+        if let resendError, actions.resend { FieldError(text: copy[resendError]) }
         }
         .onChange(of: slot) { if resendError != .conflict { resendError = nil } }
         .sheet(item: $task) { task in
