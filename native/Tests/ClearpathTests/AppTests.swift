@@ -1,5 +1,5 @@
 import CoreGraphics
-import ClearpathCore
+@testable import ClearpathCore
 import Foundation
 import ClearpathBrowser
 import XCTest
@@ -130,6 +130,95 @@ final class PartnerActionsTests: XCTestCase {
             XCTAssertNil(actions.sheet)
             XCTAssertFalse(actions.resend)
         }
+    }
+}
+
+final class BlockedSitesTests: XCTestCase {
+    private func rules() throws -> SiteRules {
+        SiteRules(try Policy(data: Data(#"""
+        {"adult":["adult-site.test","video.test","clips.video.test","allowed.test"],
+         "custom":["example.org","example.net"],
+         "allow":["allowed.test"]}
+        """#.utf8)))
+    }
+
+    func testTheAdultListIsACountOfActiveRules() throws {
+        let rules = try rules()
+        XCTAssertEqual(rules.activeAdultCount, 3, "a rule under an exception isn't active")
+        XCTAssertEqual(rules.custom, ["example.net", "example.org"])
+        XCTAssertEqual(rules.allow, ["allowed.test"])
+    }
+
+    func testCheckASiteAnswersInTheOrderTabsAreDecided() throws {
+        let rules = try rules()
+        XCTAssertEqual(rules.check("adult-site.test"), .adult("adult-site.test", rule: "adult-site.test"))
+        XCTAssertEqual(rules.check(" WWW.Adult-Site.test "), .adult("www.adult-site.test", rule: "adult-site.test"))
+        // The closest rule is the one a removal request names.
+        XCTAssertEqual(rules.check("a.clips.video.test"), .adult("a.clips.video.test", rule: "clips.video.test"))
+        XCTAssertEqual(rules.check("shop.example.org"), .custom("shop.example.org", rule: "example.org"))
+        XCTAssertEqual(rules.check("allowed.test"), .excepted("allowed.test", rule: "allowed.test"))
+        XCTAssertEqual(rules.check("example.com"), .notBlocked("example.com"))
+        XCTAssertEqual(rules.check("not a domain"), .invalid)
+    }
+
+    func testCheckASiteSaysWhichRuleBlocksIt() {
+        XCTAssertEqual(SiteCheck.adult("adult-site.test", rule: "adult-site.test").message,
+                       "adult-site.test is on the adult list.")
+        XCTAssertEqual(SiteCheck.adult("a.video.test", rule: "video.test").message,
+                       "a.video.test is blocked by video.test on the adult list.")
+        XCTAssertEqual(SiteCheck.custom("example.org", rule: "example.org").message, "example.org is one of your sites.")
+        XCTAssertEqual(SiteCheck.notBlocked("example.com").message, "example.com isn’t blocked.")
+    }
+
+    func testTheConfirmationSaysWhatHappensNext() {
+        XCTAssertEqual(RemovalConfirmation.title("example.net"), "Request removal of example.net?")
+        XCTAssertEqual(RemovalConfirmation.message(.unpaired), "It’s unblocked in 7 days.")
+        XCTAssertEqual(RemovalConfirmation.message(.accepted),
+                       "Your partners are emailed the site’s name and decide. With no answer, it’s unblocked after 7 days.")
+        XCTAssertEqual(RemovalConfirmation.message(.noneAccepted),
+                       "No partner has accepted yet, so nobody is emailed. It’s unblocked after 7 days.")
+        XCTAssertTrue(RemovalConfirmation.message(.unknown).hasPrefix("If you have partners"))
+    }
+
+    @MainActor
+    func testTheConfirmationHedgesUntilPartnerStatusIsReadAgain() throws {
+        func phase(_ status: String) throws -> PartnerModel.Phase {
+            let slot = try JSONDecoder().decode(PartnerSlot.self, from: Data(status.utf8))
+            let empty = try JSONDecoder().decode(PartnerSlot.self, from: Data(#"{"revision":0,"status":"empty"}"#.utf8))
+            return .ready(PartnerStatus(slots: [.primary: slot, .backup: empty],
+                                        setup: PartnerSetup(complete: false, solo: false), mail: .sending))
+        }
+        let accepted = try phase(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#)
+        let pending = try phase(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        XCTAssertEqual(RemovalConfirmation.partners(accepted, current: true), .accepted)
+        XCTAssertEqual(RemovalConfirmation.partners(pending, current: true), .noneAccepted)
+        XCTAssertEqual(RemovalConfirmation.partners(.unpaired, current: true), .unpaired)
+        // Before the read for this confirmation answers, or when it fails, the line hedges.
+        for stale in [accepted, pending, .unpaired, .checking, .unavailable(.unavailableUnreachable)] {
+            XCTAssertEqual(RemovalConfirmation.partners(stale, current: false), .unknown)
+        }
+        XCTAssertEqual(RemovalConfirmation.partners(.unavailable(.unavailableUnreachable), current: true), .unknown)
+    }
+
+    @MainActor
+    func testARequestMadeDuringARefreshIsSavedNotDropped() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = SiteBlockModel(store: RuleStore(directory: folder))
+        let added = await model.add("example.net")
+        XCTAssertTrue(added)
+        let refreshing = Task { await model.refresh(includeRequests: true) }
+        await Task.yield()
+        await model.requestRemoval("example.net", rule: .custom)
+        await refreshing.value
+        XCTAssertEqual(model.note?.domain, "example.net")
+        XCTAssertEqual(model.note?.text, "Removal requested for example.net. It applies in seven days.")
+        XCTAssertEqual(model.requests?.filter { !$0.finished }.map(\.domain), ["example.net"])
+    }
+
+    func testCheckASiteTakesTheHostOfAPastedAddress() throws {
+        XCTAssertEqual(try rules().check("https://www.adult-site.test/page?x=1"),
+                       .adult("www.adult-site.test", rule: "adult-site.test"))
     }
 }
 
