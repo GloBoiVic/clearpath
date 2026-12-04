@@ -120,7 +120,7 @@ Required for changes to browser automation, install, uninstall or permissions (`
    - quit a browser and the shield stays on;
    - make the synthetic browser with `vm-testbrowser install ~/Applications` in the guest. While it is installed but not open, the shield stays on. Open it, and the panel says **Clearpath Test Browser is open, and Clearpath can’t check it.** Quit it, and the shield is on again;
    - edit `policy.json` to be invalid, and the shield says the list can't be read, then restore it.
-6. Request removal of `example.net`: the confirmation says **It’s unblocked in 7 days.**, and after **Request removal** **Blocked sites** shows the date it applies. Re-add it and check the request is gone.
+6. Type `example.net` into **Check a site** and choose **Request removal…**: the confirmation says **It’s unblocked in 7 days.**, and after **Request removal** **Blocked sites** shows the date it applies. Re-add it and check the request is gone.
 7. Choose **Settings → General → Leave Clearpath…**, type the sentence and wait 60 seconds while the button counts down. Check that:
    - the app is in the Trash, and the Clearpath folder stays gone while the "uninstalled" alert is left open for over a minute;
    - `~/Library/Application Support/Clearpath` is gone;
@@ -152,7 +152,7 @@ Driving notes: Setup is taller than the guest screen, so scroll it with a posted
 Required for changes to how removal requests reach the partner service. Use the two builds from [Partner screens in the VM](#partner-screens-in-the-vm), and copy `tests/fixtures/pairing_clock.py` and `tests/fixtures/mail_sink.py` with the `clearpath/` package. The service runs without SMTP settings, and the sink accepts each email as the service writes it, so decision windows start; the emails stay in the outbox to read. Partner screens show **Partner email isn’t going out** throughout, because the service has no email account.
 
 1. In the guest, start the service with a fixture clock: write a number of seconds to `/tmp/<state>-clock`, then run `PYTHONPATH=<package parent> python3 pairing_clock.py /tmp/<state> /tmp/<state>-clock 8765`. Pair the loopback build, invite a synthetic primary partner and accept it with `curl`.
-2. Block `example.org`, `example.net` and `example.com` with **Block a site**, then **Request removal…** for each and confirm. The confirmation says partners are emailed the site's name. **Blocked sites** shows **Waiting for a partner**, and each request has a batch in `/tmp/<state>/mail/<id>/` naming its site.
+2. Block `example.org`, `example.net` and `example.com` with **Block a site**, then type each into **Check a site**, choose **Request removal…** and confirm. The confirmation says partners are emailed the site's name. **Blocked sites** shows **Waiting for a partner**, and each request has a batch in `/tmp/<state>/mail/<id>/` naming its site.
 3. **Approve.** Post the `example.org` decision token to `/decision/confirm` with `choice=approve`. Within a minute, or when **Blocked sites** comes to the front, the request shows **Removed** under **History** and `policy.json` no longer has it.
 4. **Deny.** Do the same for `example.net` with `choice=deny`. It shows **Denied, still blocked**, the block stays, and **Request removal** is offered again.
 5. **Timeout.** Move the clock file seven days and a second ahead. `example.com` shows **Removed**. Moving the guest's own clock changes nothing for a paired request.

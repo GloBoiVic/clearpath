@@ -161,6 +161,22 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(rules.check("not a domain"), .invalid)
     }
 
+    func testYourSitesIsACountNeverAList() {
+        XCTAssertEqual(SiteRules.yourSitesSummary(0), "No sites added yet.")
+        XCTAssertEqual(SiteRules.yourSitesSummary(1), "1 site")
+        XCTAssertEqual(SiteRules.yourSitesSummary(1_234), "1,234 sites")
+    }
+
+    func testCheckASiteOffersRemovalOfTheRuleThatBlocksIt() throws {
+        let rules = try rules()
+        // One field covers both lists, and the removal names the closest rule and its list.
+        XCTAssertEqual(rules.check("shop.example.org").removal, RemovalTarget(domain: "example.org", rule: .custom))
+        XCTAssertEqual(rules.check("a.clips.video.test").removal, RemovalTarget(domain: "clips.video.test", rule: .adult))
+        XCTAssertNil(rules.check("allowed.test").removal)
+        XCTAssertNil(rules.check("example.com").removal)
+        XCTAssertNil(rules.check("not a domain").removal)
+    }
+
     func testCheckASiteSaysWhichRuleBlocksIt() {
         XCTAssertEqual(SiteCheck.adult("adult-site.test", rule: "adult-site.test").message,
                        "adult-site.test is on the adult list.")
