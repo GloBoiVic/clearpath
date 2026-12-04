@@ -88,6 +88,11 @@ final class PartnerRemovalTests: XCTestCase {
         XCTAssertEqual(try service.decide(first.id, role: .primary, approve: false), 200)
         // The first valid response is final.
         XCTAssertEqual(try service.decide(first.id, role: .primary, approve: true), 403)
+        // The window's regular read drops the "Removal requested" note once the request is answered.
+        XCTAssertEqual(model.note?.request, first.id)
+        await assertReconcile(changed: false)
+        await model.refreshRequests()
+        XCTAssertNil(model.note)
         await model.refresh(includeRequests: true)
         let denied = try request("example.org")
         XCTAssertEqual(denied.outcome, .denied)

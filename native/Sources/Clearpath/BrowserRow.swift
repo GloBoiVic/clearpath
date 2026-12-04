@@ -12,7 +12,7 @@ struct BrowserRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol).frame(width: 18).foregroundStyle(status == .protected ? Color.green : .secondary)
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(symbolColor)
             Text(browser.name)
             Spacer()
             switch status {
@@ -31,6 +31,8 @@ struct BrowserRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+        // A browser opened or quit by hand gets its Open button back.
+        .onChange(of: status) { openFailed = false }
     }
 
     private var symbol: String {
@@ -38,6 +40,15 @@ struct BrowserRow: View {
         case .protected?: return "checkmark.shield"
         case .notRunning?, .notInstalled?, nil: return "shield"
         default: return "exclamationmark.shield"
+        }
+    }
+
+    /// Green when protected, orange when the browser needs something, otherwise the secondary color.
+    private var symbolColor: Color {
+        switch status {
+        case .protected?: return .green
+        case .needsPermission?, .denied?, .failing?: return .orange
+        case .notRunning?, .notInstalled?, .checking?, nil: return .secondary
         }
     }
 

@@ -71,6 +71,7 @@ struct SetupAssistant: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 20)
+            .layoutPriority(1)
             switch flow.step {
             case .install: InstallStep(flow: flow)
             case .browsers: BrowsersStep(flow: flow, protection: protection)
@@ -79,7 +80,7 @@ struct SetupAssistant: View {
             case .done: DoneStep(flow: flow, protection: protection, partners: partners, close: close)
             }
         }
-        .frame(width: 560, height: 500)
+        .frame(width: 560, height: 540)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await partners.refresh() }
         }
@@ -91,12 +92,18 @@ private struct StepLayout<Content: View, Action: View>: View {
     @ObservedObject var flow: SetupFlow
     let heading: String
     var detail: String?
+    /// A status symbol before the heading, as the panel shows with its headline.
+    var symbol: (name: String, color: Color)?
     @ViewBuilder let content: Content
     @ViewBuilder let action: Action
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(heading).font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if let symbol { Image(systemName: symbol.name).foregroundStyle(symbol.color) }
+                Text(heading).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 17, weight: .semibold))
             if let detail {
                 Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -105,6 +112,8 @@ private struct StepLayout<Content: View, Action: View>: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Content taller than the window is cut at the bottom; it never pushes the bar off.
+        .clipped()
         // The bar is the controls layer: its buttons are glass, grouped so glass never sits on glass.
         GlassEffectContainer {
             HStack {
@@ -117,6 +126,7 @@ private struct StepLayout<Content: View, Action: View>: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 14)
+        .layoutPriority(1)
     }
 }
 
@@ -456,7 +466,8 @@ private struct DoneStep: View {
     @State private var finishError: String?
 
     var body: some View {
-        StepLayout(flow: flow, heading: protection.report.headline) {
+        StepLayout(flow: flow, heading: protection.report.headline,
+                   symbol: protection.report.isOn ? ("checkmark.shield", .green) : ("exclamationmark.shield", .orange)) {
             ForEach(Array(problems.enumerated()), id: \.offset) { _, problem in
                 Text(problem).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -589,7 +600,8 @@ private struct DoneStep: View {
                     if case .unavailable(let reason) = partners.phase {
                         finishError = copy?[reason] ?? PartnerCopy.missing
                     } else {
-                        finishError = key.flatMap { copy?[$0] } ?? PartnerCopy.missing
+                        // No reason means nothing was sent (another action was running, or the window closed), so nothing is claimed.
+                        finishError = key.flatMap { copy?[$0] }
                         if key == .conflict { await partners.refresh() }
                     }
                     return
