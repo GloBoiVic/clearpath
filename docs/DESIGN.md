@@ -35,7 +35,7 @@ components:
 
 # Clearpath design system
 
-This document describes the design every Clearpath screen follows. Interface pull requests bring screens into line with it one at a time, and until a screen's pull request merges the app can still show that screen's earlier layout. The same goes for the macOS 26 minimum, which takes effect with the pull request that raises it in the build. Each screen's description below is what it should do.
+This document describes the design every Clearpath screen follows. Interface pull requests bring screens into line with it one at a time, and until a screen's pull request merges the app can still show that screen's earlier layout. Each screen's description below is what it should do.
 
 ## Principles
 

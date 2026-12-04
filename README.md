@@ -6,7 +6,7 @@ See the [product brief](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md)
 
 ## Build
 
-On macOS 15 or later with the Swift toolchain:
+On macOS 26 or later with the Swift toolchain:
 
 ```sh
 ./build.sh --build-only
