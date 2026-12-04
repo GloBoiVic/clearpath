@@ -125,6 +125,8 @@ extension SiteRemoval {
 struct Note: Equatable {
     let domain: String
     let text: String
+    /// The request a "Removal requested" note is about; the note goes once that request finishes.
+    var request: UUID?
 }
 
 @MainActor
@@ -231,7 +233,7 @@ final class SiteBlockModel: ObservableObject {
                     try? store.removals().first { $0.id == id }
                 }.value ?? request
             }
-            note = Note(domain: domain, text: request.requestedMessage)
+            note = Note(domain: domain, text: request.requestedMessage, request: request.id)
         case .failure(let error):
             note = Note(domain: domain, text: (error as? ClearpathError)?.description ?? "Clearpath couldn’t request this removal.")
         }
@@ -280,6 +282,7 @@ final class SiteBlockModel: ObservableObject {
         guard let store else { requests = nil; requestError = "Removal requests are unavailable."; return }
         requests = await Task.detached(priority: .userInitiated) { try? store.removals() }.value
         requestError = requests == nil ? "Clearpath can’t read your removal requests." : nil
+        if let id = note?.request, requests?.contains(where: { $0.id == id && $0.finished }) == true { note = nil }
     }
 
     private func readRules() async {
@@ -366,8 +369,8 @@ struct BlockedSitesView: View {
     @State private var checkInput = ""
     @State private var checked: SiteCheck?
     @State private var confirming: RemovalTarget?
-    /// Partner status was read again after Request removal… was pressed.
-    @State private var partnersCurrent = false
+    /// Partner status is being read again before the confirmation opens.
+    @State private var reading: RemovalTarget?
     @State private var historyShown = false
     @State private var lastRefresh: ContinuousClock.Instant?
 
@@ -393,7 +396,8 @@ struct BlockedSitesView: View {
             Button("Request removal") { Task { await model.requestRemoval(target.domain, rule: target.rule) } }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text(RemovalConfirmation.message(RemovalConfirmation.partners(partners.phase, current: partnersCurrent)))
+            // The status was read again just before the dialog opened: macOS fixes its message once shown.
+            Text(RemovalConfirmation.message(RemovalConfirmation.partners(partners.phase, current: true)))
         }
         .task {
             await refresh()
@@ -404,7 +408,7 @@ struct BlockedSitesView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
             // Coming back from the window's own confirmation doesn't ask the service again.
-            guard (notification.object as? NSWindow)?.title == Self.title, confirming == nil,
+            guard (notification.object as? NSWindow)?.title == Self.title, confirming == nil, reading == nil,
                   lastRefresh.map({ ContinuousClock.now - $0 > .seconds(10) }) ?? true else { return }
             Task { await refresh() }
         }
@@ -416,17 +420,17 @@ struct BlockedSitesView: View {
         await partners.refresh()
     }
 
-    /// Opens the confirmation and reads partner status again, so its line is current.
+    /// Reads partner status again, then opens the confirmation, so its line is current.
     private func confirm(_ target: RemovalTarget) {
-        partnersCurrent = false
-        confirming = target
+        reading = target
         // Closing the confirmation makes the window key again; that needn't ask the service again.
         lastRefresh = .now
         Task {
             // A read already in progress may have started before a partner accepted.
             while partners.busy { try? await Task.sleep(for: .milliseconds(50)) }
             await partners.refresh()
-            partnersCurrent = true
+            reading = nil
+            confirming = target
         }
     }
 
@@ -448,7 +452,9 @@ struct BlockedSitesView: View {
                 }
                 if !finished.isEmpty {
                     DisclosureGroup("History (\(finished.count))", isExpanded: $historyShown) {
-                        ForEach(Array(finished)) { requestRow($0) }
+                        ForEach(Array(finished)) {
+                            requestRow($0).frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
             } else if let error = model.requestError {
@@ -467,7 +473,6 @@ struct BlockedSitesView: View {
             if request.closable {
                 Spacer()
                 Button("Close request") { Task { await model.closeRequest(request) } }
-                    .buttonStyle(.borderless)
                     .accessibilityLabel("Close the request for \(request.domain)")
                     .disabled(model.busy)
             }
@@ -527,11 +532,12 @@ struct BlockedSitesView: View {
         let requested = model.requests?.contains { !$0.finished && $0.rule == rule && $0.domain == domain } == true
         if requested {
             Text("Requested").foregroundStyle(.secondary)
+        } else if reading == RemovalTarget(domain: domain, rule: rule) {
+            ProgressView().controlSize(.small)
         } else {
             Button("Request removal…") { confirm(RemovalTarget(domain: domain, rule: rule)) }
-                .buttonStyle(.borderless)
                 .accessibilityLabel("Request removal of \(domain)")
-                .disabled(model.busy || model.requests == nil)
+                .disabled(model.busy || model.requests == nil || reading != nil)
         }
     }
 
