@@ -1,4 +1,6 @@
 import CoreGraphics
+import ClearpathCore
+import Foundation
 import ClearpathBrowser
 import XCTest
 @testable import Clearpath
@@ -82,5 +84,82 @@ final class CheckInContentTests: XCTestCase {
         for problems in incomplete {
             XCTAssertFalse(PartnerCheckIns.complete(ProtectionReport(problems: problems)), "\(problems)")
         }
+    }
+}
+
+final class PartnerActionsTests: XCTestCase {
+    private func slot(_ json: String) throws -> PartnerSlot {
+        try JSONDecoder().decode(PartnerSlot.self, from: Data(json.utf8))
+    }
+
+    func testEachSlotOffersOneTask() throws {
+        let empty = PartnerActions(try slot(#"{"revision":0,"status":"empty"}"#))
+        XCTAssertEqual(empty.sheet, .invite)
+        XCTAssertFalse(empty.resend)
+
+        let pending = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#))
+        XCTAssertEqual(pending.sheet, .replace)
+        XCTAssertTrue(pending.resend)
+
+        // An invitation from an approved change can only be resent or changed through approval.
+        let approved = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"pending","approved":true}"#))
+        XCTAssertEqual(approved.sheet, .change)
+        XCTAssertTrue(approved.resend)
+
+        let expired = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"expired"}"#))
+        XCTAssertEqual(expired.sheet, .invite)
+        XCTAssertFalse(expired.resend)
+
+        let accepted = PartnerActions(try slot(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#))
+        XCTAssertEqual(accepted.sheet, .change)
+        XCTAssertFalse(accepted.resend)
+
+        let approvedExpired = PartnerActions(try slot(#"{"email":"a@example.test","revision":1,"status":"expired","approved":true}"#))
+        XCTAssertEqual(approvedExpired.sheet, .change)
+        XCTAssertTrue(approvedExpired.resend)
+
+        let denied = PartnerActions(try slot(
+            #"{"email":"a@example.test","revision":3,"status":"accepted","change":{"email":"b@example.test","outcome":"denied"}}"#))
+        XCTAssertEqual(denied.sheet, .change)
+    }
+
+    func testAPendingChangeOffersNothing() throws {
+        for change in [#"{"email":"b@example.test","outcome":"pending"}"#, #"{"remove":true,"outcome":"pending"}"#] {
+            let actions = PartnerActions(try slot(
+                #"{"email":"a@example.test","revision":3,"status":"accepted","change":"# + change + "}"))
+            XCTAssertNil(actions.sheet)
+            XCTAssertFalse(actions.resend)
+        }
+    }
+}
+
+final class PartnerTaskTests: XCTestCase {
+    private func slot(_ json: String) throws -> PartnerSlot {
+        try JSONDecoder().decode(PartnerSlot.self, from: Data(json.utf8))
+    }
+
+    func testTheTaskTheUserOpenedDecidesTheRequest() {
+        XCTAssertTrue(PartnerActions.Sheet.change.requestsChange)
+        XCTAssertFalse(PartnerActions.Sheet.invite.requestsChange)
+        XCTAssertFalse(PartnerActions.Sheet.replace.requestsChange)
+    }
+
+    func testRemovalIsOfferedForEveryPartnerWhoChangesThroughApproval() throws {
+        let accepted = try slot(#"{"email":"a@example.test","revision":2,"status":"accepted"}"#)
+        let approvedPending = try slot(#"{"email":"a@example.test","revision":3,"status":"pending","approved":true}"#)
+        let approvedExpired = try slot(#"{"email":"a@example.test","revision":3,"status":"expired","approved":true}"#)
+        let pending = try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        for locked in [accepted, approvedPending, approvedExpired] {
+            XCTAssertTrue(PartnerActions.Sheet.change.offersRemoval(locked))
+        }
+        XCTAssertFalse(PartnerActions.Sheet.replace.offersRemoval(pending))
+        XCTAssertFalse(PartnerActions.Sheet.change.offersRemoval(pending))
+    }
+
+    func testAnOpenedTaskKeepsTheSlotItWasOpenedFor() throws {
+        let shown = try slot(#"{"email":"a@example.test","revision":1,"status":"pending"}"#)
+        let opened = PartnerActions.Opened(kind: .replace, slot: shown)
+        XCTAssertEqual(opened.slot, shown)
+        XCTAssertEqual(opened.kind, .replace)
     }
 }

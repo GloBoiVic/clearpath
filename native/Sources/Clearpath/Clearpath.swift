@@ -8,7 +8,7 @@ struct Panel: View {
     let openBlockSite: () -> Void
     let openBlockedSites: () -> Void
     let openPartners: () -> Void
-    let openSetup: () -> Void
+    let openSettings: () -> Void
     let quit: () -> Void
 
     var body: some View {
@@ -36,7 +36,7 @@ struct Panel: View {
             .controlSize(.large)
             destination("Blocked sites", icon: "globe", action: openBlockedSites)
             destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)
-            destination("Set up protection", icon: "gearshape", action: openSetup)
+            destination("Settings", icon: "gearshape", action: openSettings)
             Divider()
             Button(action: quit) {
                 HStack(spacing: 8) {

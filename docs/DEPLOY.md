@@ -397,7 +397,7 @@ Your own blocks and, once paired, the pairing live in `~/Library/Application Sup
 2. In Applications, move the old **Clearpath** to the Trash. If you drag the new app in while the old one is still there, or still running, macOS refuses it.
 3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window. Clearpath reopens from Applications.
 4. A build you made yourself isn't notarized, so macOS may refuse to open it the first time. Right after opening the build you just made, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** beside the line about Clearpath, then confirm. Only do this for the Clearpath you built from `artifacts/`, never for an app you don't recognise.
-5. Check that **Version** in Get Info is the new one, and that **Blocked sites** still lists your own blocks.
+5. Check that **Version** in **Settings → General** is the new one, and that **Blocked sites** still lists your own blocks.
 
 ### Pair
 
@@ -411,7 +411,7 @@ Your own blocks and, once paired, the pairing live in `~/Library/Application Sup
 3. In Clearpath on your Mac, open **Partners**, paste the code and click **Connect**.
 4. Clear the line from the SSH window: run `clear`, then close the window.
 
-**What success looks like.** The window is titled **Partner settings**, and the **Pairing code** field is gone for good. It has a **Primary partner** and a **Backup partner** section. Each shows **No invitation**, an empty **Email** field and a greyed-out **Send invitation**, which turns on once you type an address. The backup section says **A backup partner is strongly recommended.** There is no **Partner email isn’t going out** warning and no **Partner service unavailable**.
+**What success looks like.** **Settings → Partners** no longer shows the **Pairing code** field, for good. It has a **Primary partner** and a **Backup partner** row. Each says **Not set** with **Invite…**, which opens a sheet with an **Email** field and **Send invitation**. The backup row says **A backup partner is strongly recommended.** There is no **Partner email isn’t going out** warning and no **Partner service unavailable**.
 
 If it doesn't look like that:
 
