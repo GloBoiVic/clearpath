@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from urllib.parse import urlencode, urlsplit
 
+from fixtures.partner_mail import plain
+
 
 class PartnerInvitationTests(unittest.TestCase):
     def setUp(self):
@@ -62,7 +64,7 @@ class PartnerInvitationTests(unittest.TestCase):
             message = email.message_from_bytes(path.read_bytes())
             if message["To"] == address + "@example.test":
                 self.assertEqual(message["Subject"], "Clearpath partner invitation")
-                return urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1])
+                return urlsplit(plain(message).strip().splitlines()[-1])
         self.fail("The synthetic invitation did not reach the sink.")
 
     def accept(self, link, *, role=None):

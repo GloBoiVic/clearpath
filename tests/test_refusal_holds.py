@@ -17,6 +17,7 @@ from uuid import uuid4
 from clearpath.decisions import ALIVE, COPY, GAP, LIFETIME, QUIET
 from clearpath.partners import Pairing, PairingServer
 from fixtures.mail_sink import accept_all
+from fixtures.partner_mail import plain
 
 DAY = 24 * 60 * 60
 
@@ -71,7 +72,7 @@ class RefusalHolds(unittest.TestCase):
 
     def link(self, path):
         message = email.message_from_bytes(path.read_bytes())
-        return urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1])
+        return urlsplit(plain(message).strip().splitlines()[-1])
 
     def partners(self):
         for role in ("primary", "backup"):

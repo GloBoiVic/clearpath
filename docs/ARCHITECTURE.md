@@ -144,7 +144,7 @@ While paired, the window says the partner service will be told, and the completi
 
 ## Partner email
 
-The pairing service writes each email as an `.eml` file in the `mail/` outbox of its state directory: an invitation at the top level, and a removal request, decision, alert, weekly note, quit notice or uninstall notice as a folder per batch. Without SMTP settings that is all it does, so no decision window starts for a request with a partner. The tests and local runs stand in for the mail server with `tests/fixtures/mail_sink.py`, which accepts each message through the same send gate and leaves its file in the outbox.
+The pairing service writes each email as an `.eml` file in the `mail/` outbox of its state directory: an invitation at the top level, and a removal request, decision, alert, weekly note, quit notice or uninstall notice as a folder per batch. Each email has a complete plain-text part and an HTML part with the same words, styled as `docs/DESIGN.md` describes. The HTML carries the app icon as an inline image and loads nothing from a server, and its only link is the email's decision or invitation link. Without SMTP settings that is all it does, so no decision window starts for a request with a partner. The tests and local runs stand in for the mail server with `tests/fixtures/mail_sink.py`, which accepts each message through the same send gate and leaves its file in the outbox.
 
 With `--smtp-config <file>`, a background thread also sends the outbox over SMTP. The file is JSON:
 

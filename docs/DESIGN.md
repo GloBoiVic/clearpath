@@ -299,7 +299,7 @@ The copy is in `clearpath/partner-copy.json`, which the build bundles with the a
 - **Unavailable.** When the service can't be reached, refuses the pairing or answers unexpectedly, the tab shows **Partner service unavailable** with an orange warning symbol, one line on why, and **Refresh**. No partner rows are shown empty.
 - **Email not going out.** When the service says its email isn't going out, a **Partner service** section above the rows shows **Partner email isn’t going out** with an orange warning symbol, then one line on why. When sending fails it says the service can't send email right now, that invitations, requests and alerts are waiting unsent, that a request's seven days start only once its email is sent, and that the service's log says why. Without an email account it says so in the same way. Nothing shows while email is going out.
 
-**Quit notice.** When the user quits Clearpath while paired, each accepted partner gets **Clearpath was quit**: *Clearpath was quit. It normally opens again at the next login. If it hasn't checked in for 24 hours, you'll get another email. Please check in with the person you support.* Quitting shows nothing more in the app.
+**Quit notice.** When the user quits Clearpath while paired, each accepted partner gets **Clearpath was quit**: *It normally opens again at the next login. If it hasn't checked in for 24 hours, you'll get another email. Please check in with the person you support.* Quitting shows nothing more in the app.
 
 **Emails.** A removal email includes the requested site and the decision deadline, and its link opens a confirmation page with the site. A partner-change email names the role and both addresses, and its link opens **Review partner change**. A partner-removal email names the role and the partner's address and says nobody takes their place, and its link opens **Review partner removal**.
 
@@ -333,6 +333,32 @@ Partners open these pages from email, usually on a phone. Every page uses one sm
 
 The button labels, the invitation lines, the result lines and *Your choice is final.* are examples of the meaning. Their exact wording is approved with the pages' pull request.
 
+### Partner emails
+
+Every partner email looks like the partner pages, so a partner recognises Clearpath from the email through to the page. Each email carries two versions with the same words: plain text, complete on its own for mail apps and partners that read only text, and HTML styled as below. Mail apps show the HTML when they can.
+
+```
+┌ phone ────────────────────────┐
+│ [icon] Clearpath              │
+│                               │
+│ Clearpath site removal        │
+│ request                       │
+│ Clearpath received a request  │
+│ to unblock example.org.       │
+│ The selected block covers the │
+│ domain and its subdomains.    │
+│ Open the link to confirm your │
+│ decision within seven days. … │
+│                               │
+│ [   Review site removal    ]  │
+└───────────────────────────────┘
+```
+
+- **Layout.** The app icon and the name **Clearpath**, then the subject as the title, then each line of the plain text as its own paragraph. The text doesn't repeat the subject, which already serves as the title: **Clearpath was quit** starts *It normally opens again at the next login*, and **Clearpath was removed** starts *It no longer blocks sites on this Mac*. One column at most 32rem wide with 16 px side insets, and the pages' type: the system font at 17 px and a 28 px bold title.
+- **Colors.** The reference colors, in the phone's light or dark appearance where the mail app supports it. A mail app that ignores the appearance shows the light version or applies its own dark colors, and the text stays readable either way.
+- **One button.** An email with a link ends with one full-width button filled with the accent color, labelled with the page it opens: **Review invitation**, **Review site removal**, **Review partner change** or **Review partner removal**. The pages' buttons are outlined so that **Deny** and **Approve** look equal; an email has only one next step. The email ends with the button; the full link shows only in the plain text. Emails without a link, such as the alerts, the weekly note and the notices, have no button.
+- **Nothing remote.** The icon travels inside the email as an inline image. Opening an email loads nothing from a server, so it tells nobody anything, and the links carry no tracking.
+
 ## Main screen
 
 Menu-bar panel. SwiftUI screen in `native/Sources/Clearpath/Clearpath.swift`.
@@ -358,6 +384,7 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | **Check a site** offers a removal only when it would unblock the site; one of your sites that is also on the adult list stays blocked | Never promises an unblock that won't happen, and never adds an exception to the community list for a site the user blocked themselves |
 | **Pending removals** opens Blocked sites; Block a site notes that removal takes time | The count leads to its detail, and a mistaken block isn't a surprise |
 | Partner web pages share a stylesheet, start with the app icon, keep **Deny** and **Approve** apart, say the answer is final and say what happens next | A partner's answer is final, so a phone tap must be deliberate and its result clear |
+| Partner emails send plain text and an HTML version styled like the partner pages, with the subject as the title, the icon inside the email and one accent button labelled with the page it opens; the text doesn't repeat the subject, and **Review invitation** labels the invitation's button | A partner recognises Clearpath from the email to the page, plain-text readers lose nothing, and opening an email tells nobody anything |
 | Pairing fields, the unavailable state and the panel's **Partners** row, as written above and in `clearpath/partner-copy.json` | Pairs once without showing the owner key, and says plainly when the service can't be used instead of showing empty sections |
 | Solo warning and acknowledgement, partner change and removal controls, and partner-change and partner-removal email copy, as written above and in `clearpath/partner-copy.json` | Finishes setup with or without a partner and changes or removes an accepted partner through approval |
 | Panel opens below the menu bar, extending right from the shield, and flips left near the screen edge | Opens beside the shield rather than straight down, without covering the menu bar |
