@@ -55,9 +55,10 @@ def held_by_other(db, role, email):
 # The app icon travels inside each email, so opening one loads nothing from a server.
 ICON = Path(__file__).with_name("partner-icon.png").read_bytes()
 ICON_ID = "partner-icon@clearpath.invalid"
-# The partner pages' reference colors (partner-pages.css), and the text on the accent button.
-LIGHT = {"text": "#19191B", "ground": "#F5F5F7", "accent": "#005CC5", "on_accent": "#FFFFFF"}
-DARK = {"text": "#F5F5F7", "ground": "#242426", "accent": "#77B7FF", "on_accent": "#19191B"}
+# The button takes the partner pages' accent (partner-pages.css). The background and the text keep
+# the mail app's own colors, so they fill its whole window in light and dark.
+LIGHT = {"accent": "#005CC5", "on_accent": "#FFFFFF"}
+DARK = {"accent": "#77B7FF", "on_accent": "#19191B"}
 
 
 def message(address, subject, content, link=None, label=None):
@@ -95,14 +96,12 @@ def styled(subject, content, link, label):
 <title>{h(subject)}</title>
 <style>
 @media (prefers-color-scheme: dark) {{
-  .cp-ground {{ background: {dark["ground"]} !important; color: {dark["text"]} !important; }}
   .cp-button {{ background: {dark["accent"]} !important; color: {dark["on_accent"]} !important; }}
 }}
 </style>
 </head>
-<body class="cp-ground" style="margin:0;padding:0;background:{light["ground"]}">
-<div class="cp-ground" style="background:{light["ground"]};color:{light["text"]};
-font:17px/1.45 system-ui, -apple-system, sans-serif;-webkit-text-size-adjust:100%">
+<body style="margin:0;padding:0">
+<div style="font:17px/1.45 system-ui, -apple-system, sans-serif;-webkit-text-size-adjust:100%">
 <div style="max-width:32rem;margin:0 auto;padding:24px 16px 48px">
 <div style="margin:0 0 24px"><img src="cid:{ICON_ID}" width="48" height="48" alt="Clearpath"
 style="display:block;width:48px;height:48px;max-width:48px;border:0"></div>

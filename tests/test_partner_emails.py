@@ -2,6 +2,7 @@
 also check its HTML part, so every email kind the other tests send is checked there too."""
 
 from email import message_from_bytes, policy
+import re
 import unittest
 
 from clearpath.decisions import COPY, invitation, message
@@ -39,6 +40,16 @@ class PartnerEmailTests(unittest.TestCase):
         # The name appears only where the subject and the text put it, not beside the icon.
         header = source[source.index("<body"):source.index("<h1")]
         self.assertNotIn(">Clearpath<", header)
+
+    def test_only_the_button_has_colors_of_its_own(self):
+        # The mail app's background fills its whole window; an email's own stops where the content does.
+        source = html(invitation("primary", "primary@example.test", f"{ORIGIN}/invite/primary#{TOKEN}"))
+        button = re.search(r'<a class="cp-button"[^>]*>', source)[0]
+        rule = re.search(r"\.cp-button \{[^}]*\}", source)[0]
+        self.assertIn("background:", button)
+        rest = source.replace(button, "").replace(rule, "")
+        self.assertNotIn("background", rest)
+        self.assertNotRegex(rest, r"(?<![-\w])color\s*:")
 
     def test_every_value_is_escaped(self):
         subject = 'Clearpath <b>"bold"</b> & \'more\''
