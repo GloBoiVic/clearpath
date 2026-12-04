@@ -481,6 +481,9 @@ class Decisions:
             return {"role": row[1], "current": row[2], "email": row[3]}
 
     def decide(self, token, outcome, origin):
+        """Records the first answer to a request. Returns what kind of request it was
+        ("site-removal", "partner-change" or "partner-removal"), or None when the link no longer
+        works."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""
@@ -488,7 +491,11 @@ class Decisions:
                 WHERE token_hash = ? AND outcome = 'pending' AND (deadline IS NULL OR deadline > ?)
             """, (digest(token), self.clock())).fetchone()
             if row is None:
-                return False
+                return None
+            kind = row[1]
+            if kind == "partner-change" and db.execute(
+                    "SELECT email FROM partner_changes WHERE request_id = ?", (row[0],)).fetchone()[0] == REMOVAL:
+                kind = "partner-removal"
             self.resolve(db, row[0], outcome)
             applied = row[1] == "partner-change" and outcome == "approved"
             if applied:
@@ -498,7 +505,7 @@ class Decisions:
                 self.deliver()
             except (OSError, sqlite3.Error):
                 pass  # The decision is committed. The service loop retries the durable outbox.
-        return True
+        return kind
 
     @staticmethod
     def close_open(db):

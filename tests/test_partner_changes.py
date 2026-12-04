@@ -187,6 +187,7 @@ class PartnerChanges(unittest.TestCase):
         status, page = self.vote(backup_change, "approve")
         self.assertEqual(status, 200)
         self.assertIn("Request approved", page)
+        self.assertIn("The new partner is invited, and the partner being replaced is notified.", page)
         slots = self.slots()
         self.assertEqual(slots["primary"]["email"], "new@example.test")
         self.assertEqual(slots["primary"]["status"], "pending")
@@ -215,7 +216,9 @@ class PartnerChanges(unittest.TestCase):
         self.partner("primary", "old")
         revision = self.slots()["primary"]["revision"]
         self.assertEqual(self.change("primary", "first", revision), 201)
-        self.assertEqual(self.vote(self.link("old", "Clearpath partner change request"), "deny")[0], 200)
+        status, page = self.vote(self.link("old", "Clearpath partner change request"), "deny")
+        self.assertEqual(status, 200)
+        self.assertIn("The current partner stays.", page)
         slots = self.slots()
         self.assertEqual((slots["primary"]["email"], slots["primary"]["status"]), ("old@example.test", "accepted"))
         self.assertEqual(slots["primary"]["change"], {"email": "first@example.test", "outcome": "denied"})
@@ -347,6 +350,7 @@ class PartnerChanges(unittest.TestCase):
         status, page = self.vote(primary_request, "approve")
         self.assertEqual(status, 200)
         self.assertIn("Request approved", page)
+        self.assertIn("The partner is removed and notified. No-one is invited in their place.", page)
         # The emptied slot keeps its revision, so the next partner's revisions continue from it.
         self.assertEqual(self.slots()["backup"], {"status": "empty", "revision": revision})
         self.assertEqual(self.slots()["primary"]["status"], "accepted")
@@ -387,7 +391,9 @@ class PartnerChanges(unittest.TestCase):
         revision = self.slots()["primary"]["revision"]
         self.assertEqual(self.remove("backup", 0), 409)
         self.assertEqual(self.remove("primary", revision), 201)
-        self.assertEqual(self.vote(self.link("only", "Clearpath partner removal request"), "deny")[0], 200)
+        status, page = self.vote(self.link("only", "Clearpath partner removal request"), "deny")
+        self.assertEqual(status, 200)
+        self.assertIn("The partner stays.", page)
         slot = self.slots()["primary"]
         self.assertEqual((slot["email"], slot["status"]), ("only@example.test", "accepted"))
         self.assertEqual(slot["change"], {"remove": True, "outcome": "denied"})

@@ -320,16 +320,16 @@ Partners open these pages from email, usually on a phone. Every page uses one sm
 │                               │
 │ [  Approve: unblock it     ]  │
 │                               │
-│ Your answer is final.         │
+│ Your choice is final.         │
 └───────────────────────────────┘
 ```
 
-- **Decision pages** (**Review site removal**, **Review partner change**, **Review partner removal**) show the request, then **Deny** and **Approve** as full-width buttons with **Deny** first and clear space between them, so a mis-tap can't land on the other one. Near the buttons: *Your answer is final.* Opening the link only shows the request; the partner's tap decides. All page titles, **Review site removal** included, live in `clearpath/partner-copy.json`.
+- **Decision pages** (**Review site removal**, **Review partner change**, **Review partner removal**) show the request, then **Deny** and **Approve** as full-width buttons with **Deny** first and clear space between them, so a mis-tap can't land on the other one. Near the buttons: *Your choice is final.* Opening the link only shows the request; the partner's tap decides. All page titles, **Review site removal** included, live in `clearpath/partner-copy.json`.
 - **Invitation page.** **Accept invitation**, without an account, with two lines on what partners receive: requests to decide, alerts and a weekly note.
 - **Result pages** say what happens next, for example *The site stays blocked.* after a denial.
 - A used, invalid or expired link shows **This request is no longer available.** When the service is too busy to take a partner's answer, or the decision page can't check its link for any other reason, the page shows **Clearpath is busy right now. Open the link in your email again in a few minutes.**
 
-The button labels, the invitation lines, the result lines and *Your answer is final.* are examples of the meaning. Their exact wording is approved with the pages' pull request.
+The button labels, the invitation lines, the result lines and *Your choice is final.* are examples of the meaning. Their exact wording is approved with the pages' pull request.
 
 ## Main screen
 

@@ -41,11 +41,18 @@ document.querySelector("button").disabled = !/^[A-Za-z0-9_-]{43}$/.test(token);
 """
 
 
+# The partner pages' one stylesheet and the app icon, served from the service itself.
+STYLESHEET = Path(__file__).with_name("partner-pages.css").read_bytes()
+ICON = Path(__file__).with_name("partner-icon.png").read_bytes()
+PAGES = COPY["pages"]
+
+
 DECISION_SCRIPT = """
 const description = document.querySelector("p");
 const form = document.querySelector("form");
 const input = document.querySelector("input");
 const buttons = document.querySelectorAll("button");
+const final = document.querySelector("p.note");
 let preview = 0;
 
 function showRequest() {
@@ -54,10 +61,18 @@ function showRequest() {
     history.replaceState(null, "", location.pathname);
     input.value = "";
     buttons.forEach(button => { button.disabled = true; });
+    form.hidden = false;
+    final.hidden = false;
     const show = text => {
         if (current === preview) description.textContent = text;
     };
-    const unavailable = () => show("This request is no longer available.");
+    // A link that no longer works offers no answer to give.
+    const unavailable = () => {
+        if (current !== preview) return;
+        form.hidden = true;
+        final.hidden = true;
+        show(GONE);
+    };
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
         unavailable();
         return;
@@ -97,7 +112,7 @@ function showRequest() {
 }
 window.addEventListener("hashchange", showRequest);
 showRequest();
-""".replace("BUSY", json.dumps(COPY["busy"]))
+""".replace("BUSY", json.dumps(COPY["busy"])).replace("GONE", json.dumps(COPY["pages"]["gone"]))
 
 
 def private_directory(path):
@@ -413,7 +428,8 @@ class Handler(BaseHTTPRequestHandler):
     def respond(self, status, body="", content_type="text/plain"):
         data = body.encode("utf-8") if isinstance(body, str) else body
         self.send_response(status)
-        self.send_header("Content-Type", content_type + "; charset=utf-8")
+        charset = "; charset=utf-8" if content_type.startswith("text/") or content_type == "application/json" else ""
+        self.send_header("Content-Type", content_type + charset)
         if status != HTTPStatus.NO_CONTENT:
             self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
@@ -421,8 +437,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; "
-            "base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; "
+            "img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
         )
         self.end_headers()
         self.wfile.write(data)
@@ -432,7 +448,10 @@ class Handler(BaseHTTPRequestHandler):
         self.respond(
             status, f'<!doctype html><html lang="en"><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{title}</title><main><h1>{title}</h1>{content}</main></html>',
+            f'<link rel="stylesheet" href="/style.css">'
+            f'<title>{title}</title><main>'
+            f'<header><img src="/icon.png" alt="" width="48" height="48"><span>Clearpath</span></header>'
+            f'<h1>{title}</h1>{content}</main></html>',
             "text/html",
         )
 
@@ -464,13 +483,15 @@ class Handler(BaseHTTPRequestHandler):
         return next((role for role in ROLES if self.path == prefix + role + suffix), None)
 
     def decision_page(self, title, kind):
+        # Deny comes first, with space before Approve, so a mis-tap on a phone can't land on the other.
         self.page(
             HTTPStatus.OK, title,
             '<p>Checking your decision link…</p>'
             f'<form method="post" action="/decision/confirm" data-kind="{kind}">'
             '<input type="hidden" name="token">'
-            '<button name="choice" value="deny" disabled>Deny</button> '
-            '<button name="choice" value="approve" disabled>Approve</button></form>'
+            f'<button name="choice" value="deny" disabled>{escape(PAGES["deny"][kind])}</button>'
+            f'<button name="choice" value="approve" disabled>{escape(PAGES["approve"][kind])}</button></form>'
+            f'<p class="note">{escape(PAGES["final"])}</p>'
             '<script src="/decision.js" defer></script>',
         )
 
@@ -536,8 +557,12 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(HTTPStatus.OK, INVITE_SCRIPT, "text/javascript")
         elif self.path == "/decision.js":
             self.respond(HTTPStatus.OK, DECISION_SCRIPT, "text/javascript")
+        elif self.path == "/style.css":
+            self.respond(HTTPStatus.OK, STYLESHEET, "text/css")
+        elif self.path == "/icon.png":
+            self.respond(HTTPStatus.OK, ICON, "image/png")
         elif self.path == "/decision":
-            self.decision_page("Review site removal", "site-removal")
+            self.decision_page(PAGES["siteRemoval"], "site-removal")
         elif self.path == "/partner-change":
             self.decision_page(COPY["change"]["page"], "partner-change")
         elif self.path == "/partner-removal":
@@ -548,6 +573,7 @@ class Handler(BaseHTTPRequestHandler):
             self.page(
                 HTTPStatus.OK, COPY["title"],
                 f'<p>{escape(COPY["invited"].format(role=role))}</p>'
+                + "".join(f'<p class="note">{escape(line)}</p>' for line in PAGES["invitation"]) +
                 f'<form method="post" action="/invite/{role}">'
                 f'<input type="hidden" name="token">'
                 f'<button disabled>{escape(COPY["accept"])}</button></form>'
@@ -724,7 +750,7 @@ class Handler(BaseHTTPRequestHandler):
             self.page(HTTPStatus.SERVICE_UNAVAILABLE, COPY["unavailable"])
             return
         if accepted:
-            self.page(HTTPStatus.OK, COPY["accepted"])
+            self.page(HTTPStatus.OK, COPY["accepted"], f'<p>{escape(PAGES["acceptedNext"])}</p>')
         else:
             self.page(HTTPStatus.FORBIDDEN, COPY["unavailable"])
 
@@ -782,15 +808,16 @@ class Handler(BaseHTTPRequestHandler):
                     return
             if not preview and set(form) == {"token", "choice"}:
                 outcome = {("approve",): "approved", ("deny",): "denied"}.get(tuple(form["choice"]))
-                if outcome and decisions.decide(tokens[0], outcome, self.server.origin):
-                    self.page(HTTPStatus.OK, "Request " + outcome)
+                kind = outcome and decisions.decide(tokens[0], outcome, self.server.origin)
+                if kind:
+                    self.page(HTTPStatus.OK, PAGES[outcome], f'<p>{escape(PAGES["next"][kind][outcome])}</p>')
                     return
         except ValueError:
             pass
         except sqlite3.Error:
-            self.page(HTTPStatus.SERVICE_UNAVAILABLE, "Could not confirm your decision. Try again.")
+            self.page(HTTPStatus.SERVICE_UNAVAILABLE, PAGES["notConfirmed"])
             return
-        self.page(HTTPStatus.FORBIDDEN, "This request is no longer available.")
+        self.page(HTTPStatus.FORBIDDEN, PAGES["gone"])
 
 
 class PairingServer(HTTPServer):

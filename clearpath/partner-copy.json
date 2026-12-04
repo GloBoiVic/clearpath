@@ -6,6 +6,43 @@
   "accepted": "Invitation accepted",
   "unavailable": "This invitation is no longer available.",
   "busy": "Clearpath is busy right now. Open the link in your email again in a few minutes.",
+  "pages": {
+    "siteRemoval": "Review site removal",
+    "deny": {
+      "site-removal": "Deny: keep it blocked",
+      "partner-change": "Deny: keep the current partner",
+      "partner-removal": "Deny: keep this partner"
+    },
+    "approve": {
+      "site-removal": "Approve: unblock it",
+      "partner-change": "Approve: make the change",
+      "partner-removal": "Approve: remove this partner"
+    },
+    "final": "Your choice is final.",
+    "approved": "Request approved",
+    "denied": "Request denied",
+    "next": {
+      "site-removal": {
+        "approved": "Clearpath unblocks the site the next time it checks, usually within a minute.",
+        "denied": "The site stays blocked."
+      },
+      "partner-change": {
+        "approved": "The new partner is invited, and the partner being replaced is notified.",
+        "denied": "The current partner stays."
+      },
+      "partner-removal": {
+        "approved": "The partner is removed and notified. No-one is invited in their place.",
+        "denied": "The partner stays."
+      }
+    },
+    "invitation": [
+      "As a partner, you decide when the person you support asks to unblock a site or change a partner.",
+      "You also get an email if Clearpath stops, or if protection stays incomplete for a day, and a short weekly note."
+    ],
+    "acceptedNext": "You’ll get an email when there’s something to decide.",
+    "gone": "This request is no longer available.",
+    "notConfirmed": "Could not confirm your decision. Try again."
+  },
   "settings": {
     "primary": "Primary partner",
     "backup": "Backup partner",
