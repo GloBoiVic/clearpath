@@ -23,16 +23,19 @@ struct Panel: View {
             ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                 Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
-                BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
+            // Status rows are content: an inset group on a solid background inside the glass panel.
+            RowGroup {
+                ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
+                    BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
+                }
+                destination("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable",
+                            action: openBlockedSites)
             }
-            destination("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable",
-                        action: openBlockedSites)
             Divider()
             Button(action: openBlockSite) {
                 Label("Block a site", systemImage: "plus").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .controlSize(.large)
             destination("Blocked sites", icon: "globe", action: openBlockedSites)
             destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)
