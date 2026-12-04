@@ -6,6 +6,7 @@ import SwiftUI
 struct ProtectionSetup: View {
     @ObservedObject var protection: ProtectionModel
     @ObservedObject var partners: PartnerModel
+    let openUninstall: () -> Void
     @State private var location: SetupInstaller.Location?
     @State private var loginStatus = SMAppService.Status.notFound
     @State private var loginFailed = false
@@ -61,6 +62,10 @@ struct ProtectionSetup: View {
                 Text("Checking where Clearpath is installed…")
             }
             if let feedback { Text(feedback).textSelection(.enabled) }
+            // Uninstalling needs only Clearpath running from Applications, whatever the install check says.
+            if SetupInstaller.runningFromApplications {
+                Button("Leave Clearpath…", action: openUninstall)
+            }
         }
     }
 

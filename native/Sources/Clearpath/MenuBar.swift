@@ -75,11 +75,6 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
                 show("partner-settings", PartnerCopy.bundled?[.title] ?? "Partner settings", PartnerSettingsView(model: partners))
             },
             openSetup: { [unowned self] in showSetup() },
-            openUninstall: { [unowned self] in
-                show("uninstall", "Leave Clearpath", UninstallView(
-                    store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
-                    stopCheckIns: { [unowned self] in await checkIns.stop() }))
-            },
             quit: { NSApp.terminate(nil) }
         ))
         let background = NSVisualEffectView()
@@ -153,7 +148,14 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func showSetup() {
-        show("protection-setup", "Set up protection", ProtectionSetup(protection: protection, partners: partners))
+        show("protection-setup", "Set up protection", ProtectionSetup(
+            protection: protection, partners: partners, openUninstall: { [unowned self] in showUninstall() }))
+    }
+
+    private func showUninstall() {
+        show("uninstall", "Leave Clearpath", UninstallView(
+            store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
+            stopCheckIns: { [unowned self] in await checkIns.stop() }))
     }
 
     @objc private func togglePanel() {

@@ -51,6 +51,18 @@ final class UninstallConfirmationTests: XCTestCase {
         XCTAssertFalse(confirmation.allowsAuthorization(at: start + .seconds(121)))
         XCTAssertTrue(confirmation.allowsAuthorization(at: start + .seconds(122)))
     }
+
+    func testTheButtonCarriesTheCountdown() {
+        let start = ContinuousClock().now
+        var confirmation = UninstallConfirmation()
+        XCTAssertEqual(confirmation.buttonTitle(at: start), "Uninstall now")
+        confirmation.update(confirmation.sentence, at: start)
+        XCTAssertEqual(confirmation.buttonTitle(at: start), "Uninstall now (60 s)")
+        XCTAssertEqual(confirmation.buttonTitle(at: start + .milliseconds(18500)), "Uninstall now (42 s)")
+        XCTAssertEqual(confirmation.buttonTitle(at: start + .seconds(60)), "Uninstall now")
+        confirmation.update("I understand", at: start + .seconds(61))
+        XCTAssertEqual(confirmation.buttonTitle(at: start + .seconds(61)), "Uninstall now")
+    }
 }
 
 final class CheckInContentTests: XCTestCase {
