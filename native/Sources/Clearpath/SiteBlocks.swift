@@ -137,6 +137,8 @@ final class SiteBlockModel: ObservableObject {
     @Published private(set) var listError: String?
     @Published private(set) var busy = false
     @Published private(set) var addMessage: String?
+    /// Clears the last addition's result, so a window that opens doesn't show another one's.
+    func clearAddMessage() { addMessage = nil }
     @Published private(set) var requests: [SiteRemoval]?
     @Published private(set) var requestError: String?
     /// The result of the last request or close, shown under the row it is about.
@@ -318,18 +320,14 @@ struct BlockSiteView: View {
                 if let message = model.addMessage { Text(message).textSelection(.enabled) }
             } footer: {
                 // A grouped form centres or trails a long footer otherwise.
-                Text("A block covers the domain and its subdomains. To add a list, paste one site per line. Removing a block later takes 7 days or a partner’s approval.")
+                Text("A block covers the domain and its subdomains. To add a list, paste one site per line. \(Self.removalNote)")
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Section("Mixed sites") {
-                shortcut("Reddit", domain: "reddit.com")
-                shortcut("X", domain: "x.com")
-                shortcut("Tumblr", domain: "tumblr.com")
-            }
-            Section("Other search engines") {
-                shortcut("Brave Search", domain: "search.brave.com")
-                shortcut("Startpage", domain: "startpage.com")
+            ForEach(SiteShortcuts.groups, id: \.title) { group in
+                Section(group.title) {
+                    ForEach(group.sites, id: \.domain) { SiteShortcut(model: model, name: $0.name, domain: $0.domain) }
+                }
             }
         }
         .formStyle(.grouped)
@@ -340,13 +338,51 @@ struct BlockSiteView: View {
         }
     }
 
-    private func shortcut(_ name: String, domain: String) -> some View {
+    static let removalNote = "Removing a block later takes 7 days or a partner’s approval."
+}
+
+/// One-click blocks for sites the adult list leaves open, shared by Block a site and setup.
+struct SiteShortcuts: View {
+    struct Site { let name: String; let domain: String }
+    struct Group { let title: String; let sites: [Site] }
+
+    static let groups = [
+        Group(title: "Mixed sites", sites: [
+            Site(name: "Reddit", domain: "reddit.com"), Site(name: "X", domain: "x.com"),
+            Site(name: "Tumblr", domain: "tumblr.com"),
+        ]),
+        Group(title: "Other search engines", sites: [
+            Site(name: "Brave Search", domain: "search.brave.com"), Site(name: "Startpage", domain: "startpage.com"),
+        ]),
+    ]
+
+    @ObservedObject var model: SiteBlockModel
+
+    var body: some View {
+        ForEach(Self.groups, id: \.title) { group in
+            Text(group.title).font(.headline)
+            ForEach(group.sites, id: \.domain) { SiteShortcut(model: model, name: $0.name, domain: $0.domain) }
+        }
+    }
+
+    /// Whether any shortcut's site is blocked, so setup offers Continue instead of Skip.
+    @MainActor
+    static func anyAdded(_ model: SiteBlockModel) -> Bool {
+        groups.flatMap(\.sites).contains { model.rules?.custom.contains($0.domain) == true }
+    }
+}
+
+struct SiteShortcut: View {
+    @ObservedObject var model: SiteBlockModel
+    let name: String
+    let domain: String
+
+    var body: some View {
         let added = model.rules?.custom.contains(domain) == true
-        return HStack {
-            VStack(alignment: .leading) {
-                Text(name)
-                Text(domain).foregroundStyle(.secondary)
-            }
+        HStack(alignment: .firstTextBaseline) {
+            // One line per site, so the setup assistant's Sites step fits its fixed window.
+            Text(name)
+            Text(domain).foregroundStyle(.secondary)
             Spacer()
             Button(added ? "Added" : "Block") { Task { await model.add(domain) } }
                 .accessibilityLabel(added ? "\(name) block added" : "Block \(name)")

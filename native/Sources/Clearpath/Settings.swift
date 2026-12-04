@@ -169,7 +169,7 @@ struct BrowserSection: View {
         }
         Section("Other browsers on this Mac") {
             // #123 lists each installed browser Clearpath can't check here, by name.
-            Text("Clearpath can’t check Firefox, Arc, Opera or other browsers, and says protection is incomplete while one is open.")
+            Text(Self.others)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -182,6 +182,7 @@ struct BrowserSection: View {
         }
     }
 
+    static let others = "Clearpath can’t check Firefox, Arc, Opera or other browsers, and says protection is incomplete while one is open."
     static let checks = "Clearpath checks the tabs of Safari, Chrome, Brave, Edge and Vivaldi, including private windows and Brave’s Tor windows, and sends a blocked site to its block page. A blocked site can show for a moment first. Clearpath can’t check Firefox, Arc, Opera or other browsers, and says protection is incomplete while one is open. Addresses are never saved or sent anywhere."
 }
 

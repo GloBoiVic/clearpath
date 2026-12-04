@@ -174,7 +174,7 @@ First run uses a short assistant: one fixed-size window, about 560 pt wide, with
   [ Continue without a partner ]
 ```
 
-Whether the two choices have equal weight or **Connect my partner service** leads is settled in this step's pull request.
+**Connect my partner service** leads as the prominent button, and **Continue without a partner** is a plain button below it: going without a partner stays one click away.
 
 - **3a Connect.** Asks the user to paste the pairing code from their partner service, with a secure **Pairing code** field and **Connect**. A code that isn't valid, is refused or can't be checked shows its own line under the field and saves nothing; for a code that isn't one at all, the line says to paste the whole code, starting with https://. Once **Connect** succeeds, the assistant moves to 3b. Once paired, the pairing fields don't appear again, and choosing the partner path goes straight to 3b.
 - **3b Invite.** A **Primary partner** email field with **Send invitation**. The backup field shows only after **+ Add a backup partner**, which says it is strongly recommended. An error shows under the field it's about. When partners are already invited or accepted, 3b shows their rows as in **Settings → Partners**. When the service says its email isn't going out, its lines show above the fields, as in **Settings → Partners**.

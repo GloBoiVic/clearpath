@@ -9,6 +9,8 @@ struct PartnerCopy {
         case requestRemoval, removalConfirm, removalDetail, removalPending, removalDenied
         case partners, soloWarning, soloAcknowledge, finish, complete
         case inviteAction, resendAction, replaceAction, changeAction, removeAction, finishPartners
+        case partnerQuestion, partnerQuestionDetail, connectChoice, soloChoice, inviteHeading, addBackup
+        case doneSolo, doneAccepted, doneInvited, doneWaiting, removalRule
         case service, pairingIntro, pairingCode, connect, pairingInvalid, pairingRefused, pairingUnreachable
         case pairingNotSaved
         case checking, unavailableTitle, unavailableUnreachable, unavailableRefused, unavailablePairing
@@ -353,7 +355,8 @@ struct PartnerRow: View {
                 .accessibilityLabel("\(copy[label(kind)]) \(copy[role])")
             }
         }
-        if let resendError { FieldError(text: copy[resendError]) }
+        // A conflict line stays through the reload it causes, but only while the row still offers Resend.
+        if let resendError, actions.resend { FieldError(text: copy[resendError]) }
         }
         .onChange(of: slot) { if resendError != .conflict { resendError = nil } }
         .sheet(item: $task) { task in
@@ -515,7 +518,7 @@ struct FieldError: View {
 }
 
 /// Connects the app to the service once with a pairing code. Its error shows under the field.
-private struct PairingFields: View {
+struct PairingFields: View {
     @ObservedObject var model: PartnerModel
     let copy: PartnerCopy
 
@@ -535,7 +538,7 @@ private struct PairingFields: View {
 }
 
 /// The service can't be used. One explanation and Refresh, with no partner rows.
-private struct Unavailable: View {
+struct Unavailable: View {
     @ObservedObject var model: PartnerModel
     let reason: PartnerCopy.Key
     let copy: PartnerCopy
@@ -552,7 +555,7 @@ private struct Unavailable: View {
 }
 
 /// The service's email isn't going out. Shown above the partners, since they hear nothing until it is.
-private struct MailWarning: View {
+struct MailWarning: View {
     let mail: PartnerMail
     let copy: PartnerCopy
 
@@ -569,7 +572,7 @@ private struct MailWarning: View {
     }
 }
 
-private struct Checking: View {
+struct Checking: View {
     let copy: PartnerCopy
 
     var body: some View {
@@ -622,65 +625,5 @@ struct PartnerSettingsView: View {
             }
         }
         .task { await model.refresh() }
-    }
-}
-
-/// Setup → Partners: pair, invite partners, then finish setup with or without one.
-struct SetupPartners: View {
-    @ObservedObject var model: PartnerModel
-    var copy = PartnerCopy.bundled
-    @State private var acknowledged = false
-    @State private var finishError: PartnerCopy.Key?
-
-    var body: some View {
-        if let copy {
-            Section(copy[.partners]) {
-                switch model.phase {
-                case .checking:
-                    Checking(copy: copy)
-                case .unpaired:
-                    PairingFields(model: model, copy: copy)
-                    Text(copy[.soloWarning]).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                case .unavailable(let reason):
-                    Unavailable(model: model, reason: reason, copy: copy)
-                case .ready(let status):
-                    MailWarning(mail: status.mail, copy: copy)
-                    ForEach(PartnerRole.allCases) { role in
-                        if let slot = status.slots[role] {
-                            PartnerRow(model: model, role: role, slot: slot, copy: copy)
-                        }
-                    }
-                    if status.setup.complete {
-                        Label(copy[.complete], systemImage: "lock")
-                    } else {
-                        Text(copy[.soloWarning]).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        if status.solo {
-                            Toggle(copy[.soloAcknowledge], isOn: $acknowledged).toggleStyle(.checkbox)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Button(copy[.finish]) {
-                                finishError = nil
-                                Task {
-                                    if !(await model.finish(solo: status.solo)) {
-                                        finishError = model.feedback
-                                        model.clearFeedback()
-                                        if finishError == .conflict { await model.refresh() }
-                                    }
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(status.solo && !acknowledged)
-                            if let finishError {
-                                FieldError(text: copy[finishError])
-                            }
-                        }
-                    }
-                }
-            }
-            .disabled(model.busy)
-            .task { await model.refresh() }
-        } else {
-            Section { Text(PartnerCopy.missing) }
-        }
     }
 }
