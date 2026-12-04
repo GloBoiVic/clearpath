@@ -51,7 +51,7 @@ class PartnerEmailTests(unittest.TestCase):
         self.assertEqual(elements.sources, ["cid:partner-icon@clearpath.invalid"])
         self.assertEqual([href for href, _ in elements.links], [f"{ORIGIN}/decision#{TOKEN}"])
         # The fixture's check refuses any address in the HTML other than the link.
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError, r"^\['https://'\]$"):
             check(mail)
 
     def test_a_notice_has_no_button(self):
