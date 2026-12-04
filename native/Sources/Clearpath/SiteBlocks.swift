@@ -3,7 +3,16 @@ import SwiftUI
 
 /// The rules the Blocked sites window shows. The adult list is shown as a count, never domain by
 /// domain; adult rules covered by an exception aren't active.
-struct SiteRules {
+struct SiteRules: Equatable {
+    /// Your sites as a count, like the adult list: Blocked sites never lists them one by one.
+    static func yourSitesSummary(_ count: Int) -> String {
+        switch count {
+        case 0: return "No sites added yet."
+        case 1: return "1 site"
+        default: return "\(count.formatted()) sites"
+        }
+    }
+
     let custom: [String]
     let allow: [String]
     let activeAdultCount: Int
@@ -63,6 +72,15 @@ enum SiteCheck: Equatable {
         case .adult(let name, let rule):
             return name == rule ? "\(name) is on the adult list." : "\(name) is blocked by \(rule) on the adult list."
         case .notBlocked(let name): return "\(name) isn’t blocked."
+        }
+    }
+
+    /// The one rule a removal request from this answer names, with its list.
+    var removal: RemovalTarget? {
+        switch self {
+        case .custom(_, let rule): return RemovalTarget(domain: rule, rule: .custom)
+        case .adult(_, let rule): return RemovalTarget(domain: rule, rule: .adult)
+        case .invalid, .excepted, .notBlocked: return nil
         }
     }
 }
@@ -417,6 +435,7 @@ struct BlockedSitesView: View {
                     requests
                     yourSites(rules)
                     adultList(rules)
+                    checkASite(rules)
                 }
                 .formStyle(.grouped)
             } else if let error = model.listError {
@@ -519,15 +538,7 @@ struct BlockedSitesView: View {
 
     private func yourSites(_ rules: SiteRules) -> some View {
         Section("Your sites") {
-            if rules.custom.isEmpty { Text("No sites added yet.").foregroundStyle(.secondary) }
-            ForEach(rules.custom, id: \.self) { domain in
-                HStack {
-                    Text(domain).textSelection(.enabled)
-                    Spacer()
-                    removal(domain, rule: .custom)
-                }
-                noteLine(for: domain, at: .yourSite)
-            }
+            Text(SiteRules.yourSitesSummary(rules.custom.count)).foregroundStyle(.secondary)
         }
     }
 
@@ -536,21 +547,32 @@ struct BlockedSitesView: View {
     private func adultList(_ rules: SiteRules) -> some View {
         Section("Adult list") {
             Text(listSummary(rules)).foregroundStyle(.secondary)
-            TextField("Check a site", text: $checkInput, prompt: Text("example.com"))
-                .onSubmit { checked = checkInput.isEmpty ? nil : rules.check(checkInput) }
-                .onChange(of: checkInput) { checked = nil }
-            if let checked {
-                HStack {
-                    Text(checked.message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    Spacer()
-                    if case .adult(_, let rule) = checked { removal(rule, rule: .adult) }
-                }
-                if case .adult(_, let rule) = checked { noteLine(for: rule, at: .check) }
-            }
             if !rules.allow.isEmpty {
                 LabeledContent("Exceptions") {
                     Text(rules.allow.joined(separator: "\n")).textSelection(.enabled)
                 }
+            }
+        }
+    }
+
+    // MARK: Check a site
+
+    /// One field for both lists: whether a site is blocked, by which rule, and its removal.
+    private func checkASite(_ rules: SiteRules) -> some View {
+        Section("Check a site") {
+            TextField("Site", text: $checkInput, prompt: Text("example.com"))
+                .onSubmit { checked = checkInput.isEmpty ? nil : rules.check(checkInput) }
+                .onChange(of: checkInput) { checked = nil }
+                // A reload (a site added, a removal applied) answers the same question again. `initial`
+                // also covers the field coming back after an unreadable list, so no old answer shows.
+                .onChange(of: rules, initial: true) { _, rules in if checked != nil { checked = rules.check(checkInput) } }
+            if let checked {
+                HStack {
+                    Text(checked.message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    Spacer()
+                    if let target = checked.removal { removal(target.domain, rule: target.rule) }
+                }
+                if let target = checked.removal { noteLine(for: target.domain, at: .check) }
             }
         }
     }
@@ -577,13 +599,13 @@ struct BlockedSitesView: View {
         }
     }
 
-    private enum Anchor { case openRequest, yourSite, check, section }
+    private enum Anchor { case openRequest, check, section }
 
-    /// The note shows under the open request it is about, else under the row it came from.
+    /// The note shows under the open request it is about, else under the Check a site answer for its
+    /// rule, else at the end of Removal requests.
     private func anchor(for domain: String) -> Anchor {
         if model.requests?.contains(where: { !$0.finished && $0.domain == domain }) == true { return .openRequest }
-        if model.rules?.custom.contains(domain) == true { return .yourSite }
-        if case .adult(_, let rule) = checked, rule == domain { return .check }
+        if checked?.removal?.domain == domain { return .check }
         return .section
     }
 

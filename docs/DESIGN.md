@@ -239,20 +239,22 @@ A standard Mac settings window with **General**, **Browsers** and **Partners** t
 │   ▸ History (3)                                           │
 │                                                           │
 │  Your sites                                               │
-│   example.org                               Requested     │
-│   example.net                      [ Request removal… ]   │
+│   12 sites                                                │
 │                                                           │
 │  Adult list                                               │
 │   82,413 sites · updated 2 Dec 2026                       │
-│   Check a site  [ adult-site.test            ]            │
+│                                                           │
+│  Check a site                                             │
+│   Site  [ adult-site.test                    ]            │
 │   adult-site.test is on the adult list.                   │
 │                                    [ Request removal… ]   │
 └───────────────────────────────────────────────────────────┘
 ```
 
 - **Removal requests** lists open requests with their status in the row. Finished ones (removed, denied, cancelled or closed) move under **History**.
-- **Your sites** lists the user's own blocks. A site with a pending request shows **Requested**; the others offer **Request removal…**.
-- **Adult list** shows the community list as a count with when it updated, never domain by domain. **Check a site** answers whether one domain is on it, naming the rule that blocks it when that is a parent domain, and offers **Request removal…** for that one rule only; the confirmation names the rule. A pasted address is checked by its host. Exceptions to the adult list show as a short list only when there are any.
+- **Your sites** shows the user's own blocks as a count, such as **12 sites**, or **No sites added yet.**, never site by site.
+- **Adult list** shows the community list as a count with when it updated, never domain by domain. Exceptions to the adult list show as a short list only when there are any.
+- **Check a site** covers both lists with one field. It answers whether one domain is one of your sites, is on the adult list, is an exception or isn't blocked, naming the rule that blocks it when that is a parent domain. For a blocked site it offers **Request removal…** for that one rule only, or **Requested** when that rule already has an open request; the confirmation names the rule. A pasted address is checked by its host.
 
 **Request removal…** opens a confirmation, **Request removal of** the site, that says what happens next before anything is sent: once paired, *Your partners are emailed the site's name and decide. With no answer, it's unblocked after 7 days.*; paired with no accepted partner, that nobody is emailed and it's unblocked after 7 days; before pairing, *It's unblocked in 7 days.* **Request removal…** reads partner status again before the confirmation opens, showing a small progress indicator in its place meanwhile; when the status can't be read, the line says partners are emailed if there are any. It has **Cancel** and **Request removal**. When Clearpath can't reach the service, the result says Clearpath will send the request when it can.
 
@@ -352,7 +354,7 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | **Settings** window with General, Browsers and Partners, replacing Partner settings and later visits to setup; the panel's **Set up protection** becomes **Settings** and **Partners** opens Settings → Partners | Partner controls exist in one place, and later visits reach one thing without scrolling past setup |
 | One row per partner, actions in sheets, errors under their field | A list of partners, not a form, and each error next to its cause |
 | **Leave Clearpath** moves from the panel to Settings → General, retitled, with the countdown in the button | Rare and irreversible, so out of the daily panel, with its friction unchanged |
-| **Blocked sites** shows the adult list as a count with **Check a site**, finished requests under History, and **Request removal…** confirms first | Doesn't show a directory of adult sites to the person avoiding them, and says what happens next before an irreversible request |
+| **Blocked sites** shows your sites and the adult list as counts with one **Check a site**, finished requests under History, and **Request removal…** confirms first | Doesn't show a directory of tempting sites, the user's own included, to the person avoiding them, and says what happens next before an irreversible request |
 | **Pending removals** opens Blocked sites; Block a site notes that removal takes time | The count leads to its detail, and a mistaken block isn't a surprise |
 | Partner web pages share a stylesheet, start with the app icon, keep **Deny** and **Approve** apart, say the answer is final and say what happens next | A partner's answer is final, so a phone tap must be deliberate and its result clear |
 | Pairing fields, the unavailable state and the panel's **Partners** row, as written above and in `clearpath/partner-copy.json` | Pairs once without showing the owner key, and says plainly when the service can't be used instead of showing empty sections |
