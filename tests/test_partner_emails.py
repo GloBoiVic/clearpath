@@ -33,6 +33,9 @@ class PartnerEmailTests(unittest.TestCase):
         elements = Elements()
         elements.feed(source)
         self.assertIn(("alt", "Clearpath"), elements.attributes)
+        # Some mail apps ignore the width and height attributes, so the style sets the size too.
+        self.assertIn(("width", "48"), elements.attributes)
+        self.assertIn("width:48px;height:48px;max-width:48px", source)
         # The name appears only where the subject and the text put it, not beside the icon.
         header = source[source.index("<body"):source.index("<h1")]
         self.assertNotIn(">Clearpath<", header)

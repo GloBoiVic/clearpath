@@ -105,7 +105,7 @@ def styled(subject, content, link, label):
 font:17px/1.45 system-ui, -apple-system, sans-serif;-webkit-text-size-adjust:100%">
 <div style="max-width:32rem;margin:0 auto;padding:24px 16px 48px">
 <div style="margin:0 0 24px"><img src="cid:{ICON_ID}" width="48" height="48" alt="Clearpath"
-style="display:block;border:0"></div>
+style="display:block;width:48px;height:48px;max-width:48px;border:0"></div>
 <h1 style="margin:0 0 12px;font-size:28px;line-height:1.2;font-weight:700">{h(subject)}</h1>
 {lines}{button}</div>
 </div>
