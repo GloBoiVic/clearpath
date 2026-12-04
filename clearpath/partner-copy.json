@@ -18,7 +18,7 @@
       "partner-change": "Approve: make the change",
       "partner-removal": "Approve: remove this partner"
     },
-    "final": "Your answer is final.",
+    "final": "Your choice is final.",
     "approved": "Request approved",
     "denied": "Request denied",
     "next": {
@@ -27,11 +27,11 @@
         "denied": "The site stays blocked."
       },
       "partner-change": {
-        "approved": "The new partner is invited, and the partner being replaced is told.",
+        "approved": "The new partner is invited, and the partner being replaced is notified.",
         "denied": "The current partner stays."
       },
       "partner-removal": {
-        "approved": "The partner is removed and told. Nobody is invited in their place.",
+        "approved": "The partner is removed and notified. No-one is invited in their place.",
         "denied": "The partner stays."
       }
     },
