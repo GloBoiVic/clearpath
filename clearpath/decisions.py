@@ -104,8 +104,8 @@ def styled(subject, content, link, label):
 <div class="cp-ground" style="background:{light["ground"]};color:{light["text"]};
 font:17px/1.45 system-ui, -apple-system, sans-serif;-webkit-text-size-adjust:100%">
 <div style="max-width:32rem;margin:0 auto;padding:24px 16px 48px">
-<div style="margin:0 0 24px;font-weight:600"><img src="cid:{ICON_ID}" width="48" height="48" alt=""
-style="vertical-align:middle;margin-right:12px;border:0">Clearpath</div>
+<div style="margin:0 0 24px"><img src="cid:{ICON_ID}" width="48" height="48" alt="Clearpath"
+style="display:block;border:0"></div>
 <h1 style="margin:0 0 12px;font-size:28px;line-height:1.2;font-weight:700">{h(subject)}</h1>
 {lines}{button}</div>
 </div>

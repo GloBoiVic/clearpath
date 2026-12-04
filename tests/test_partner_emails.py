@@ -28,6 +28,15 @@ class PartnerEmailTests(unittest.TestCase):
         elements.feed(html(mail))
         self.assertEqual(elements.links, [[link, "Review invitation"]])
 
+    def test_the_icon_stands_alone_above_the_title(self):
+        source = html(invitation("primary", "primary@example.test", f"{ORIGIN}/invite/primary#{TOKEN}"))
+        elements = Elements()
+        elements.feed(source)
+        self.assertIn(("alt", "Clearpath"), elements.attributes)
+        # The name appears only where the subject and the text put it, not beside the icon.
+        header = source[source.index("<body"):source.index("<h1")]
+        self.assertNotIn(">Clearpath<", header)
+
     def test_every_value_is_escaped(self):
         subject = 'Clearpath <b>"bold"</b> & \'more\''
         content = "Replace <script>alert(1)</script>@example.test\nwith a&b@example.test"

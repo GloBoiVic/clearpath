@@ -339,7 +339,7 @@ Every partner email looks like the partner pages, so a partner recognises Clearp
 
 ```
 ┌ phone ────────────────────────┐
-│ [icon] Clearpath              │
+│ [icon]                        │
 │                               │
 │ Clearpath site removal        │
 │ request                       │
@@ -354,7 +354,7 @@ Every partner email looks like the partner pages, so a partner recognises Clearp
 └───────────────────────────────┘
 ```
 
-- **Layout.** The app icon and the name **Clearpath**, then the subject as the title, then each line of the plain text as its own paragraph. The text doesn't repeat the subject, which already serves as the title: **Clearpath was quit** starts *It normally opens again at the next login*, and **Clearpath was removed** starts *It no longer blocks sites on this Mac*. One column at most 32rem wide with 16 px side insets, and the pages' type: the system font at 17 px and a 28 px bold title.
+- **Layout.** The app icon, then the subject as the title. Unlike the pages, the name **Clearpath** doesn't sit beside the icon, because every subject already starts with it; the icon's alternative text is **Clearpath** for mail apps that hide images. Each line of the plain text follows as its own paragraph. The text doesn't repeat the subject, which already serves as the title: **Clearpath was quit** starts *It normally opens again at the next login*, and **Clearpath was removed** starts *It no longer blocks sites on this Mac*. One column at most 32rem wide with 16 px side insets, and the pages' type: the system font at 17 px and a 28 px bold title.
 - **Colors.** The reference colors, in the phone's light or dark appearance where the mail app supports it. A mail app that ignores the appearance shows the light version or applies its own dark colors, and the text stays readable either way.
 - **One button.** An email with a link ends with one full-width button filled with the accent color, labelled with the page it opens: **Review invitation**, **Review site removal**, **Review partner change** or **Review partner removal**. The pages' buttons are outlined so that **Deny** and **Approve** look equal; an email has only one next step. The email ends with the button; the full link shows only in the plain text. Emails without a link, such as the alerts, the weekly note and the notices, have no button.
 - **Nothing remote.** The icon travels inside the email as an inline image. Opening an email loads nothing from a server, so it tells nobody anything, and the links carry no tracking.
@@ -384,7 +384,7 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | **Check a site** offers a removal only when it would unblock the site; one of your sites that is also on the adult list stays blocked | Never promises an unblock that won't happen, and never adds an exception to the community list for a site the user blocked themselves |
 | **Pending removals** opens Blocked sites; Block a site notes that removal takes time | The count leads to its detail, and a mistaken block isn't a surprise |
 | Partner web pages share a stylesheet, start with the app icon, keep **Deny** and **Approve** apart, say the answer is final and say what happens next | A partner's answer is final, so a phone tap must be deliberate and its result clear |
-| Partner emails send plain text and an HTML version styled like the partner pages, with the subject as the title, the icon inside the email and one accent button labelled with the page it opens; the text doesn't repeat the subject, and **Review invitation** labels the invitation's button | A partner recognises Clearpath from the email to the page, plain-text readers lose nothing, and opening an email tells nobody anything |
+| Partner emails send plain text and an HTML version styled like the partner pages: the icon, carried inside the email, above the subject as the title with no repeated name, and one accent button labelled with the page it opens; the text doesn't repeat the subject, and **Review invitation** labels the invitation's button | A partner recognises Clearpath from the email to the page, plain-text readers lose nothing, and opening an email tells nobody anything |
 | Pairing fields, the unavailable state and the panel's **Partners** row, as written above and in `clearpath/partner-copy.json` | Pairs once without showing the owner key, and says plainly when the service can't be used instead of showing empty sections |
 | Solo warning and acknowledgement, partner change and removal controls, and partner-change and partner-removal email copy, as written above and in `clearpath/partner-copy.json` | Finishes setup with or without a partner and changes or removes an accepted partner through approval |
 | Panel opens below the menu bar, extending right from the shield, and flips left near the screen edge | Opens beside the shield rather than straight down, without covering the menu bar |
