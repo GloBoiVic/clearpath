@@ -177,6 +177,16 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertNil(rules.check("not a domain").removal)
     }
 
+    func testASiteOnBothListsNamesYourSite() throws {
+        // Your sites decide first, so a site on both lists, or a subdomain of one, names your site.
+        let rules = SiteRules(try Policy(data: Data(#"""
+        {"adult":["adult-site.test"],"custom":["adult-site.test","example.org"],"allow":[]}
+        """#.utf8)))
+        XCTAssertEqual(rules.check("adult-site.test").removal, RemovalTarget(domain: "adult-site.test", rule: .custom))
+        XCTAssertEqual(rules.check("a.adult-site.test").removal, RemovalTarget(domain: "adult-site.test", rule: .custom))
+        XCTAssertEqual(rules.check("example.org"), .custom("example.org", rule: "example.org"))
+    }
+
     func testCheckASiteSaysWhichRuleBlocksIt() {
         XCTAssertEqual(SiteCheck.adult("adult-site.test", rule: "adult-site.test").message,
                        "adult-site.test is on the adult list.")

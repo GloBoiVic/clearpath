@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The rules the Blocked sites window shows. The adult list is shown as a count, never domain by
 /// domain; adult rules covered by an exception aren't active.
-struct SiteRules {
+struct SiteRules: Equatable {
     /// Your sites as a count, like the adult list: Blocked sites never lists them one by one.
     static func yourSitesSummary(_ count: Int) -> String {
         switch count {
@@ -563,6 +563,8 @@ struct BlockedSitesView: View {
             TextField("Site", text: $checkInput, prompt: Text("example.com"))
                 .onSubmit { checked = checkInput.isEmpty ? nil : rules.check(checkInput) }
                 .onChange(of: checkInput) { checked = nil }
+                // A reload (a site added, a removal applied) answers the same question again.
+                .onChange(of: rules) { _, rules in if checked != nil { checked = rules.check(checkInput) } }
             if let checked {
                 HStack {
                     Text(checked.message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
