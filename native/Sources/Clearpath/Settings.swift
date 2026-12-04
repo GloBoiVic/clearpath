@@ -21,6 +21,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         func item<Content: View>(_ label: String, _ symbol: String, _ view: Content) -> NSTabViewItem {
             let controller = NSHostingController(rootView: view.frame(width: 520))
             controller.sizingOptions = .preferredContentSize
+            // The tab controller shows the selected tab's title as the window's.
+            controller.title = label
             let item = NSTabViewItem(viewController: controller)
             item.label = label
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -32,7 +34,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         tabs.addTabViewItem(item("Browsers", "safari", BrowserSettings(protection: protection).frame(height: 440)))
         tabs.addTabViewItem(item(PartnerCopy.bundled?[.partners] ?? "Partners", "person.2",
                                  PartnerSettingsView(model: partners, finishPartnerSetup: finishPartnerSetup)
-                                    .frame(height: 400)))
+                                    .frame(height: 480)))
         window = SettingsWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.toolbarStyle = .preference
