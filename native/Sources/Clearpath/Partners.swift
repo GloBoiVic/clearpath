@@ -532,7 +532,7 @@ struct PairingFields: View {
             }
         }
         Button(copy[.connect]) { Task { await model.pair() } }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .disabled(model.busy || model.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }

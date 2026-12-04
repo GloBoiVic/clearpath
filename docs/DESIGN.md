@@ -77,7 +77,7 @@ Use the system font throughout. Give the protection headline semibold weight at 
 
 ### Spacing and shape
 
-Use the spacing scale in the front matter. Use 8 pt between a symbol and its label, 12 pt between groups and 16 pt side insets. Status and navigation rows are about 32 pt tall. Inset groups have 10 pt corners. Glass buttons and surfaces take the system's shapes: capsule buttons and corners concentric with their window, not fixed radii.
+Use the spacing scale in the front matter. Use 8 pt between a symbol and its label, 12 pt between groups and 16 pt side insets. Status and navigation rows are about 32 pt tall. Inset groups have 10 pt corners. Glass buttons and surfaces take the system's shapes: capsule buttons and corners concentric with their window, not fixed radii. The menu-bar panel is the exception: it is its own borderless window, so its glass sets the shape, with 16 pt corners.
 
 ## App icon
 
@@ -150,7 +150,7 @@ A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Bl
 
 ## Setup assistant
 
-First run uses a short assistant: one fixed-size window, about 560 pt wide, with no scrolling. The top shows **Set up Clearpath** and the step, such as **Step 2 of 5**, counting only the steps this run shows. A glass bar at the bottom holds **Back** and the step's next action. The steps are **Install**, **Browsers**, **Sites**, **Partners** and **Done**. The assistant skips steps that are already done, for example after an update, so it can open straight on **Done**.
+First run uses a short assistant: one fixed-size window, about 560 pt wide, with no scrolling. The top shows **Set up Clearpath** and the step, such as **Step 2 of 5**, counting only the steps this run shows. At the bottom, **Back** and the step's next action are glass buttons grouped in one glass container, with no bar behind them, so glass never sits on glass. The steps are **Install**, **Browsers**, **Sites**, **Partners** and **Done**. The assistant skips steps that are already done, for example after an update, so it can open straight on **Done**.
 
 **Install.** Skipped when Clearpath already runs from Applications and open at login is on. Outside Applications it says Clearpath runs from Applications and opens at login, and that no administrator password is needed, with **Move to Applications**. After the move, Clearpath reopens from Applications, turns on open at login and goes to **Browsers**. When macOS needs approval for open at login, the step shows **Open Login Items Settings** instead. Running from Applications with open at login off, the step shows **Turn on open at login**. When the item in Applications is an older Clearpath, the step says so and asks the user to quit it and move it to the Trash, then try again. The other install states keep their meaning: a copy already in Applications offers **Open Clearpath in Applications**, an item there that isn't Clearpath is named as a different item to move first, and a build that can't be verified is refused with the advice to build a fresh copy.
 
