@@ -25,6 +25,15 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
 PENDING = "SELECT id FROM requests WHERE outcome = 'pending'"
 # The partner_changes address of a removal. No partner address is empty.
 REMOVAL = ""
+# Seconds a hold lasts after the service stops refusing, so the brief gaps between someone's
+# reopened connections don't end it.
+QUIET = 60
+# How often, in seconds on the decision clock, the running service records that it is running.
+ALIVE = 30
+# Seconds the running service may go unseen before it counts as stopped: a frozen process or a
+# suspended VM. Its loop looks every half second, and a single shorter pause mostly delays answers,
+# since connections wait for it.
+GAP = 10
 
 
 class SamePartner(Exception):
@@ -40,15 +49,6 @@ def held_by_other(db, role, email):
         f"SELECT email FROM partner_changes WHERE role = ? AND request_id IN ({PENDING})", (other,)
     ).fetchall()
     return any(row[0] != REMOVAL and row[0].casefold() == email.casefold() for row in rows)
-# Seconds a hold lasts after the service stops refusing, so the brief gaps between someone's
-# reopened connections don't end it.
-QUIET = 60
-# How often, in seconds on the decision clock, the running service records that it is running.
-ALIVE = 30
-# Seconds the running service may go unseen before it counts as stopped: a frozen process or a
-# suspended VM. Its loop looks every half second, and a single shorter pause mostly delays answers,
-# since connections wait for it.
-GAP = 10
 
 
 def message(address, subject, content):

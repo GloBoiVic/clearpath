@@ -156,6 +156,14 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(self.invite("backup", "new", revision + 1), 422)
         self.assertEqual(self.invite("backup", "third", revision + 1), 201)
 
+    def test_a_primary_invitation_cannot_take_the_backups_address_and_stale_screens_still_conflict(self):
+        self.assertEqual(self.invite("backup", "backup"), 201)
+        # A stale revision is a conflict first, whatever the address.
+        self.assertEqual(self.invite("primary", "backup", revision=5), 409)
+        self.assertEqual(self.invite("primary", "backup"), 422)
+        self.assertEqual(self.slots()["primary"]["status"], "empty")
+        self.assertEqual(self.invite("primary", "primary"), 201)
+
     def test_pending_invitation_stays_freely_correctable_after_setup(self):
         self.assertEqual(self.invite("primary", "first"), 201)
         self.assertEqual(self.finish(True), 409)
