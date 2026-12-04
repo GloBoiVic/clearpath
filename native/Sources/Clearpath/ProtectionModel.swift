@@ -69,6 +69,20 @@ final class ProtectionModel: ObservableObject {
         monitor?.requestPermission(browser)
     }
 
+    /// Opens an installed browser, so macOS asks for permission while the user is setting up.
+    /// Returns false when macOS can't find or open it.
+    func open(_ browser: Browser) async -> Bool {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleIdentifier) else {
+            return false
+        }
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func openAutomationSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
             NSWorkspace.shared.open(url)

@@ -26,4 +26,10 @@ struct UninstallConfirmation {
         let remaining = (deadline - now).components
         return Int(remaining.seconds) + (remaining.attoseconds > 0 ? 1 : 0)
     }
+
+    /// The countdown shows in the button: "Uninstall now (42 s)" until it finishes.
+    func buttonTitle(at now: ContinuousClock.Instant) -> String {
+        guard let seconds = secondsRemaining(at: now), seconds > 0 else { return "Uninstall now" }
+        return "Uninstall now (\(seconds) s)"
+    }
 }

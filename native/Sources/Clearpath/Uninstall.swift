@@ -17,7 +17,7 @@ struct UninstallView: View {
 
     var body: some View {
         Form {
-            Section("Uninstall now") {
+            Section("Leave Clearpath") {
                 Text("Clearpath will stop opening at login, delete your block list and removal requests, reset its Automation permissions and move the app to the Trash.")
                 if paired {
                     Text(Uninstaller.pairedLine)
@@ -32,14 +32,13 @@ struct UninstallView: View {
 
                 TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                     let now = clock.now
-                    if let seconds = confirmation.secondsRemaining(at: now), seconds > 0 {
-                        Text("\(seconds) seconds remaining").monospacedDigit().foregroundStyle(.secondary)
-                    }
                     if running {
                         ProgressView("Uninstalling Clearpath…")
                     } else {
-                        Button("Uninstall now", role: .destructive, action: uninstall)
-                            .disabled(!confirmation.allowsAuthorization(at: now))
+                        Button(role: .destructive, action: uninstall) {
+                            Text(confirmation.buttonTitle(at: now)).monospacedDigit()
+                        }
+                        .disabled(!confirmation.allowsAuthorization(at: now))
                     }
                 }
             }

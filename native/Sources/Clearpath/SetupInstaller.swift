@@ -11,6 +11,8 @@ enum SetupInstaller {
 
     enum Location: Equatable {
         case installHere, copyToApplications, reopenInstalledCopy, conflict, unverified
+        /// Another build of Clearpath is in Applications, such as the one an update replaces.
+        case olderCopy
     }
 
     static var runningFromApplications: Bool {
@@ -23,7 +25,8 @@ enum SetupInstaller {
         if lstat(destination.path, &info) == -1 {
             return errno == ENOENT && !runningFromApplications ? .copyToApplications : .unverified
         }
-        guard info.st_mode & S_IFMT == S_IFDIR, verifies(destination, hash: hash) else { return .conflict }
+        guard info.st_mode & S_IFMT == S_IFDIR else { return .conflict }
+        guard verifies(destination, hash: hash) else { return isClearpath(destination) ? .olderCopy : .conflict }
         return runningFromApplications ? .installHere : .reopenInstalledCopy
     }
 
@@ -46,6 +49,14 @@ enum SetupInstaller {
         NSApp.terminate(nil)
     }
 
+    /// Registers Clearpath to open at login if it isn't yet. Returns false when macOS refused.
+    @MainActor
+    static func registerLoginItem() -> Bool {
+        let service = loginItem
+        guard service.status == .notRegistered || service.status == .notFound else { return true }
+        do { try service.register(); return true } catch { return false }
+    }
+
     /// Copies this app into Applications as the signed-in user, then checks the copy is this exact build.
     /// Returns a sentence for the user when it couldn't.
     static func copyToApplications() -> String? {
@@ -61,6 +72,13 @@ enum SetupInstaller {
             return "The copy in Applications didn’t match this app. Move it to the Trash and try again."
         }
         return nil
+    }
+
+    /// Whether an app bundle says it is Clearpath. Used only to choose what setup says about it:
+    /// nothing is copied over it or opened.
+    private static func isClearpath(_ url: URL) -> Bool {
+        guard let identifier = Bundle.main.bundleIdentifier else { return false }
+        return Bundle(url: url)?.bundleIdentifier == identifier
     }
 
     private static var runningCodeHash: String? {

@@ -385,7 +385,7 @@ Pairing needs a Clearpath built from the same commit you installed on the servic
    - The same version: Clearpath is up to date. Go on to [Pair](#pair).
    - A lower version, plain **0.2** (every build before versions were numbered) or **0.2.0** (a build that couldn't be numbered): update it first, below.
    - A higher version: the installed app was built from a later commit than the service, for example a newer `main` or a branch. It may expect service features this service doesn't have yet. Either update the service to that later commit first (docs/RUNBOOK.md → Update), or replace the app with the build you just made, below. Going back to an older app is safe only while the block list's format is unchanged, which it has been since the partner feature; a release that changes it says so.
-   - No Clearpath in Applications: open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window.
+   - No Clearpath in Applications: open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup assistant.
 
 ### Update an installed Clearpath
 
@@ -395,9 +395,9 @@ Your own blocks and, once paired, the pairing live in `~/Library/Application Sup
 
 1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. Once you're paired and a partner has accepted, quitting emails your partners **Clearpath was quit**, so tell them beforehand that you're updating. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
 2. In Applications, move the old **Clearpath** to the Trash. If you drag the new app in while the old one is still there, or still running, macOS refuses it.
-3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup window. Clearpath reopens from Applications.
+3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup assistant. Clearpath reopens from Applications, and the assistant shows only what still needs something, then **Done**. If it says **An older Clearpath is in Applications**, quit the old one, move it to the Trash and click **Try again**.
 4. A build you made yourself isn't notarized, so macOS may refuse to open it the first time. Right after opening the build you just made, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** beside the line about Clearpath, then confirm. Only do this for the Clearpath you built from `artifacts/`, never for an app you don't recognise.
-5. Check that **Version** in Get Info is the new one, and that **Blocked sites** still lists your own blocks.
+5. Check that **Version** in **Settings → General** is the new one, and that **Blocked sites** still lists your own blocks.
 
 ### Pair
 
@@ -411,7 +411,7 @@ Your own blocks and, once paired, the pairing live in `~/Library/Application Sup
 3. In Clearpath on your Mac, open **Partners**, paste the code and click **Connect**.
 4. Clear the line from the SSH window: run `clear`, then close the window.
 
-**What success looks like.** The window is titled **Partner settings**, and the **Pairing code** field is gone for good. It has a **Primary partner** and a **Backup partner** section. Each shows **No invitation**, an empty **Email** field and a greyed-out **Send invitation**, which turns on once you type an address. The backup section says **A backup partner is strongly recommended.** There is no **Partner email isn’t going out** warning and no **Partner service unavailable**.
+**What success looks like.** **Settings → Partners** no longer shows the **Pairing code** field, for good. It has a **Primary partner** and a **Backup partner** row. Each says **Not set** with **Invite…**, which opens a sheet with an **Email** field and **Send invitation**. The backup row says **A backup partner is strongly recommended.** There is no **Partner email isn’t going out** warning and no **Partner service unavailable**.
 
 If it doesn't look like that:
 
