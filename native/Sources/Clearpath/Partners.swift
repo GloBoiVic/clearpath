@@ -313,7 +313,12 @@ struct PartnerRow: View {
                 if let address = slot.email {
                     Text(address).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-                Label(copy[statusKey], systemImage: statusSymbol).foregroundStyle(.secondary)
+                Label {
+                    Text(copy[statusKey]).foregroundStyle(.secondary)
+                } icon: {
+                    // Color goes on the symbol; the words keep the label color.
+                    Image(systemName: statusSymbol).foregroundStyle(statusColor)
+                }
                 if let change = slot.change {
                     Label(copy[changeKey(change)], systemImage: change.outcome == .pending ? "clock" : "xmark.circle")
                         .foregroundStyle(.secondary)
@@ -364,6 +369,14 @@ struct PartnerRow: View {
         case .invite: return .inviteAction
         case .replace: return .replaceAction
         case .change: return .changeAction
+        }
+    }
+
+    private var statusColor: Color {
+        switch slot.status {
+        case .accepted: return .green
+        case .expired: return .orange
+        case .empty, .pending: return .secondary
         }
     }
 
@@ -531,8 +544,11 @@ struct Unavailable: View {
     let copy: PartnerCopy
 
     var body: some View {
-        Label(copy[.unavailableTitle], systemImage: "exclamationmark.triangle")
-            .symbolRenderingMode(.multicolor)
+        Label {
+            Text(copy[.unavailableTitle])
+        } icon: {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+        }
         Text(copy[reason]).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Button(copy[.refresh]) { Task { await model.refresh() } }
     }
