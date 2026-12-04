@@ -76,41 +76,47 @@ def split(text):
     return [line for line in body.split("\n") if line], None
 
 
+def require(condition, detail=""):
+    """Like assert, but holds when Python runs with -O."""
+    if not condition:
+        raise AssertionError(detail)
+
+
 def check(message):
     message = parts(message)
-    assert message.get_content_type() == "multipart/alternative", message.get_content_type()
+    require(message.get_content_type() == "multipart/alternative", message.get_content_type())
     text_part, related = message.get_payload()
-    assert text_part.get_content_type() == "text/plain"
-    assert related.get_content_type() == "multipart/related" and related.get_param("type") == "text/html"
+    require(text_part.get_content_type() == "text/plain")
+    require(related.get_content_type() == "multipart/related" and related.get_param("type") == "text/html")
     html_part, image = related.get_payload()
-    assert html_part.get_content_type() == "text/html"
-    assert image.get_content_type() == "image/png" and image.get_content_disposition() == "inline"
-    assert image.get_content() == ICON
+    require(html_part.get_content_type() == "text/html")
+    require(image.get_content_type() == "image/png" and image.get_content_disposition() == "inline")
+    require(image.get_content() == ICON)
 
     lines, link = split(text_part.get_content())
     elements = Elements()
     elements.feed(html_part.get_content())
     elements.close()
-    assert "".join(elements.title) == message["Subject"] == "".join(elements.heading), message["Subject"]
-    assert elements.paragraphs == lines, (elements.paragraphs, lines)
+    require("".join(elements.title) == message["Subject"] == "".join(elements.heading), message["Subject"])
+    require(elements.paragraphs == lines, (elements.paragraphs, lines))
     # The icon is the only image, and it is inside the email.
-    assert elements.sources == ["cid:" + image["Content-ID"].strip("<>")], elements.sources
+    require(elements.sources == ["cid:" + image["Content-ID"].strip("<>")], elements.sources)
     if link is None:
-        assert elements.links == [], elements.links
+        require(elements.links == [], elements.links)
     else:
         route = urlsplit(link).path
         label = LABELS["/invite/"] if "/invite/" in route else LABELS["/" + route.rsplit("/", 1)[-1]]
-        assert elements.links == [[link, label]], (elements.links, link)
+        require(elements.links == [[link, label]], (elements.links, link))
     # Nothing remote: the only address anywhere in the HTML is the link itself, unchanged, and the
     # icon is the only thing it loads.
     source = html_part.get_content()
-    assert all(value == link for name, value in elements.attributes if name == "href"), elements.attributes
-    assert all(value in elements.sources for name, value in elements.attributes if name == "src")
-    assert not any(name in LOADS for name, _ in elements.attributes), elements.attributes
-    assert not any(tag in ("link", "script", "iframe", "object", "embed", "video", "audio", "source", "base")
-                   for tag in elements.tags), elements.tags
+    require(all(value == link for name, value in elements.attributes if name == "href"), elements.attributes)
+    require(all(value in elements.sources for name, value in elements.attributes if name == "src"))
+    require(not any(name in LOADS for name, _ in elements.attributes), elements.attributes)
+    require(not any(tag in ("link", "script", "iframe", "object", "embed", "video", "audio", "source", "base")
+                     for tag in elements.tags), elements.tags)
     rest = source.replace(escape(link), "") if link else source
-    assert not REMOTE.search(rest), REMOTE.findall(rest)
+    require(not REMOTE.search(rest), REMOTE.findall(rest))
 
 
 def plain(message):
