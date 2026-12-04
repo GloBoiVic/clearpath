@@ -13,6 +13,7 @@ from urllib.parse import urlencode, urlsplit
 
 from clearpath.decisions import publish_batch
 from clearpath.partners import Pairing, PairingServer
+from fixtures.partner_mail import plain
 
 
 DAY = 24 * 60 * 60
@@ -61,7 +62,7 @@ class CheckInTests(unittest.TestCase):
         for path in self.mail.glob("*.eml"):
             mail = self.message(path)
             if mail["To"] == role + "@example.test":
-                link = urlsplit(mail.get_content().strip().splitlines()[-1])
+                link = urlsplit(plain(mail).strip().splitlines()[-1])
                 self.assertEqual(self.request(link.path, {"token": link.fragment}, owner=False, form=True)[0], 200)
                 return
         self.fail("The invitation did not reach the mail sink.")
@@ -114,7 +115,7 @@ class CheckInTests(unittest.TestCase):
             alerts = self.alerts()
             self.assertCountEqual([mail["To"] for mail in alerts], ["primary@example.test", "backup@example.test"])
             for mail in alerts:
-                content = mail.get_content()
+                content = plain(mail)
                 self.assertIn("hasn't checked in for 24 hours", content)
                 self.assertIn("may simply be off", content)
                 self.assertIn("check in with", content)
@@ -201,7 +202,7 @@ class CheckInTests(unittest.TestCase):
         self.assertCountEqual([mail["To"] for mail in alerts], ["primary@example.test", "backup@example.test"])
         for mail in alerts:
             self.assertEqual(mail["Subject"], "Clearpath protection is incomplete")
-            content = mail.get_content()
+            content = plain(mail)
             self.assertIn("incomplete protection on this Mac for 24 hours", content)
             self.assertIn("a browser's permission is off", content)
             self.assertNotIn("Safari", content)
@@ -278,14 +279,14 @@ class CheckInTests(unittest.TestCase):
         notes = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath weekly note"]
         self.assertCountEqual([mail["To"] for mail in notes], ["primary@example.test", "backup@example.test"])
         for mail in notes:
-            self.assertEqual(mail.get_content().strip(), "Clearpath checked in this week.")
+            self.assertEqual(plain(mail).strip(), "Clearpath checked in this week.")
 
         # A week with no check-in says so, alongside the missed-check-in alert.
         self.now += 7 * DAY
         self.assertEqual(self.kinds(), ["Clearpath hasn't checked in"] * 2 + ["Clearpath protection is incomplete"] * 2
                          + ["Clearpath weekly note"] * 4)
         missed = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath weekly note"
-                  and mail.get_content().strip() == "Clearpath didn't check in this week."]
+                  and plain(mail).strip() == "Clearpath didn't check in this week."]
         self.assertCountEqual([mail["To"] for mail in missed], ["primary@example.test", "backup@example.test"])
 
     def test_weekly_note_needs_an_accepted_partner_and_one_note_covers_a_stopped_service(self):
@@ -303,7 +304,7 @@ class CheckInTests(unittest.TestCase):
         self.now += 3 * 7 * DAY
         self.start(automatic=False)
         notes = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath weekly note"]
-        self.assertEqual([mail.get_content().strip() for mail in notes], ["Clearpath didn't check in this week."])
+        self.assertEqual([plain(mail).strip() for mail in notes], ["Clearpath didn't check in this week."])
         self.now += 7 * DAY - 1
         self.assertEqual(len([m for m in self.alerts() if m["Subject"] == "Clearpath weekly note"]), 1)
         self.now += 1
@@ -371,8 +372,8 @@ class CheckInTests(unittest.TestCase):
         self.assertCountEqual([mail["To"] for mail in notices], ["primary@example.test", "backup@example.test"])
         for mail in notices:
             self.assertEqual(mail["Subject"], "Clearpath was removed")
-            content = mail.get_content()
-            self.assertIn("Clearpath was removed from this Mac", content)
+            content = plain(mail)
+            self.assertTrue(content.startswith("It no longer blocks sites on this Mac."), content)
             self.assertIn("check in with the person you support", content)
         # A repeated notice tells nobody again.
         self.assertEqual(self.uninstall(), 204)
@@ -431,7 +432,7 @@ class CheckInTests(unittest.TestCase):
         slots = json.loads(self.request("/partners")[1])
         self.assertEqual(self.request("/partners/primary/change", {
             "email": "next@example.test", "revision": slots["primary"]["revision"]})[0], 201)
-        links = [urlsplit(self.message(path).get_content().strip().splitlines()[-1])
+        links = [urlsplit(plain(self.message(path)).strip().splitlines()[-1])
                  for path in self.mail.glob("*/*.eml") if not path.parent.name.startswith("check-in-")]
         self.assertEqual(len(links), 4)
 
@@ -502,8 +503,8 @@ class CheckInTests(unittest.TestCase):
         self.assertCountEqual([mail["To"] for mail in notices], ["primary@example.test", "backup@example.test"])
         for mail in notices:
             self.assertEqual(mail["Subject"], "Clearpath was quit")
-            content = mail.get_content()
-            self.assertIn("It normally opens again at the next login.", content)
+            content = plain(mail)
+            self.assertTrue(content.startswith("It normally opens again at the next login."), content)
             self.assertIn("check in with the person you support", content)
         # A repeat before the next check-in, such as a replay, tells nobody again.
         self.assertEqual(self.quit(), 204)

@@ -3,6 +3,7 @@
 from contextlib import closing
 from email.message import EmailMessage
 import hashlib
+from html import escape
 import ipaddress
 import json
 import re
@@ -51,18 +52,70 @@ def held_by_other(db, role, email):
     return any(row[0] != REMOVAL and row[0].casefold() == email.casefold() for row in rows)
 
 
-def message(address, subject, content):
+# The app icon travels inside each email, so opening one loads nothing from a server.
+ICON = Path(__file__).with_name("partner-icon.png").read_bytes()
+ICON_ID = "partner-icon@clearpath.invalid"
+# The button takes the partner pages' accent (partner-pages.css). The background and the text keep
+# the mail app's own colors, so they fill its whole window in light and dark.
+LIGHT = {"accent": "#005CC5", "on_accent": "#FFFFFF"}
+DARK = {"accent": "#77B7FF", "on_accent": "#19191B"}
+
+
+def message(address, subject, content, link=None, label=None):
+    """A partner email: the plain text, then the link on its own line. Mail apps that can show
+    HTML show the same words styled like the partner pages, with the link as a button."""
+    if (link is None) != (label is None):
+        raise ValueError("A link needs a button label, and a label needs a link.")
     result = EmailMessage()
     result["From"] = "clearpath@example.test"
     result["To"] = address
     result["Subject"] = subject
-    result.set_content(content, cte="8bit")
+    result.set_content(content if link is None else f"{content}\n\n{link}", cte="8bit")
+    result.add_alternative(styled(subject, content, link, label), subtype="html", cte="quoted-printable")
+    related = result.get_payload()[1]
+    related.add_related(ICON, "image", "png", cid=f"<{ICON_ID}>", disposition="inline", filename="clearpath.png")
+    related.set_param("type", "text/html")
     return result
+
+
+def styled(subject, content, link, label):
+    """The HTML version, as docs/DESIGN.md describes it. Every value is escaped."""
+    light, dark, h = LIGHT, DARK, escape
+    lines = "".join(f'<p style="margin:0 0 16px">{h(line)}</p>\n' for line in content.split("\n") if line)
+    button = "" if link is None else (
+        f'<a class="cp-button" href="{h(link)}" style="display:block;margin-top:24px;padding:12px 16px;'
+        f'border-radius:12px;background:{light["accent"]};color:{light["on_accent"]};font-weight:600;'
+        f'text-align:center;text-decoration:none">{h(label)}</a>\n')
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{h(subject)}</title>
+<style>
+@media (prefers-color-scheme: dark) {{
+  .cp-button {{ background: {dark["accent"]} !important; color: {dark["on_accent"]} !important; }}
+}}
+</style>
+</head>
+<body style="margin:0;padding:0">
+<div style="font:17px/1.45 system-ui, -apple-system, sans-serif;-webkit-text-size-adjust:100%">
+<div style="max-width:32rem;margin:0 auto;padding:24px 16px 48px">
+<div style="margin:0 0 24px"><img src="cid:{ICON_ID}" width="48" height="48" alt="Clearpath"
+style="display:block;width:48px;height:48px;max-width:48px;border:0"></div>
+<h1 style="margin:0 0 12px;font-size:28px;line-height:1.2;font-weight:700">{h(subject)}</h1>
+{lines}{button}</div>
+</div>
+</body>
+</html>
+"""
 
 
 def invitation(role, address, link):
     invited = COPY["invited"].format(role=role)
-    return message(address, COPY["title"], f"{invited}. {COPY['email']}\n\n{link}")
+    return message(address, COPY["title"], f"{invited}. {COPY['email']}", link, COPY["review"])
 
 
 def publish_batch(batch, messages):
@@ -380,8 +433,8 @@ class Decisions:
                 f"Clearpath received a request to unblock {domain}.\n"
                 "The selected block covers the domain and its subdomains.\n"
                 "Open the link to confirm your decision within seven days. "
-                "If nobody responds, Clearpath will apply the request.\n\n"
-                f"{origin}/decision#{token}"))
+                "If nobody responds, Clearpath will apply the request.",
+                f"{origin}/decision#{token}", COPY["pages"]["siteRemoval"]))
         return True
 
     def restart_windows(self, db):
@@ -455,7 +508,7 @@ class Decisions:
                 text = copy["request"].format(role=role, current=current[0], email=email)
             # The accepted partners decide. With none, the request waits seven days.
             self.open(db, request_id, "partner-change", "", lambda address, token: message(
-                address, copy["subject"], text + f"\n\n{origin}/{page}#{token}"))
+                address, copy["subject"], text, f"{origin}/{page}#{token}", copy["page"]))
             db.execute("INSERT INTO partner_changes VALUES (?, ?, ?, ?, ?)",
                        (request_id, role, revision, current[0], email))
         return True

@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from clearpath.decisions import COPY
 from clearpath.partners import Pairing, PairingServer
+from fixtures.partner_mail import plain
 
 PAGES = COPY["pages"]
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,7 +67,7 @@ class PartnerPages(unittest.TestCase):
         message = next(email.message_from_bytes(path.read_bytes())
                        for path in self.state.joinpath("mail").glob("*.eml")
                        if role + "@example.test" in path.read_text(errors="replace"))
-        return urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1])
+        return urlsplit(plain(message).strip().splitlines()[-1])
 
     def test_the_stylesheet_and_icon_are_the_bundled_files(self):
         status, headers, css = self.request("GET", "/style.css")
@@ -119,7 +120,7 @@ class PartnerPages(unittest.TestCase):
     def site_removal_token(self, request_id):
         self.request("POST", "/requests/site-removal", {"id": request_id, "domain": "blocked.example"}, owner=True)
         message = email.message_from_bytes(next(self.state.joinpath("mail", request_id).glob("*.eml")).read_bytes())
-        return urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1]).fragment
+        return urlsplit(plain(message).strip().splitlines()[-1]).fragment
 
     def test_site_removal_results_say_what_happens_next(self):
         link = self.invite("backup")

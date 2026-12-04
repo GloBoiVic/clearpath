@@ -22,7 +22,7 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from .check_ins import CheckIns
-from .decisions import (COPY, LIFETIME, REMOVAL, Decisions, SamePartner, TOKEN, digest, held_by_other, invitation,
+from .decisions import (COPY, ICON, LIFETIME, REMOVAL, Decisions, SamePartner, TOKEN, digest, held_by_other, invitation,
                         valid_domain, valid_id)
 from .mail import ConfigError, Sender, address, load_config, queued
 
@@ -42,9 +42,8 @@ document.querySelector("button").disabled = !/^[A-Za-z0-9_-]{43}$/.test(token);
 """
 
 
-# The partner pages' one stylesheet and the app icon, served from the service itself.
+# The partner pages' one stylesheet and the app icon (the one the emails carry), served from the service itself.
 STYLESHEET = Path(__file__).with_name("partner-pages.css").read_bytes()
-ICON = Path(__file__).with_name("partner-icon.png").read_bytes()
 PAGES = COPY["pages"]
 
 
