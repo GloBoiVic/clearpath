@@ -205,7 +205,10 @@ struct BlockSiteView: View {
                 .disabled(model.busy || domain.isEmpty)
                 if let message = model.addMessage { Text(message).textSelection(.enabled) }
             } footer: {
+                // A grouped form centres or trails a long footer otherwise.
                 Text("A block covers the domain and its subdomains. To add a list, paste one site per line. Removing a block later takes 7 days or a partner’s approval.")
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section("Mixed sites") {
                 shortcut("Reddit", domain: "reddit.com")
