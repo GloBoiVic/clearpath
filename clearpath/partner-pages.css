@@ -31,6 +31,7 @@ h1 { font-size: 28px; line-height: 1.2; font-weight: 700; margin: 0 0 12px; }
 p { margin: 0 0 16px; }
 .note { color: var(--secondary); }
 form { margin: 24px 0 0; }
+[hidden] { display: none; }
 button {
   display: block;
   width: 100%;

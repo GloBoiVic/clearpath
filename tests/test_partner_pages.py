@@ -155,6 +155,9 @@ class PartnerPages(unittest.TestCase):
             self.assertEqual(re.search(r"<p[\s>]", html).start(), html.index("<p>Checking your decision link…</p>"))
         _, _, script = self.page("GET", "/decision.js")
         self.assertIn("show(" + json.dumps(PAGES["gone"]) + ")", script)
+        # A used link hides the answer buttons and the final-answer line.
+        self.assertIn("form.hidden = true;", script)
+        self.assertIn("final.hidden = true;", script)
 
     def test_the_icon_carries_no_metadata(self):
         icon = (ROOT / "clearpath/partner-icon.png").read_bytes()

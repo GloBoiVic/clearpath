@@ -52,6 +52,7 @@ const description = document.querySelector("p");
 const form = document.querySelector("form");
 const input = document.querySelector("input");
 const buttons = document.querySelectorAll("button");
+const final = document.querySelector("p.note");
 let preview = 0;
 
 function showRequest() {
@@ -60,10 +61,18 @@ function showRequest() {
     history.replaceState(null, "", location.pathname);
     input.value = "";
     buttons.forEach(button => { button.disabled = true; });
+    form.hidden = false;
+    final.hidden = false;
     const show = text => {
         if (current === preview) description.textContent = text;
     };
-    const unavailable = () => show(GONE);
+    // A link that no longer works offers no answer to give.
+    const unavailable = () => {
+        if (current !== preview) return;
+        form.hidden = true;
+        final.hidden = true;
+        show(GONE);
+    };
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
         unavailable();
         return;
