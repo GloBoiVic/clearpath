@@ -71,7 +71,8 @@ enum StillBlocked: Equatable {
 /// The answer to Check a site. Only the domain typed and the rules that cover it are shown.
 enum SiteCheck: Equatable {
     case invalid
-    /// `still` is what keeps blocking the site if `rule` is removed: removing it alone doesn't unblock it.
+    /// `still` is what keeps blocking the site if `rule` is removed. Then no removal is offered: one that
+    /// unblocks nothing would be a false promise, and the adult list is never changed to make it work.
     case custom(String, rule: String, still: StillBlocked? = nil)
     case excepted(String, rule: String)
     case adult(String, rule: String)
@@ -84,9 +85,9 @@ enum SiteCheck: Equatable {
             let answer = name == rule ? "\(name) is one of your sites." : "\(name) is blocked by \(rule), one of your sites."
             switch still {
             case nil: return answer
-            case .adult(let adult) where adult == name: return "\(answer) It’s also on the adult list."
-            case .adult(let adult): return "\(answer) It’s also blocked by \(adult) on the adult list."
-            case .custom(let other): return "\(answer) It’s also blocked by \(other), another of your sites."
+            case .adult(let adult) where adult == name: return "\(answer) It’s also on the adult list, so it stays blocked."
+            case .adult(let adult): return "\(answer) It’s also blocked by \(adult) on the adult list, so it stays blocked."
+            case .custom(let other): return "\(answer) It’s also blocked by \(other), another of your sites. Remove that first."
             }
         case .excepted(let name, let rule):
             return name == rule ? "\(name) is an exception to the adult list, so it isn’t blocked."
@@ -100,7 +101,8 @@ enum SiteCheck: Equatable {
     /// The one rule a removal request from this answer names, with its list.
     var removal: RemovalTarget? {
         switch self {
-        case .custom(_, let rule, _): return RemovalTarget(domain: rule, rule: .custom)
+        case .custom(_, let rule, nil): return RemovalTarget(domain: rule, rule: .custom)
+        case .custom: return nil
         case .adult(_, let rule): return RemovalTarget(domain: rule, rule: .adult)
         case .invalid, .excepted, .notBlocked: return nil
         }
@@ -114,22 +116,12 @@ enum RemovalConfirmation {
 
     static func title(_ domain: String) -> String { "Request removal of \(domain)?" }
 
-    /// With `still`, removing the rule doesn't unblock the site, so the line says what still blocks it.
-    /// `checked` names the site when it isn't the rule being removed.
-    static func message(_ partners: Partners, still: StillBlocked? = nil, checked: String? = nil) -> String {
-        let outcome = still == nil ? "unblocked" : "removed from your sites"
-        let next: String
+    static func message(_ partners: Partners) -> String {
         switch partners {
-        case .unpaired: next = "It’s \(outcome) in 7 days."
-        case .accepted: next = "Your partners are emailed the site’s name and decide. With no answer, it’s \(outcome) after 7 days."
-        case .noneAccepted: next = "No partner has accepted yet, so nobody is emailed. It’s \(outcome) after 7 days."
-        case .unknown: next = "If you have partners, they’re emailed the site’s name and decide. With no answer, it’s \(outcome) after 7 days."
-        }
-        let site = checked ?? "it"
-        switch still {
-        case nil: return next
-        case .adult: return "\(next) The adult list still blocks \(site)."
-        case .custom(let other): return "\(next) \(other), another of your sites, still blocks \(site)."
+        case .unpaired: return "It’s unblocked in 7 days."
+        case .accepted: return "Your partners are emailed the site’s name and decide. With no answer, it’s unblocked after 7 days."
+        case .noneAccepted: return "No partner has accepted yet, so nobody is emailed. It’s unblocked after 7 days."
+        case .unknown: return "If you have partners, they’re emailed the site’s name and decide. With no answer, it’s unblocked after 7 days."
         }
     }
 
@@ -482,14 +474,9 @@ struct BlockedSitesView: View {
                             presenting: confirming) { target in
             Button("Request removal") { Task { await model.requestRemoval(target.domain, rule: target.rule) } }
             Button("Cancel", role: .cancel) {}
-        } message: { target in
+        } message: { _ in
             // The status was read again just before the dialog opened: macOS fixes its message once shown.
-            let partners = RemovalConfirmation.partners(partners.phase, current: true)
-            if case .custom(let name, _, let still)? = checked, checked?.removal == target {
-                Text(RemovalConfirmation.message(partners, still: still, checked: name == target.domain ? nil : name))
-            } else {
-                Text(RemovalConfirmation.message(partners))
-            }
+            Text(RemovalConfirmation.message(RemovalConfirmation.partners(partners.phase, current: true)))
         }
         .task {
             await refresh()
