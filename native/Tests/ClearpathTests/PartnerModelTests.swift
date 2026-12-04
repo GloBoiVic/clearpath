@@ -92,6 +92,12 @@ final class PartnerModelTests: XCTestCase {
         XCTAssertEqual(model.feedback, .invalidEmail)
         XCTAssertEqual(model.status?.slots[.backup]?.status, .empty)
 
+        let same = await model.submit(.backup, slot: try XCTUnwrap(model.status?.slots[.backup]), email: "PRIMARY@example.test", change: false)
+        XCTAssertFalse(same)
+        XCTAssertEqual(model.feedback, .samePartner)
+        XCTAssertEqual(model.status?.slots[.backup]?.status, .empty)
+        model.clearFeedback()
+
         // A slot that changed since it was shown is a conflict, and what's shown stays.
         let stale = primary
         await model.submit(.primary, slot: stale, email: "replacement@example.test", change: false)

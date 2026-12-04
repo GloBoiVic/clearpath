@@ -25,6 +25,21 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
 PENDING = "SELECT id FROM requests WHERE outcome = 'pending'"
 # The partner_changes address of a removal. No partner address is empty.
 REMOVAL = ""
+
+
+class SamePartner(Exception):
+    """One address would hold both partner slots."""
+
+
+def held_by_other(db, role, email):
+    """Whether the other slot has this address, ignoring case: invited, accepted, or the address a
+    pending change would give it."""
+    other = "backup" if role == "primary" else "primary"
+    rows = db.execute("SELECT email FROM invites WHERE role = ?", (other,)).fetchall()
+    rows += db.execute(
+        f"SELECT email FROM partner_changes WHERE role = ? AND request_id IN ({PENDING})", (other,)
+    ).fetchall()
+    return any(row[0] != REMOVAL and row[0].casefold() == email.casefold() for row in rows)
 # Seconds a hold lasts after the service stops refusing, so the brief gaps between someone's
 # reopened connections don't end it.
 QUIET = 60
@@ -429,6 +444,8 @@ class Decisions:
             ).fetchone()
             if current is None or self.change_open(db):
                 return False
+            if email != REMOVAL and held_by_other(db, role, email):
+                raise SamePartner
             request_id = str(uuid4())
             if email == REMOVAL:
                 copy, page = COPY["removal"], "partner-removal"

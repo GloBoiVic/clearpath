@@ -22,7 +22,8 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from .check_ins import CheckIns
-from .decisions import COPY, LIFETIME, REMOVAL, Decisions, TOKEN, digest, invitation, valid_domain, valid_id
+from .decisions import (COPY, LIFETIME, REMOVAL, Decisions, SamePartner, TOKEN, digest, held_by_other, invitation,
+                        valid_domain, valid_id)
 from .mail import ConfigError, Sender, address, load_config, queued
 
 
@@ -232,6 +233,8 @@ class Pairing:
             elif current[3] and (email != current[2] or self.decisions.change_open(db)):
                 # Only a new partner change can redirect an approved invitation.
                 return False
+            if held_by_other(db, role, email):
+                raise SamePartner
             db.execute("""
                 INSERT INTO invites (role, email, revision, token_hash, expires_at) VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT (role) DO UPDATE SET
@@ -710,6 +713,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.advance()
             else:
                 changed = pairing.invite(role, email, revision, origin)
+        except SamePartner:
+            # One person can't hold both partner slots.
+            self.respond(HTTPStatus.UNPROCESSABLE_ENTITY)
         except ValueError:
             self.respond(HTTPStatus.BAD_REQUEST)
         except (OSError, sqlite3.Error):

@@ -36,6 +36,8 @@ final class PartnerServiceTests: XCTestCase {
         try await client.invite(.primary, email: "other@example.test", revision: primary.revision)
         await XCTAssertThrows(.conflict) { try await self.client.invite(.primary, email: "x@example.test", revision: primary.revision) }
         await XCTAssertThrows(.invalidInput) { try await self.client.invite(.backup, email: "not an address", revision: 0) }
+        // One person can't hold both partner slots, whatever the case of the address.
+        await XCTAssertThrows(.samePartner) { try await self.client.invite(.backup, email: "Other@Example.test", revision: 0) }
         let replaced = try await client.status()
         XCTAssertEqual(replaced.slots[.primary]?.email, "other@example.test")
     }
