@@ -379,11 +379,10 @@ struct SiteShortcut: View {
 
     var body: some View {
         let added = model.rules?.custom.contains(domain) == true
-        HStack {
-            VStack(alignment: .leading) {
-                Text(name)
-                Text(domain).foregroundStyle(.secondary)
-            }
+        HStack(alignment: .firstTextBaseline) {
+            // One line per site, so the setup assistant's Sites step fits its fixed window.
+            Text(name)
+            Text(domain).foregroundStyle(.secondary)
             Spacer()
             Button(added ? "Added" : "Block") { Task { await model.add(domain) } }
                 .accessibilityLabel(added ? "\(name) block added" : "Block \(name)")
