@@ -563,8 +563,9 @@ struct BlockedSitesView: View {
             TextField("Site", text: $checkInput, prompt: Text("example.com"))
                 .onSubmit { checked = checkInput.isEmpty ? nil : rules.check(checkInput) }
                 .onChange(of: checkInput) { checked = nil }
-                // A reload (a site added, a removal applied) answers the same question again.
-                .onChange(of: rules) { _, rules in if checked != nil { checked = rules.check(checkInput) } }
+                // A reload (a site added, a removal applied) answers the same question again. `initial`
+                // also covers the field coming back after an unreadable list, so no old answer shows.
+                .onChange(of: rules, initial: true) { _, rules in if checked != nil { checked = rules.check(checkInput) } }
             if let checked {
                 HStack {
                     Text(checked.message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

@@ -164,7 +164,7 @@ final class BlockedSitesTests: XCTestCase {
     func testYourSitesIsACountNeverAList() {
         XCTAssertEqual(SiteRules.yourSitesSummary(0), "No sites added yet.")
         XCTAssertEqual(SiteRules.yourSitesSummary(1), "1 site")
-        XCTAssertEqual(SiteRules.yourSitesSummary(1_234), "1,234 sites")
+        XCTAssertEqual(SiteRules.yourSitesSummary(1_234), "\(1_234.formatted()) sites")
     }
 
     func testCheckASiteOffersRemovalOfTheRuleThatBlocksIt() throws {
