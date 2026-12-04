@@ -5,7 +5,7 @@ import SwiftUI
 struct PartnerCopy {
     enum Key: String, CaseIterable {
         case primary, backup, recommendation, send, replace, refresh, empty, pending, expired, accepted, email
-        case failure, invalidEmail, conflict, changeEmail, requestChange, changeRule, changePending, changeDenied
+        case failure, invalidEmail, samePartner, conflict, changeEmail, requestChange, changeRule, changePending, changeDenied
         case requestRemoval, removalConfirm, removalDetail, removalPending, removalDenied
         case partners, soloWarning, soloAcknowledge, finish, complete
         case inviteAction, resendAction, replaceAction, changeAction, removeAction, finishPartners
@@ -193,6 +193,8 @@ final class PartnerModel: ObservableObject {
             feedback = .conflict
         } catch PartnerServiceError.invalidInput {
             feedback = .invalidEmail
+        } catch PartnerServiceError.samePartner {
+            feedback = .samePartner
         } catch is CancellationError {
             // The window that asked closed; what is shown stays until the next refresh.
         } catch {

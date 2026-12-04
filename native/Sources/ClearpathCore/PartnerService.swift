@@ -18,6 +18,8 @@ public enum PartnerServiceError: Error, Equatable, Sendable {
     case conflict
     /// The service rejected the submitted address.
     case invalidInput
+    /// The address is the other partner's: one person can't hold both partner slots.
+    case samePartner
     /// The service answered with something the app doesn't accept.
     case unavailable
     /// The service has no record of something it was sent before.
@@ -289,6 +291,7 @@ public struct PartnerClient: Sendable {
         case 400: throw PartnerServiceError.invalidInput
         case 401: throw PartnerServiceError.refused
         case 409: throw PartnerServiceError.conflict
+        case 422: throw PartnerServiceError.samePartner
         default: throw PartnerServiceError.unavailable
         }
     }

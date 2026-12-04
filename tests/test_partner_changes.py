@@ -138,6 +138,32 @@ class PartnerChanges(unittest.TestCase):
         self.now += 1
         self.assertEqual(self.removal(request_id), "timed_out")
 
+    def test_one_address_cannot_hold_both_partner_slots(self):
+        self.partner("primary", "same")
+        revision = self.slots()["backup"]["revision"]
+        sent = len(self.all_mail())
+        # The primary's address in any case is refused for the backup, and nothing is sent.
+        status = self.owner("POST", "/partners/backup", {"email": "Same@Example.TEST", "revision": revision})[0]
+        self.assertEqual(status, 422)
+        self.assertEqual(len(self.all_mail()), sent)
+        self.assertEqual(self.slots()["backup"]["status"], "empty")
+        # The other way round: a change can't make the backup's address the primary.
+        self.assertEqual(self.invite("backup", "other", revision), 201)
+        primary = self.slots()["primary"]["revision"]
+        self.assertEqual(self.change("primary", "other", primary), 422)
+        self.assertEqual(self.change("primary", "new", primary), 201)
+        # Nor can the backup take the address a pending change would give the primary.
+        self.assertEqual(self.invite("backup", "new", revision + 1), 422)
+        self.assertEqual(self.invite("backup", "third", revision + 1), 201)
+
+    def test_a_primary_invitation_cannot_take_the_backups_address_and_stale_screens_still_conflict(self):
+        self.assertEqual(self.invite("backup", "backup"), 201)
+        # A stale revision is a conflict first, whatever the address.
+        self.assertEqual(self.invite("primary", "backup", revision=5), 409)
+        self.assertEqual(self.invite("primary", "backup"), 422)
+        self.assertEqual(self.slots()["primary"]["status"], "empty")
+        self.assertEqual(self.invite("primary", "primary"), 201)
+
     def test_pending_invitation_stays_freely_correctable_after_setup(self):
         self.assertEqual(self.invite("primary", "first"), 201)
         self.assertEqual(self.finish(True), 409)

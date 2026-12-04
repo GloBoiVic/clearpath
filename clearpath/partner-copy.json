@@ -57,6 +57,7 @@
     "email": "Email",
     "failure": "Could not update invitations. Check that the pairing service is running, then refresh.",
     "invalidEmail": "Enter a valid email address.",
+    "samePartner": "Your backup partner must be someone other than your primary partner.",
     "conflict": "Your partners changed since this was shown. Check them, then try again.",
     "changeEmail": "New partner email",
     "requestChange": "Request change",
