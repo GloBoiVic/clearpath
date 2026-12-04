@@ -36,10 +36,22 @@ struct SiteRules: Equatable {
         // A pasted address checks its host, as Block a site does.
         if input.contains("://"), let host = URL(string: input)?.host { input = host }
         guard let name = try? Policy.domain(input) else { return .invalid }
-        if let rule = Self.closest(name, in: customRules) { return .custom(name, rule: rule) }
+        if let rule = Self.closest(name, in: customRules) {
+            return .custom(name, rule: rule, still: stillBlocked(name, without: rule))
+        }
         if let rule = Self.closest(name, in: allowRules) { return .excepted(name, rule: rule) }
         if let rule = Self.closest(name, in: adult) { return .adult(name, rule: rule) }
         return .notBlocked(name)
+    }
+
+    /// What would still block `name` once your rule `rule` is removed, deciding in the same order. The
+    /// adult list comes first: with no exception it blocks the site even after all your rules for it are
+    /// gone, so pointing at another of your sites would lead nowhere.
+    private func stillBlocked(_ name: String, without rule: String) -> StillBlocked? {
+        if Self.closest(name, in: allowRules) == nil, let adultRule = Self.closest(name, in: adult) {
+            return .adult(adultRule)
+        }
+        return Self.closest(name, in: customRules.subtracting([rule])).map(StillBlocked.custom)
     }
 
     /// The most specific rule that covers `name`: the name itself, then each parent domain.
@@ -53,10 +65,18 @@ struct SiteRules: Equatable {
     }
 }
 
-/// The answer to Check a site. Only the domain typed and the rule that covers it are shown.
+/// The rule that would still block a site after one of your sites' rules is removed.
+enum StillBlocked: Equatable {
+    case custom(String)
+    case adult(String)
+}
+
+/// The answer to Check a site. Only the domain typed and the rules that cover it are shown.
 enum SiteCheck: Equatable {
     case invalid
-    case custom(String, rule: String)
+    /// `still` is what keeps blocking the site if `rule` is removed. Then no removal is offered: one that
+    /// unblocks nothing would be a false promise, and the adult list is never changed to make it work.
+    case custom(String, rule: String, still: StillBlocked? = nil)
     case excepted(String, rule: String)
     case adult(String, rule: String)
     case notBlocked(String)
@@ -64,8 +84,14 @@ enum SiteCheck: Equatable {
     var message: String {
         switch self {
         case .invalid: return "Enter a domain such as example.com."
-        case .custom(let name, let rule):
-            return name == rule ? "\(name) is one of your sites." : "\(name) is blocked by \(rule), one of your sites."
+        case .custom(let name, let rule, let still):
+            let answer = name == rule ? "\(name) is one of your sites." : "\(name) is blocked by \(rule), one of your sites."
+            switch still {
+            case nil: return answer
+            case .adult(let adult) where adult == name || adult == rule: return "\(answer) It’s also on the adult list, so it stays blocked."
+            case .adult(let adult): return "\(answer) It’s also blocked by \(adult) on the adult list, so it stays blocked."
+            case .custom(let other): return "\(answer) It’s also blocked by \(other), another of your sites. Remove that first."
+            }
         case .excepted(let name, let rule):
             return name == rule ? "\(name) is an exception to the adult list, so it isn’t blocked."
                 : "\(name) is covered by the exception \(rule), so it isn’t blocked."
@@ -78,7 +104,8 @@ enum SiteCheck: Equatable {
     /// The one rule a removal request from this answer names, with its list.
     var removal: RemovalTarget? {
         switch self {
-        case .custom(_, let rule): return RemovalTarget(domain: rule, rule: .custom)
+        case .custom(_, let rule, nil): return RemovalTarget(domain: rule, rule: .custom)
+        case .custom: return nil
         case .adult(_, let rule): return RemovalTarget(domain: rule, rule: .adult)
         case .invalid, .excepted, .notBlocked: return nil
         }
