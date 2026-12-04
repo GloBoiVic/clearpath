@@ -24,16 +24,13 @@ struct Panel: View {
                 Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             // Status rows are content: an inset group on a solid background inside the glass panel.
-            VStack(alignment: .leading, spacing: 10) {
+            RowGroup {
                 ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
                     BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
                 }
                 destination("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable",
                             action: openBlockedSites)
             }
-            .padding(12)
-            .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
             Divider()
             Button(action: openBlockSite) {
                 Label("Block a site", systemImage: "plus").frame(maxWidth: .infinity)
