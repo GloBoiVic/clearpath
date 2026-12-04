@@ -226,6 +226,22 @@ final class BlockedSitesTests: XCTestCase {
                        "news.example.org is one of your sites. It’s also blocked by example.org, another of your sites. Remove that first.")
     }
 
+    func testNoRemovalPointsOnlyAtARuleThatCanBeRemoved() throws {
+        // When the adult list blocks a site even after all your rules for it are gone, the answer names the
+        // adult list rather than a broader site of yours that can't be removed either.
+        let rules = SiteRules(try Policy(data: Data(#"""
+        {"adult":["example.org"],"custom":["example.org","news.example.org"],"allow":[]}
+        """#.utf8)))
+        XCTAssertEqual(rules.check("news.example.org"),
+                       .custom("news.example.org", rule: "news.example.org", still: .adult("example.org")))
+        XCTAssertEqual(rules.check("news.example.org").message,
+                       "news.example.org is one of your sites. It’s also blocked by example.org on the adult list, so it stays blocked.")
+        XCTAssertNil(rules.check("example.org").removal)
+        // Your rule and the adult rule are the same domain, so the rule isn't named twice.
+        XCTAssertEqual(rules.check("a.example.org").message,
+                       "a.example.org is blocked by example.org, one of your sites. It’s also on the adult list, so it stays blocked.")
+    }
+
     func testCheckASiteSaysWhichRuleBlocksIt() {
         XCTAssertEqual(SiteCheck.adult("adult-site.test", rule: "adult-site.test").message,
                        "adult-site.test is on the adult list.")

@@ -44,11 +44,14 @@ struct SiteRules: Equatable {
         return .notBlocked(name)
     }
 
-    /// What would still block `name` once your rule `rule` is removed, deciding in the same order.
+    /// What would still block `name` once your rule `rule` is removed, deciding in the same order. The
+    /// adult list comes first: with no exception it blocks the site even after all your rules for it are
+    /// gone, so pointing at another of your sites would lead nowhere.
     private func stillBlocked(_ name: String, without rule: String) -> StillBlocked? {
-        if let other = Self.closest(name, in: customRules.subtracting([rule])) { return .custom(other) }
-        if Self.closest(name, in: allowRules) != nil { return nil }
-        return Self.closest(name, in: adult).map(StillBlocked.adult)
+        if Self.closest(name, in: allowRules) == nil, let adultRule = Self.closest(name, in: adult) {
+            return .adult(adultRule)
+        }
+        return Self.closest(name, in: customRules.subtracting([rule])).map(StillBlocked.custom)
     }
 
     /// The most specific rule that covers `name`: the name itself, then each parent domain.
@@ -85,7 +88,7 @@ enum SiteCheck: Equatable {
             let answer = name == rule ? "\(name) is one of your sites." : "\(name) is blocked by \(rule), one of your sites."
             switch still {
             case nil: return answer
-            case .adult(let adult) where adult == name: return "\(answer) It’s also on the adult list, so it stays blocked."
+            case .adult(let adult) where adult == name || adult == rule: return "\(answer) It’s also on the adult list, so it stays blocked."
             case .adult(let adult): return "\(answer) It’s also blocked by \(adult) on the adult list, so it stays blocked."
             case .custom(let other): return "\(answer) It’s also blocked by \(other), another of your sites. Remove that first."
             }
