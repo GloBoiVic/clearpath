@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from clearpath.partners import Pairing, PairingServer
 from fixtures.mail_sink import accept_all
+from fixtures.partner_mail import plain
 
 WEEK = 7 * 24 * 60 * 60
 
@@ -86,7 +87,7 @@ class PartnerChanges(unittest.TestCase):
         found = []
         for message in self.all_mail():
             if message["To"] == address and message["Subject"] == subject:
-                found.append(urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1]))
+                found.append(urlsplit(plain(message).strip().splitlines()[-1]))
         return found
 
     def link(self, name, subject):
@@ -200,7 +201,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(old_change.path, "/partner-change")
         content = next(m for m in self.all_mail() if m["Subject"] == "Clearpath partner change request")
         self.assertIn("replace the primary partner old@example.test with new@example.test",
-                      content.get_payload(decode=True).decode())
+                      plain(content))
         status, page = self.request("GET", "/partner-change")
         self.assertEqual(status, 200)
         self.assertIn("Review partner change", page)
@@ -222,7 +223,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(set(notices), {"new-partner", "replaced-partner"})
         self.assertEqual(notices["replaced-partner"]["To"], "old@example.test")
         self.assertIn("You are no longer the Clearpath primary partner. new@example.test has been invited",
-                      notices["replaced-partner"].get_payload(decode=True).decode())
+                      plain(notices["replaced-partner"]))
 
         # Every link the replaced partner holds is dead, and the decision is final.
         self.assertEqual(self.vote(old_change, "deny")[0], 403)
@@ -276,7 +277,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(set(notices), {"new-partner", "replaced-partner", "other-partner"})
         self.assertEqual(notices["other-partner"]["To"], "backup@example.test")
         self.assertIn("Seven days passed without a decision, so Clearpath replaced the primary partner",
-                      notices["other-partner"].get_payload(decode=True).decode())
+                      plain(notices["other-partner"]))
         self.assertEqual(self.vote(late, "deny")[0], 403)
         self.assertEqual(self.slots()["primary"]["email"], "new@example.test")
 
@@ -320,7 +321,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(self.invite("primary", "new", slot["revision"]), 409)
         self.assertEqual(self.links("new", "Clearpath partner change request"), [])
         batch = email.message_from_bytes((self.mail / self.change_id() / "backup.eml").read_bytes())
-        link = urlsplit(batch.get_payload(decode=True).decode().strip().splitlines()[-1])
+        link = urlsplit(plain(batch).strip().splitlines()[-1])
         self.assertEqual(self.vote(link, "approve")[0], 200)
         slot = self.slots()["primary"]
         self.assertEqual((slot["email"], slot["status"], slot["approved"]), ("other@example.test", "pending", True))
@@ -366,7 +367,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(primary_request.path, "/partner-removal")
         content = next(m for m in self.all_mail() if m["Subject"] == "Clearpath partner removal request")
         self.assertIn("remove the backup partner old@example.test, with nobody in their place",
-                      content.get_payload(decode=True).decode())
+                      plain(content))
         status, page = self.request("GET", "/partner-removal")
         self.assertEqual(status, 200)
         self.assertIn("Review partner removal", page)
@@ -385,7 +386,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(notices["removed-partner"]["To"], "old@example.test")
         self.assertEqual(notices["removed-partner"]["Subject"], "Clearpath partner removed")
         self.assertIn("You are no longer the Clearpath backup partner.",
-                      notices["removed-partner"].get_payload(decode=True).decode())
+                      plain(notices["removed-partner"]))
 
         # Every link the removed partner holds is dead, and the decision is final.
         self.assertEqual(self.vote(old_request, "deny")[0], 403)
@@ -461,7 +462,7 @@ class PartnerChanges(unittest.TestCase):
         self.assertEqual(set(notices), {"removed-partner", "other-partner"})
         self.assertEqual(notices["other-partner"]["To"], "backup@example.test")
         self.assertIn("Seven days passed without a decision, so Clearpath removed the primary partner old@example.test.",
-                      notices["other-partner"].get_payload(decode=True).decode())
+                      plain(notices["other-partner"]))
         self.assertEqual(self.vote(late, "deny")[0], 403)
         self.assertEqual(self.slots()["primary"]["status"], "empty")
 

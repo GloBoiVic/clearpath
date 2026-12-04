@@ -27,6 +27,7 @@ from clearpath import mail
 from clearpath.decisions import LIFETIME, message, publish_batch
 from clearpath.mail import Config, ConfigError, Sender, address, failure, load_config
 from clearpath.partners import STALE, Pairing
+from fixtures.partner_mail import plain
 
 
 USERNAME = "fixture-user@example.test"
@@ -493,7 +494,7 @@ class GateTests(MailTestCase):
                 for _, recipients, data in server.received]
 
     def link(self, path):
-        body = email.message_from_bytes(path.read_bytes()).get_payload(decode=True).decode()
+        body = plain(email.message_from_bytes(path.read_bytes()))
         return urlsplit(body.strip().splitlines()[-1])
 
     def partner(self, role, name):

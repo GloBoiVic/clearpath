@@ -14,6 +14,7 @@ from uuid import uuid4
 from clearpath.partners import Pairing, PairingServer
 from clearpath.decisions import LIFETIME, QUIET, trusted_clock
 from fixtures.mail_sink import accept_all
+from fixtures.partner_mail import plain
 
 DAY = 24 * 60 * 60
 WEEK = 7 * DAY
@@ -76,7 +77,7 @@ class RemovalRequests(unittest.TestCase):
                 for path in (self.state / "mail" / request_id).glob("*.eml")]
 
     def tokens(self, request_id):
-        return {message["To"]: urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1]).fragment
+        return {message["To"]: urlsplit(plain(message).strip().splitlines()[-1]).fragment
                 for message in self.messages(request_id)}
 
     def partners(self):
@@ -86,7 +87,7 @@ class RemovalRequests(unittest.TestCase):
             }, owner=True)[0], 201)
         for path in self.state.joinpath("mail").glob("*.eml"):
             message = email.message_from_bytes(path.read_bytes())
-            link = urlsplit(message.get_payload(decode=True).decode().strip().splitlines()[-1])
+            link = urlsplit(plain(message).strip().splitlines()[-1])
             self.assertEqual(self.request("POST", link.path, {"token": link.fragment}, form=True)[0], 200)
 
     def removal(self, request_id, domain="blocked.example", *, owner=True):
@@ -108,7 +109,7 @@ class RemovalRequests(unittest.TestCase):
         tokens = self.tokens(request_id)
         self.assertEqual(set(tokens), {"primary@example.test", "backup@example.test"})
         for message in self.messages(request_id):
-            content = message.get_payload(decode=True).decode()
+            content = plain(message)
             self.assertIn("blocked.example", content)
             self.assertIn("the domain and its subdomains", content)
         status, page = self.request("GET", "/decision")
@@ -153,7 +154,12 @@ class RemovalRequests(unittest.TestCase):
         self.assertEqual(self.vote(token, "deny"), 403)
         self.assertEqual(self.status(solo), "timed_out")
         self.assertEqual(self.status(paired), "timed_out")
-        self.assertEqual(len(list((self.state / "mail" / (paired + "-expired")).glob("*.eml"))), 2)
+        notices = list((self.state / "mail" / (paired + "-expired")).glob("*.eml"))
+        self.assertEqual(len(notices), 2)
+        for path in notices:
+            notice = email.message_from_bytes(path.read_bytes())
+            self.assertEqual(notice["Subject"], "Clearpath site removal deadline passed")
+            self.assertIn("the request to unblock blocked.example", plain(notice))
         self.now -= 60
         self.assertEqual(self.vote(token, "deny"), 403)
         self.assertEqual(self.status(paired), "timed_out")
