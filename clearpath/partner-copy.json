@@ -128,7 +128,7 @@
   },
   "quit": {
     "subject": "Clearpath was quit",
-    "body": "When it opens again, you'll get an email saying how long it was off. If it hasn't checked in for 24 hours, you'll also hear about that. Please check in with the person you support."
+    "body": "When it opens again, you'll get an email saying how long it was off. If it hasn't checked in for 24 hours, you'll also get notified about that. Please check in with the person you support."
   },
   "reopened": {
     "subject": "Clearpath is running again",
