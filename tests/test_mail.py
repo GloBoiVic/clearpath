@@ -608,7 +608,7 @@ class GateTests(MailTestCase):
         self.assertEqual(self.pairing.mail_status(working), "sending")
         # So does mail the service couldn't write to the outbox.
         with self.pairing.connect() as db:
-            db.execute("INSERT INTO check_in_mail VALUES ('window', 'primary', 'p@example.test', 'missed')")
+            db.execute("INSERT INTO check_in_mail (window, role, email, kind) VALUES ('window', 'primary', 'p@example.test', 'missed')")
         self.assertEqual(self.pairing.mail_status(working), "failing")
 
 

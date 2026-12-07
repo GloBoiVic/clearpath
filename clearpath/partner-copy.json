@@ -128,7 +128,13 @@
   },
   "quit": {
     "subject": "Clearpath was quit",
-    "body": "It normally opens again at the next login. If it hasn't checked in for 24 hours, you'll get another email. Please check in with the person you support."
+    "body": "When it opens again, you'll get an email saying how long it was off. If it hasn't checked in for 24 hours, you'll also hear about that. Please check in with the person you support."
+  },
+  "reopened": {
+    "subject": "Clearpath is running again",
+    "body": "Clearpath opened again {duration} after it was quit. The Mac may have been off for some of that time.\n{protection}\nIf that's longer than you'd expect, please check in with the person you support.",
+    "on": "It reports that protection is on.",
+    "incomplete": "It reports that protection is incomplete, for example because a browser's permission is off."
   },
   "change": {
     "subject": "Clearpath partner change request",
