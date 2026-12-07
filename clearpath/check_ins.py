@@ -1,4 +1,5 @@
-"""Status-only check-ins, the partner alerts they drive, the weekly note, and the quit and uninstall notices.
+"""Status-only check-ins, the partner alerts they drive, the weekly note, and the quit, reopening and
+uninstall notices.
 
 A check-in says that Clearpath is running, by arriving, and whether protection is complete.
 """
@@ -19,7 +20,28 @@ KINDS = {
     "weekly-missed": ("weeklyNote", "notCheckedIn"),
     "uninstalled": ("uninstalled", "body"),
     "quit": ("quit", "body"),
+    "reopened": ("reopened", "body"),
 }
+MINUTE = 60
+HOUR = 60 * MINUTE
+DAY = 24 * HOUR
+
+
+def duration(seconds):
+    """How long Clearpath was off, in words, to the nearest minute, or hour from a day on."""
+    def count(number, unit):
+        return f"{number} {unit}" + ("" if number == 1 else "s")
+
+    minutes = int(seconds / MINUTE + 0.5)  # Half a minute rounds up, unlike round().
+    if minutes == 0:
+        return "less than a minute"
+    if minutes < 60:
+        return count(minutes, "minute")
+    if minutes < 24 * 60:
+        hours, rest = divmod(minutes, 60)
+        return count(hours, "hour") + (f" and {count(rest, 'minute')}" if rest else "")
+    days, rest = divmod(int(seconds / HOUR + 0.5), 24)
+    return count(days, "day") + (f" and {count(rest, 'hour')}" if rest else "")
 
 
 class CheckIns:
@@ -38,6 +60,11 @@ class CheckIns:
                     alerted INTEGER NOT NULL DEFAULT 0 CHECK (alerted IN (0, 1))
                 )
             """)
+            # Who the open quit's email went to, so only they hear that Clearpath opened again. A
+            # service updated while a quit was open sends that email to the partners accepted now.
+            quit_known = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'check_in_quit'").fetchone()
+            db.execute("CREATE TABLE IF NOT EXISTS check_in_quit (email TEXT PRIMARY KEY)")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS check_in_mail (
                     window TEXT NOT NULL,
@@ -61,9 +88,19 @@ class CheckIns:
                 # does, a repeated quit notice emails nobody again.
                 "quit_at": "REAL",
             })
-            self.add_columns(db, "check_in_mail", {"kind": self.KIND})
+            self.add_columns(db, "check_in_mail", {
+                "kind": self.KIND,
+                # For a reopening email: seconds since the quit, and whether that check-in was complete.
+                "off_for": "REAL",
+                "complete": "INTEGER CHECK (complete IN (0, 1))",
+            })
             self.allow_every_kind(db)
             db.execute("INSERT OR IGNORE INTO check_in (singleton, revision) VALUES (1, ?)", (str(uuid4()),))
+            if not quit_known:
+                db.execute("""
+                    INSERT INTO check_in_quit SELECT DISTINCT email FROM invites WHERE token_hash IS NULL
+                    AND EXISTS (SELECT 1 FROM check_in WHERE quit_at IS NOT NULL AND uninstalled_at IS NULL)
+                """)
 
     KIND = "TEXT NOT NULL DEFAULT 'missed' CHECK (kind IN ({}))".format(", ".join(f"'{kind}'" for kind in KINDS))
 
@@ -82,10 +119,15 @@ class CheckIns:
                 role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
                 email TEXT NOT NULL,
                 kind {CheckIns.KIND},
+                off_for REAL,
+                complete INTEGER CHECK (complete IN (0, 1)),
                 PRIMARY KEY (window, role)
             )
         """)
-        db.execute("INSERT INTO check_in_mail SELECT window, role, email, kind FROM check_in_mail_before")
+        db.execute("""
+            INSERT INTO check_in_mail (window, role, email, kind, off_for, complete)
+            SELECT window, role, email, kind, off_for, complete FROM check_in_mail_before
+        """)
         db.execute("DROP TABLE check_in_mail_before")
 
     @staticmethod
@@ -121,6 +163,7 @@ class CheckIns:
             now = self.clock()
             # A recovering Mac can reach us before the next scheduled sweep.
             self.queue_due(db, now)
+            self.queue_reopened(db, now, complete)
             # A check-in after an uninstall notice means Clearpath runs and is paired again, so the
             # service expects check-ins again from now on, and the weekly note's week starts again.
             db.execute("""
@@ -143,6 +186,20 @@ class CheckIns:
             INSERT INTO check_in_mail (window, role, email, kind)
             SELECT ?, MIN(role), email, ? FROM invites WHERE token_hash IS NULL GROUP BY email
         """, (window or str(uuid4()), kind)).rowcount > 0
+
+    @staticmethod
+    def queue_reopened(db, now, complete):
+        """The first check-in after a quit: the partners who got the quit email and are still
+        accepted hear how long Clearpath was off and whether protection is on. A check-in after
+        an uninstall notice comes from Clearpath installed again, so nobody hears of a reopening."""
+        quit_at, uninstalled_at = db.execute("SELECT quit_at, uninstalled_at FROM check_in").fetchone()
+        if quit_at is not None and uninstalled_at is None:
+            db.execute("""
+                INSERT INTO check_in_mail (window, role, email, kind, off_for, complete)
+                SELECT ?, MIN(role), email, 'reopened', ?, ? FROM invites
+                WHERE token_hash IS NULL AND email IN (SELECT email FROM check_in_quit) GROUP BY email
+            """, (str(uuid4()), max(0, now - quit_at), int(bool(complete))))
+        db.execute("DELETE FROM check_in_quit")
 
     @staticmethod
     def queue_incomplete(db, now):
@@ -206,6 +263,7 @@ class CheckIns:
             UPDATE check_in SET uninstalled_at = ?, revision = ?, alerted = 0,
                 incomplete_since = NULL, incomplete_alerted = 0
         """, (self.clock(), str(uuid4())))
+        db.execute("DELETE FROM check_in_quit")
         self.queue(db, "uninstalled")
         return True
 
@@ -213,13 +271,17 @@ class CheckIns:
         """The user quit Clearpath. Emails the accepted partners at once, unless a quit since the
         last check-in already did or Clearpath was uninstalled. Returns whether it queued the notice.
 
-        Nothing else changes: the missed-check-in alert still follows 24 hours after the last check-in,
-        and no email says Clearpath opened again.
+        The next check-in tells the same partners that Clearpath opened again. Nothing else changes:
+        the missed-check-in alert still follows 24 hours after the last check-in.
+
+        A new revision means a check-in that started before the quit can't land after it and tell the
+        partners Clearpath is running again while it is quit.
         """
         quit_at, uninstalled_at = db.execute("SELECT quit_at, uninstalled_at FROM check_in").fetchone()
         if quit_at is not None or uninstalled_at is not None:
             return False
-        db.execute("UPDATE check_in SET quit_at = ?", (self.clock(),))
+        db.execute("UPDATE check_in SET quit_at = ?, revision = ?", (self.clock(), str(uuid4())))
+        db.execute("INSERT OR IGNORE INTO check_in_quit SELECT DISTINCT email FROM invites WHERE token_hash IS NULL")
         self.queue(db, "quit")
         return True
 
@@ -234,9 +296,15 @@ class CheckIns:
     def deliver(self):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            for window, kind in db.execute("SELECT DISTINCT window, kind FROM check_in_mail").fetchall():
+            for window, kind, off_for, complete in db.execute(
+                "SELECT DISTINCT window, kind, off_for, complete FROM check_in_mail"
+            ).fetchall():
                 section, body = KINDS[kind]
                 copy = COPY[section]
+                content = copy[body]
+                if kind == "reopened":
+                    content = content.format(duration=duration(off_for),
+                                             protection=copy["on" if complete else "incomplete"])
                 # A replaced partner can no longer receive an undelivered alert.
                 recipients = db.execute("""
                     SELECT role, email FROM check_in_mail WHERE window = ?
@@ -244,7 +312,7 @@ class CheckIns:
                 """, (window,)).fetchall()
                 if recipients:
                     publish_batch(self.mail / ("check-in-" + window), (
-                        (role, message(email, copy["subject"], copy[body]).as_bytes())
+                        (role, message(email, copy["subject"], content).as_bytes())
                         for role, email in recipients
                     ))
                 db.execute("DELETE FROM check_in_mail WHERE window = ?", (window,))

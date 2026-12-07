@@ -504,19 +504,145 @@ class CheckInTests(unittest.TestCase):
         for mail in notices:
             self.assertEqual(mail["Subject"], "Clearpath was quit")
             content = plain(mail)
-            self.assertTrue(content.startswith("It normally opens again at the next login."), content)
+            self.assertTrue(content.startswith("When it opens again, you'll get an email saying how long"), content)
             self.assertIn("check in with the person you support", content)
         # A repeat before the next check-in, such as a replay, tells nobody again.
         self.assertEqual(self.quit(), 204)
         self.assertEqual(self.subjects(), {"Clearpath was quit": 2})
 
-        # Reopening checks in, and nobody is emailed about that.
+        # Reopening checks in, and the partners hear once how long Clearpath was off.
         self.now += 8 * 60 * 60
         self.assertEqual(self.check_in(), 204)
-        self.assertEqual(self.subjects(), {"Clearpath was quit": 2})
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 2, "Clearpath is running again": 2})
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 2, "Clearpath is running again": 2})
         # The next quit is told again.
         self.assertEqual(self.quit(), 204)
-        self.assertEqual(self.subjects(), {"Clearpath was quit": 4})
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 4, "Clearpath is running again": 2})
+
+    def reopened(self):
+        return [mail for mail in self.alerts() if mail["Subject"] == "Clearpath is running again"]
+
+    def test_reopening_after_a_quit_says_how_long_it_was_off_and_whether_protection_is_on(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.now += 47 * 60 + 10
+        self.assertEqual(self.check_in(complete=True), 204)
+        mails = self.reopened()
+        self.assertCountEqual([mail["To"] for mail in mails], ["primary@example.test", "backup@example.test"])
+        for mail in mails:
+            content = plain(mail)
+            self.assertTrue(content.startswith("Clearpath opened again 47 minutes after it was quit."), content)
+            self.assertIn("The Mac may have been off for some of that time.", content)
+            self.assertIn("It reports that protection is on.", content)
+
+        self.now += 60 * 60
+        self.assertEqual(self.quit(), 204)
+        self.now += 8 * 60 * 60 + 5 * 60
+        self.assertEqual(self.check_in(complete=False), 204)
+        later = [mail for mail in self.reopened() if "8 hours" in plain(mail)]
+        self.assertEqual(len(later), 2)
+        for mail in later:
+            content = plain(mail)
+            self.assertTrue(content.startswith("Clearpath opened again 8 hours and 5 minutes after it was quit."),
+                            content)
+            self.assertIn("It reports that protection is incomplete", content)
+
+    def test_a_check_in_under_way_at_the_quit_announces_no_reopening(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        # The app fetched a revision for a check-in, then the user quit before it was posted.
+        stale = self.revision()
+        self.assertEqual(self.quit(), 204)
+        self.now += 60
+        self.assertEqual(self.check_in(stale), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1})
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db:
+            self.assertIsNotNone(db.execute("SELECT quit_at FROM check_in").fetchone()[0])
+        # The real reopening is still told, once.
+        self.now += 30 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath is running again": 1})
+        self.assertIn("31 minutes", plain(self.reopened()[0]))
+
+    def test_a_partner_removed_after_the_quit_hears_nothing_of_the_reopening(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
+            db.execute("DELETE FROM invites WHERE role = 'backup'")
+        self.now += 10 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual([mail["To"] for mail in self.reopened()], ["primary@example.test"])
+
+    def test_how_long_clearpath_was_off_reads_naturally(self):
+        from clearpath.check_ins import duration
+        for seconds, text in [
+            (0, "less than a minute"), (29, "less than a minute"), (30, "1 minute"), (61, "1 minute"),
+            (47 * 60, "47 minutes"), (60 * 60, "1 hour"), (61 * 60, "1 hour and 1 minute"),
+            (8 * 3600 + 5 * 60, "8 hours and 5 minutes"), (DAY - 20, "1 day"), (DAY + 3600, "1 day and 1 hour"),
+            (3 * DAY + 2 * 3600 + 20 * 60, "3 days and 2 hours"), (3 * DAY + 2 * 3600 + 30 * 60, "3 days and 3 hours"),
+        ]:
+            self.assertEqual(duration(seconds), text, seconds)
+
+    def test_only_partners_who_heard_of_the_quit_hear_of_the_reopening(self):
+        # Without an accepted partner the quit emails nobody, so the reopening does neither, even
+        # when a partner accepts in between.
+        self.invite("primary")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.accept("primary")
+        self.now += 60 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.alerts(), [])
+
+        # A backup who accepts after the quit hears of neither.
+        self.invite("backup")
+        self.assertEqual(self.quit(), 204)
+        self.accept("backup")
+        self.now += 60 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual([mail["To"] for mail in self.reopened()], ["primary@example.test"])
+
+    def test_a_check_in_after_an_uninstall_notice_sends_no_reopening_email(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.request("/uninstall", {})[0], 204)
+        self.now += 60 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath was removed": 1})
+
+    def test_a_service_updated_while_a_quit_is_open_still_sends_the_reopening_email(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1})
+        self.stop()
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
+            # As the quit notice left the database, with a weekly note waiting.
+            db.execute("DROP TABLE check_in_quit")
+            db.execute("DROP TABLE check_in_mail")
+            db.execute("""
+                CREATE TABLE check_in_mail (
+                    window TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
+                    email TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'missed' CHECK (kind IN
+                        ('missed', 'incomplete', 'weekly', 'weekly-missed', 'uninstalled', 'quit')),
+                    PRIMARY KEY (window, role)
+                )
+            """)
+            db.execute("INSERT INTO check_in_mail VALUES ('5f0c6c8e-2a8a-4c47-9d0b-2a0bbd3c3f1e', 'primary',"
+                       " 'primary@example.test', 'weekly')")
+        self.start(automatic=False)
+        self.now += 20 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {
+            "Clearpath was quit": 1, "Clearpath weekly note": 1, "Clearpath is running again": 1,
+        })
+        self.assertIn("20 minutes", plain(self.reopened()[0]))
 
     def test_the_missed_check_in_alert_still_follows_24_hours_after_the_last_check_in(self):
         self.partnered()
