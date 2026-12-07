@@ -175,7 +175,7 @@ Required for changes to check-ins and the email they drive. It uses the loopback
 
 Required for changes to the quit notice or to how Clearpath quits. Use the loopback build and the fixture service and mail sink from [Partner removals in the VM](#partner-removals-in-the-vm), with a synthetic primary partner accepted with `curl`, and check that a check-in arrived (`last_received` in `pairing.sqlite3`).
 
-1. **Quit Clearpath.** Click **Quit Clearpath** in the panel. Clearpath is gone within a few seconds, and `/tmp/<state>/mail/check-in-*/primary.eml` says **Clearpath was quit**. Reopen it from Applications: after its check-in, no new check-in email.
+1. **Quit Clearpath.** Click **Quit Clearpath** in the panel. Clearpath is gone within a few seconds, and `/tmp/<state>/mail/check-in-*/primary.eml` says **Clearpath was quit**. Reopen it from Applications: after its check-in, `/tmp/<state>/mail/check-in-*/primary.eml` adds **Clearpath is running again**, saying it was off for a few minutes and protection is on (or incomplete, if a check is still settling).
 2. **⌘Q.** Open the panel, press ⌘Q: a second **Clearpath was quit**.
 3. **Not paired.** With the shipping build, unpaired, Quit Clearpath quits at once.
 4. **Service unreachable.** Stop the service, then Quit Clearpath: it quits within about 5 seconds. Start the service again and move the clock 25 hours past the last check-in: the missed-check-in alert reaches the outbox.

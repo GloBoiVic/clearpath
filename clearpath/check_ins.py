@@ -273,11 +273,14 @@ class CheckIns:
 
         The next check-in tells the same partners that Clearpath opened again. Nothing else changes:
         the missed-check-in alert still follows 24 hours after the last check-in.
+
+        A new revision means a check-in that started before the quit can't land after it and tell the
+        partners Clearpath is running again while it is quit.
         """
         quit_at, uninstalled_at = db.execute("SELECT quit_at, uninstalled_at FROM check_in").fetchone()
         if quit_at is not None or uninstalled_at is not None:
             return False
-        db.execute("UPDATE check_in SET quit_at = ?", (self.clock(),))
+        db.execute("UPDATE check_in SET quit_at = ?, revision = ?", (self.clock(), str(uuid4())))
         db.execute("INSERT OR IGNORE INTO check_in_quit SELECT DISTINCT email FROM invites WHERE token_hash IS NULL")
         self.queue(db, "quit")
         return True

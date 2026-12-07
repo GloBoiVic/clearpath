@@ -549,6 +549,33 @@ class CheckInTests(unittest.TestCase):
                             content)
             self.assertIn("It reports that protection is incomplete", content)
 
+    def test_a_check_in_under_way_at_the_quit_announces_no_reopening(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        # The app fetched a revision for a check-in, then the user quit before it was posted.
+        stale = self.revision()
+        self.assertEqual(self.quit(), 204)
+        self.now += 60
+        self.assertEqual(self.check_in(stale), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1})
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db:
+            self.assertIsNotNone(db.execute("SELECT quit_at FROM check_in").fetchone()[0])
+        # The real reopening is still told, once.
+        self.now += 30 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath is running again": 1})
+        self.assertIn("31 minutes", plain(self.reopened()[0]))
+
+    def test_a_partner_removed_after_the_quit_hears_nothing_of_the_reopening(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
+            db.execute("DELETE FROM invites WHERE role = 'backup'")
+        self.now += 10 * 60
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual([mail["To"] for mail in self.reopened()], ["primary@example.test"])
+
     def test_how_long_clearpath_was_off_reads_naturally(self):
         from clearpath.check_ins import duration
         for seconds, text in [
