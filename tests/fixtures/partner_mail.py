@@ -91,6 +91,8 @@ def check(message):
     html_part, image = related.get_payload()
     require(html_part.get_content_type() == "text/html")
     require(image.get_content_type() == "image/png" and image.get_content_disposition() == "inline")
+    # No filename: Apple Mail shows a paperclip in the inbox for any part that has one.
+    require(image.get_filename() is None, image.get_filename())
     require(image.get_content() == ICON)
 
     lines, link = split(text_part.get_content())

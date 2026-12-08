@@ -53,6 +53,7 @@ def held_by_other(db, role, email):
 
 
 # The app icon travels inside each email, so opening one loads nothing from a server.
+# It has no filename: Apple Mail shows a paperclip in the inbox for any part that has one.
 ICON = Path(__file__).with_name("partner-icon.png").read_bytes()
 ICON_ID = "partner-icon@clearpath.invalid"
 # The button takes the partner pages' accent (partner-pages.css). The background and the text keep
@@ -73,7 +74,7 @@ def message(address, subject, content, link=None, label=None):
     result.set_content(content if link is None else f"{content}\n\n{link}", cte="8bit")
     result.add_alternative(styled(subject, content, link, label), subtype="html", cte="quoted-printable")
     related = result.get_payload()[1]
-    related.add_related(ICON, "image", "png", cid=f"<{ICON_ID}>", disposition="inline", filename="clearpath.png")
+    related.add_related(ICON, "image", "png", cid=f"<{ICON_ID}>", disposition="inline")
     related.set_param("type", "text/html")
     return result
 
