@@ -336,7 +336,7 @@ Use an address you own, such as your personal email.
 sudo clearpath-admin test-email you@example.com
 ```
 
-You should see `Gmail accepted it.` within a minute, then find an email titled **Clearpath test email** from **Clearpath** in that inbox. Gmail often puts a new sender's first email in **Spam**, so look there if it isn't in the inbox. If it's in Spam, open it and click **Not spam** (or **Report not spam**). Partners' first emails may land in Spam too; Part 4 covers telling them.
+You should see `Gmail accepted it.` within a minute, then find an email titled **Clearpath test email** from **Clearpath** in that inbox. It's styled like the partner emails, with the Clearpath icon above the title, so it shows how they look in that mail app. Gmail often puts a new sender's first email in **Spam**, so look there if it isn't in the inbox. If it's in Spam, open it and click **Not spam** (or **Report not spam**). Partners' first emails may land in Spam too; Part 4 covers telling them.
 
 ### 23. Check a reboot
 

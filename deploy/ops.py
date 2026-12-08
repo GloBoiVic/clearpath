@@ -6,7 +6,6 @@ Nothing here prints a password, an owner key or partner data.
 
 import argparse
 from contextlib import closing
-from email.message import EmailMessage
 import io
 import json
 import os
@@ -20,7 +19,7 @@ import tempfile
 import urllib.error
 import urllib.request
 
-from clearpath.decisions import TOKEN
+from clearpath.decisions import TOKEN, message as styled_message
 from clearpath.mail import ConfigError, address, load_config
 
 
@@ -223,16 +222,15 @@ def remove_tree(path):
 
 
 def test_email(state, recipient):
-    """Queue one plain test message in the outbox. The running service sends it like any other.
+    """Queue one test message in the outbox, styled like the partner emails, so it shows how they
+    look in a real inbox. The running service sends it like any other.
 
     Run as the service user, so the file is the service's own and root never acts in its folder.
     """
     if address(recipient) != recipient:
         raise Refused("That isn't an email address the service would send to.")
-    message = EmailMessage()
-    message["To"] = recipient
-    message["Subject"] = "Clearpath test email"
-    message.set_content("Your Clearpath partner service can send email. You can delete this message.\n")
+    message = styled_message(recipient, "Clearpath test email",
+                             "Your Clearpath partner service can send email. You can delete this message.")
     outbox = Path(state) / "mail"
     name = "test-" + secrets.token_hex(8)
     # Written under another name first, so the sender never sees half a message.

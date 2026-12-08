@@ -23,6 +23,7 @@ from clearpath.decisions import TOKEN
 from clearpath.mail import load_config
 from clearpath.partners import Pairing
 from deploy import ops
+from fixtures.partner_mail import check
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -292,6 +293,8 @@ class TestEmailTests(TemporaryState):
         message, recipient = mail.Sender(config, state / "mail").envelope(path)
         self.assertEqual(recipient, "owner@example.test")
         self.assertEqual(message["Subject"], "Clearpath test email")
+        # Styled like the partner emails, so it shows how they look in a real inbox.
+        check(message)
         self.assertTrue(pairing.wanted(path, recipient))
         self.assertEqual(sorted(entry.name for entry in (state / "mail").iterdir()), [path.name])
 
