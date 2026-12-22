@@ -6,6 +6,7 @@ also say that Clearpath stopped before this without telling the service.
 """
 
 from contextlib import closing
+from math import ceil
 from uuid import uuid4
 
 from .decisions import COPY, message, publish_batch
@@ -44,6 +45,12 @@ def duration(seconds):
         return count(hours, "hour") + (f" and {count(rest, 'minute')}" if rest else "")
     days, rest = divmod(int(seconds / HOUR + 0.5), 24)
     return count(days, "day") + (f" and {count(rest, 'hour')}" if rest else "")
+
+
+def at_most(seconds):
+    """The longest Clearpath can have been off, in words. Rounded up, so it is never too short."""
+    unit = HOUR if seconds > DAY else MINUTE
+    return duration(max(1, ceil(seconds / unit)) * unit)
 
 
 class CheckIns:
@@ -334,7 +341,7 @@ class CheckIns:
                     content = content.format(duration=duration(off_for),
                                              protection=copy["on" if complete else "incomplete"])
                 elif kind == "stopped":
-                    content = content.format(duration=duration(off_for))
+                    content = content.format(duration=at_most(off_for))
                 # A replaced partner can no longer receive an undelivered alert.
                 recipients = db.execute("""
                     SELECT role, email FROM check_in_mail WHERE window = ?

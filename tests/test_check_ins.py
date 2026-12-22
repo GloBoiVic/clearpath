@@ -748,6 +748,15 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
         self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 4})
 
+    def test_the_longest_it_was_off_rounds_up(self):
+        from clearpath.check_ins import at_most
+        for seconds, text in [
+            (0, "1 minute"), (3, "1 minute"), (60, "1 minute"), (61, "2 minutes"), (47 * 60, "47 minutes"),
+            (59 * 60 + 1, "1 hour"), (DAY - 20, "1 day"), (DAY, "1 day"), (DAY + 1, "1 day and 1 hour"),
+            (3 * DAY + 2 * 3600 + 60, "3 days and 3 hours"),
+        ]:
+            self.assertEqual(at_most(seconds), text, seconds)
+
     def test_a_stop_is_refused_unless_it_is_a_random_id_from_the_owner(self):
         self.partnered()
         self.assertEqual(self.check_in(), 204)
