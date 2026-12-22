@@ -133,6 +133,7 @@ struct ProblemRow: View {
     @ObservedObject var protection: ProtectionModel
     /// Outside Applications the fix for a Clearpath that won't reopen is moving there, which setup offers.
     var installed = SetupInstaller.runningFromApplications
+    @State private var turnOnFailed = false
 
     var body: some View {
         switch problem {
@@ -160,7 +161,9 @@ struct ProblemRow: View {
                 }
             }
         case .notKeptRunning:
-            row(problem.message) { if installed { KeepRunningButton(short: true) } }
+            row(problem.message) { if installed { KeepRunningButton(short: true, failure: $turnOnFailed) } }
+                // The error changes the row's height, and the open panel fits itself again on this.
+                .onChange(of: turnOnFailed) { protection.onChange?() }
         default:
             row(problem.message) { EmptyView() }
         }
@@ -174,6 +177,7 @@ struct ProblemRow: View {
                 Spacer(minLength: 4)
                 action().fixedSize()
             }
+            if turnOnFailed { FieldError(text: KeepRunningButton.failed) }
         }
     }
 }

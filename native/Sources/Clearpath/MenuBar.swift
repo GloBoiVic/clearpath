@@ -135,7 +135,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             openPartners: { [unowned self] in showSettings(.partners) },
             openSettings: { [unowned self] in
                 // A Mac whose partner service already recorded setup finished it before this version.
-                if partners.status?.setup.complete == true { SetupFlow.markFinished() }
+                // Leave Clearpath deleted the preferences, so nothing is written there again.
+                if Uninstaller.stepsLeft == nil, partners.status?.setup.complete == true { SetupFlow.markFinished() }
                 switch SettingsDestination(stepsLeft: Uninstaller.stepsLeft != nil,
                                            installed: SetupInstaller.runningFromApplications, setUp: SetupFlow.finished) {
                 case .leaving: showUninstall()

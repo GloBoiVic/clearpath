@@ -1,5 +1,6 @@
 import AppKit
 import ClearpathBrowser
+import ClearpathCore
 import ServiceManagement
 import SwiftUI
 
@@ -92,7 +93,7 @@ struct GeneralSettings: View {
                 }
                 if protection.updatingList {
                     ProgressView("Downloading the community blocklist…").controlSize(.small)
-                } else if !listLoaded || protection.listError != nil {
+                } else if protection.listError != nil || !listLoaded && !unreadable {
                     Button("Try again") { Task { await protection.updateCommunityList(asked: true) } }
                 }
                 LabeledContent("Version", value: version)
@@ -127,9 +128,20 @@ struct GeneralSettings: View {
     }
 
     private var listSummary: String {
-        guard listLoaded, let list = protection.communityList else { return "Only the sites you add are blocked until it loads." }
-        return "Updated \(updateDay(list.lastSuccess))"
+        Self.listSummary(protection.communityList, report: protection.report)
     }
+
+    /// With an unreadable block list even the user's own sites may not be blocked, so it says that instead.
+    static func listSummary(_ list: CommunityListStatus?, report: ProtectionReport, now: Date = .now) -> String {
+        if report.problems.contains(.blockListUnreadable) { return ProtectionReport.Problem.blockListUnreadable.message }
+        guard DoneLines.listLoaded(statusPresent: list != nil, report: report), let list else {
+            return "Only the sites you add are blocked until it loads."
+        }
+        return "Updated \(updateDay(list.lastSuccess, now: now))"
+    }
+
+    /// Downloading the community list again can't repair it.
+    private var unreadable: Bool { protection.report.problems.contains(.blockListUnreadable) }
 
     private var listDetails: String {
         var lines = ["Clearpath downloads the HaGeZi NSFW list once a week, or once a day while an update is waiting or was refused. Reddit, X and Tumblr stay open unless you block them."]
@@ -144,7 +156,7 @@ struct GeneralSettings: View {
     }
 }
 
-/// Settings → Browsers: the same rows as the panel, with Open for a browser that isn't open.
+/// Settings → Browsers: a row per supported browser, with Open for a browser that isn't open.
 struct BrowserSettings: View {
     @ObservedObject var protection: ProtectionModel
 

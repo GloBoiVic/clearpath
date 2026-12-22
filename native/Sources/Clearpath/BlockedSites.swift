@@ -214,10 +214,8 @@ struct BlockedSitesView: View {
                 TextField("Sites to block", text: $list, prompt: Text("Paste a list, one site per line"), axis: .vertical)
                     .lineLimit(1...8)
                     .textFieldStyle(.roundedBorder)
-                Button("Block") {
-                    let input = list
-                    Task { if await model.add(input), list == input { list = "" } }
-                }
+                    .onSubmit(blockList)
+                Button("Block", action: blockList)
                 .accessibilityLabel("Block these sites")
                 .disabled(model.busy || list.isEmpty)
             }
@@ -227,6 +225,11 @@ struct BlockedSitesView: View {
         }
         Text("A block covers the domain and its subdomains. \(SiteShortcuts.removalNote)")
             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func blockList() {
+        let input = list
+        Task { if await model.add(input), list == input { list = "" } }
     }
 
     // MARK: Shared pieces

@@ -494,6 +494,17 @@ final class SetupFinishTests: XCTestCase {
         XCTAssertFalse(DoneLines.listLoaded(statusPresent: true, report: ProtectionReport(problems: [.blockListUnreadable])))
     }
 
+    func testSettingsNeverSaysYourSitesAreBlockedWhenTheListCantBeRead() {
+        let list = CommunityListStatus(lastSuccess: Date(), sourceVersion: "2026.1221.1200.00")
+        for status in [list, nil] {
+            XCTAssertEqual(GeneralSettings.listSummary(status, report: ProtectionReport(problems: [.blockListUnreadable])),
+                           "Clearpath can’t read your block list, so blocking may be out of date or off.")
+            XCTAssertEqual(GeneralSettings.listSummary(status, report: ProtectionReport(problems: [.communityListMissing])),
+                           "Only the sites you add are blocked until it loads.")
+        }
+        XCTAssertEqual(GeneralSettings.listSummary(list, report: ProtectionReport(problems: [])), "Updated today")
+    }
+
     func testUnknownBrowserStatusNeverSkipsTheBrowsersStep() {
         XCTAssertTrue(SetupFlow.browsersNeedAttention([nil, nil]))
         XCTAssertTrue(SetupFlow.browsersNeedAttention([.protected, .checking]))

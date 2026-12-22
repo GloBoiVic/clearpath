@@ -238,7 +238,7 @@ A standard Mac settings window with **General**, **Browsers** and **Partners** t
 
 - **General.**
   - **Keep Clearpath running**, with *Opens at login, and reopens if it’s quit.*, shows **✓ On**, or the button **Turn on**, or **Turn on…**, which opens Login Items, when it was turned off there.
-  - **Community blocklist** shows **✓ Loaded** with when it last updated under it: *Updated today*, *yesterday* or the date. Its version is behind **ⓘ**. It follows the shield: when the list hasn't loaded, it shows **Not loaded** and that only the user's sites are blocked until it does. **Try again** appears when it hasn't loaded or the last update failed. When the list grew a lot, the line under it says Clearpath is checking it for a few days before using it.
+  - **Community blocklist** shows **✓ Loaded** with when it last updated under it: *Updated today*, *yesterday* or the date. Its version is behind **ⓘ**. It follows the shield: when the list hasn't loaded, it shows **Not loaded** and that only the user's sites are blocked until it does. When the block list can't be read, it says that blocking may be out of date or off instead. **Try again** appears when it hasn't loaded or the last update failed. When the list grew a lot, the line under it says Clearpath is checking it for a few days before using it.
   - **Version** shows Clearpath's version.
   - **Leave Clearpath**, with *Removes the app and everything it added.* and the button **Leave Clearpath…**, is a group of its own at the bottom, when running from Applications. The button opens the Leave Clearpath window.
 - **Browsers.** The same rows, **Other browsers on this Mac** and **ⓘ** as the assistant's **Browsers** step.

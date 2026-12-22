@@ -18,7 +18,7 @@ final class SetupFlow: ObservableObject {
 
     let steps: [Step]
     @Published private(set) var index = 0
-    /// This copy would replace the one in Applications, so the window is about that.
+    /// This copy would update the one in Applications, so the window is about that.
     @Published var updating = false
     /// The user checked "I understand I can undo Clearpath without anyone knowing" in 3c.
     @Published var soloAcknowledged = false
@@ -333,7 +333,7 @@ private struct InstallStep: View {
                 EmptyView()
             }
         }
-        .onChange(of: versions == nil) { flow.updating = versions != nil }
+        .onChange(of: location) { if case .otherBuild(_, false) = location { flow.updating = true } else { flow.updating = false } }
         .task { await check() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             keepRunning = KeepRunning.state
@@ -670,7 +670,7 @@ private struct DoneStep: View {
 
     /// The problems the checklist below doesn't already show with their fix.
     private var problems: [ProtectionReport.Problem] {
-        protection.report.problems.filter { $0 != .notKeptRunning && $0 != .communityListMissing }
+        protection.report.problems.filter { ![.notKeptRunning, .communityListMissing, .blockListUnreadable].contains($0) }
     }
 
     @ViewBuilder private var keptRunning: some View {
@@ -699,6 +699,9 @@ private struct DoneStep: View {
                     }
                 }
             }
+        } else if protection.report.problems.contains(.blockListUnreadable) {
+            // Then even the user's own sites may not be blocked, and downloading the list again can't help.
+            check(ProtectionReport.Problem.blockListUnreadable.message, done: false)
         } else {
             HStack {
                 check(protection.updatingList
