@@ -185,7 +185,7 @@ Required for changes to the quit notice or to how Clearpath quits. Use the loopb
 7. **A notice that wasn't sent.** Stop the service, Quit Clearpath, start the service and reopen Clearpath: one **Clearpath stopped unexpectedly** and no **Clearpath was quit**.
 8. **Restart after Force Quit.** Force quit Clearpath, restart the guest and log in: one **Clearpath stopped unexpectedly** once the service runs again and Clearpath checks in.
 9. **No false reports.** None of these adds **Clearpath stopped unexpectedly**: an ordinary quit and reopen, a logout, a restart, a shutdown, **Move to Applications** from a fresh copy, and Leave Clearpath followed by installing and pairing again.
-10. **Cancelled logout.** Run `sleep 1000` in Terminal, log out, and choose **Cancel** when Terminal asks about it. If Clearpath has quit, reopen it: one **Clearpath stopped unexpectedly**. If it hasn't, quit it from its panel within two minutes and reopen it: the same.
+10. **Cancelled logout.** Run `sleep 1000` in Terminal, log out, and choose **Cancel** when Terminal asks about it. If Clearpath has quit, reopen it: one **Clearpath stopped unexpectedly**. If it hasn't, quit it from its panel within two minutes and reopen it: either that, or **Clearpath was quit** and **Clearpath is running again**, depending on whether macOS announced the logout to Clearpath. No email at all is a failure. Record which happened.
 11. Check the panel's **Quit Clearpath** row in light and dark, and that `log show --predicate 'process == "Clearpath"'` holds no owner key.
 
 ## Leaving with a partner in the VM
