@@ -9,7 +9,9 @@ struct Panel: View {
     let openBlockedSites: () -> Void
     let openPartners: () -> Void
     let openSettings: () -> Void
-    let quit: () -> Void
+    /// Only before Clearpath is in Applications. From there macOS opens it again, so quitting is no
+    /// way out: Leave Clearpath is.
+    let quit: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -23,6 +25,8 @@ struct Panel: View {
             ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                 Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            // Outside Applications the fix is moving there, which Settings offers.
+            if protection.report.problems.contains(.notKeptRunning), quit == nil { KeepRunningButton() }
             // Status rows are content: an inset group on a solid background inside the glass panel.
             RowGroup {
                 ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
@@ -40,15 +44,17 @@ struct Panel: View {
             destination("Blocked sites", icon: "globe", action: openBlockedSites)
             destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)
             destination("Settings", icon: "gearshape", action: openSettings)
-            Divider()
-            Button(action: quit) {
-                HStack(spacing: 8) {
-                    Image(systemName: "power").frame(width: 18).foregroundStyle(.secondary)
-                    Text("Quit Clearpath")
-                    Spacer()
-                    Text("⌘Q").foregroundStyle(.secondary).accessibilityHidden(true)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            if let quit {
+                Divider()
+                Button(action: quit) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "power").frame(width: 18).foregroundStyle(.secondary)
+                        Text("Quit Clearpath")
+                        Spacer()
+                        Text("⌘Q").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
         }
         .padding(16)
         .frame(width: 320)

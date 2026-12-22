@@ -73,7 +73,7 @@ struct SetupAssistant: View {
             .padding(.top, 20)
             .layoutPriority(1)
             switch flow.step {
-            case .install: InstallStep(flow: flow)
+            case .install: InstallStep(flow: flow, close: close)
             case .browsers: BrowsersStep(flow: flow, protection: protection)
             case .sites: SitesStep(flow: flow, model: siteBlocks)
             case .partners: PartnersStep(flow: flow, model: partners)
@@ -147,18 +147,16 @@ struct RowGroup<Content: View>: View {
 
 private struct InstallStep: View {
     @ObservedObject var flow: SetupFlow
+    let close: () -> Void
     @State private var location: SetupInstaller.Location?
-    @State private var loginStatus = SetupInstaller.loginItem.status
-    @State private var loginFailed = false
+    @State private var keepRunning = KeepRunning.state
     @State private var feedback: String?
     @State private var working = false
 
     var body: some View {
         StepLayout(flow: flow, heading: heading, detail: detail) {
             if location == nil { ProgressView().controlSize(.small) }
-            if loginFailed, location == .installHere, loginStatus != .enabled, loginStatus != .requiresApproval {
-                FieldError(text: "Clearpath couldn’t register to open at login. Try again.")
-            }
+            if location == .installHere, keepRunning != .on { KeepRunningButton() }
             if let feedback { FieldError(text: feedback) }
         } action: {
             switch location {
@@ -167,29 +165,29 @@ private struct InstallStep: View {
             case .reopenInstalledCopy:
                 Button("Open Clearpath in Applications") { Task { await reopen() } }
                     .buttonStyle(.glassProminent).disabled(working)
-            case .olderCopy, .conflict:
-                Button("Try again") { Task { await check() } }.buttonStyle(.glassProminent)
-            case .installHere where loginStatus == .enabled:
-                Button("Continue", action: flow.next).buttonStyle(.glassProminent)
-            case .installHere where loginStatus == .requiresApproval:
-                // Done says honestly that Clearpath doesn't open at login yet, and offers the fix again.
-                Button("Continue", action: flow.next)
-                Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
-                    .buttonStyle(.glassProminent)
-            case .installHere:
-                Button("Continue", action: flow.next)
-                Button("Turn on open at login") {
-                    loginFailed = !SetupInstaller.registerLoginItem()
-                    loginStatus = SetupInstaller.loginItem.status
+            case .otherBuild(_, let newer):
+                Button("Not now") {
+                    close()
+                    SetupInstaller.declineUpdate(installedRuns: !SetupInstaller.otherInstances().isEmpty) {
+                        Quitting.quietly = true
+                        NSApp.terminate(nil)
+                    }
                 }
-                .buttonStyle(.glassProminent)
+                .disabled(working)
+                Button(newer ? "Replace it" : "Update", action: update)
+                    .buttonStyle(.glassProminent).disabled(working)
+            case .conflict:
+                Button("Try again") { Task { await check() } }.buttonStyle(.glassProminent)
+            case .installHere:
+                // While it isn't kept running, Done says so and offers the fix again.
+                Button("Continue", action: flow.next).buttonStyle(.glassProminent)
             case .unverified, nil:
                 EmptyView()
             }
         }
         .task { await check() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            loginStatus = SetupInstaller.loginItem.status
+            keepRunning = KeepRunning.state
         }
     }
 
@@ -197,10 +195,11 @@ private struct InstallStep: View {
         switch location {
         case .copyToApplications, nil: return "Move Clearpath to Applications"
         case .reopenInstalledCopy: return "Clearpath is in Applications"
-        case .olderCopy: return "An older Clearpath is in Applications"
+        case .otherBuild(_, false): return "A newer Clearpath is ready"
+        case .otherBuild(_, true): return "A newer Clearpath is already in Applications"
         case .conflict: return "Something else is called Clearpath in Applications"
         case .unverified: return "This copy of Clearpath can’t be verified"
-        case .installHere: return loginStatus == .enabled ? "Clearpath is installed" : "Open Clearpath at login"
+        case .installHere: return keepRunning == .on ? "Clearpath is installed" : "Keep Clearpath running"
         }
     }
 
@@ -208,24 +207,36 @@ private struct InstallStep: View {
         switch location {
         case nil: return "Checking where Clearpath is installed…"
         case .copyToApplications:
-            return "It runs from there and opens at login. No administrator password is needed."
+            return "It opens at login from there, and reopens if it’s quit. No administrator password is needed."
         case .reopenInstalledCopy: return "Open that copy to continue setup there."
-        case .olderCopy: return "Quit it and move it to the Trash, then click Try again."
+        case .otherBuild(let installed, false):
+            return "Version \(installed) is installed, and this is \(GeneralSettings.version). Your sites, requests and partners stay as they are. Clearpath is off for a few seconds, and your partners get one email about it."
+        case .otherBuild(let installed, true):
+            return "Version \(installed) is installed, and this is \(GeneralSettings.version). Replace it only if you mean to go back to an older version."
         case .conflict:
             return "A different item already exists at Applications → Clearpath. Move it out of Applications, then click Try again."
         case .unverified: return "Build a fresh copy before installing."
         case .installHere:
-            switch loginStatus {
-            case .enabled: return "It runs from Applications and opens at login."
-            case .requiresApproval: return "macOS needs your approval to open Clearpath at login. Turn it on in Login Items."
-            default: return "Clearpath opens at login so protection starts when you sign in."
-            }
+            return keepRunning == .needsApproval
+                ? "macOS needs your approval to open Clearpath at login and reopen it if it’s quit. Turn it on in Login Items."
+                : "It opens at login, and reopens if it’s quit."
         }
     }
 
     private func check() async {
         location = await Task.detached(priority: .userInitiated) { SetupInstaller.location() }.value
-        loginStatus = SetupInstaller.loginItem.status
+        keepRunning = KeepRunning.state
+    }
+
+    private func update() {
+        guard !working else { return }
+        working = true
+        feedback = nil
+        Task {
+            feedback = await SetupInstaller.update()
+            await check()
+            working = false
+        }
     }
 
     private func copy() {
@@ -461,8 +472,6 @@ private struct DoneStep: View {
     @ObservedObject var partners: PartnerModel
     let close: () -> Void
     var copy = PartnerCopy.bundled
-    @State private var loginStatus = SetupInstaller.loginItem.status
-    @State private var loginFailed = false
     @State private var finishError: String?
 
     var body: some View {
@@ -483,7 +492,7 @@ private struct DoneStep: View {
             }
             if let copy, case .ready(let status) = partners.phase { MailWarning(mail: status.mail, copy: copy) }
             RowGroup {
-                openAtLogin
+                keptRunning
                 communityList
                 if let line = DoneLines.partner(partners.phase, solo: flow.soloAcknowledged, copy: copy) {
                     check(line.text, done: line.done)
@@ -499,9 +508,6 @@ private struct DoneStep: View {
                 if let finishError { FieldError(text: finishError) }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            loginStatus = SetupInstaller.loginItem.status
-        }
         .task { await partners.refresh() }
     }
 
@@ -509,33 +515,23 @@ private struct DoneStep: View {
     private var problems: [String] {
         protection.report.problems.compactMap { problem in
             switch problem {
-            case .checking, .needsPermission, .denied: return nil
+            case .checking, .needsPermission, .denied, .notKeptRunning: return nil
             default: return problem.message
             }
         }
     }
 
-    @ViewBuilder private var openAtLogin: some View {
+    @ViewBuilder private var keptRunning: some View {
         HStack {
             if !SetupInstaller.runningFromApplications {
-                check("Clearpath doesn’t run from Applications, so it won’t open at login", done: false)
-            } else if loginStatus == .enabled {
-                check("Opens at login", done: true)
-            } else {
-                check("Doesn’t open at login yet", done: false)
+                check("Clearpath doesn’t run from Applications, so it won’t open at login or reopen", done: false)
+            } else if protection.report.problems.contains(.notKeptRunning) {
+                check(ProtectionReport.Problem.notKeptRunning.message, done: false)
                 Spacer()
-                if loginStatus == .requiresApproval {
-                    Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
-                } else {
-                    Button("Turn on open at login") {
-                        loginFailed = !SetupInstaller.registerLoginItem()
-                        loginStatus = SetupInstaller.loginItem.status
-                    }
-                }
+                KeepRunningButton()
+            } else {
+                check("Opens at login, and reopens if it’s quit", done: true)
             }
-        }
-        if loginFailed, loginStatus != .enabled, loginStatus != .requiresApproval {
-            FieldError(text: "Clearpath couldn’t register to open at login. Try again.")
         }
     }
 

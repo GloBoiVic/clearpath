@@ -9,10 +9,18 @@ import XCTest
 @MainActor
 final class QuitNoticeTests: XCTestCase {
     private var service: PartnerServiceProcess!
+    private let start = Date().timeIntervalSince1970
 
     override func setUp() async throws {
-        service = try PartnerServiceProcess()
+        service = try PartnerServiceProcess(clock: start)
         addTeardownBlock { [service] in service?.stop() }
+    }
+
+    /// Clearpath doesn't open again within the two minutes the service waits after a quit.
+    private func staysQuit(_ client: PartnerClient) async throws {
+        try service.setClock(start + 121)
+        // Reading the partners' status also runs the service's pass that writes queued email.
+        _ = try await client.status()
     }
 
     /// The subjects of the check-in emails the service wrote.
@@ -33,7 +41,7 @@ final class QuitNoticeTests: XCTestCase {
         return store
     }
 
-    func test_quitting_a_paired_mac_emails_the_accepted_partners_at_once() async throws {
+    func test_quitting_a_paired_mac_emails_the_accepted_partners_when_it_stays_quit() async throws {
         let client = PartnerClient(pairing: try service.pairing())
         try await client.invite(.primary, email: "primary@example.test", revision: 0)
         try service.accept(.primary)
@@ -41,6 +49,8 @@ final class QuitNoticeTests: XCTestCase {
 
         let notice = await Quitting.send(store: try pairedStore(), allowLoopbackHTTP: true)
         XCTAssertEqual(notice, .sent)
+        XCTAssertEqual(try checkInSubjects(), [])
+        try await staysQuit(client)
         XCTAssertEqual(try checkInSubjects(), ["Subject: Clearpath was quit"], "Only the accepted partner is told.")
     }
 
@@ -159,6 +169,17 @@ final class QuitNoticeTests: XCTestCase {
         XCTAssertEqual(store.runRecord()?.unreportedStop, stop)
     }
 
+    func test_a_quit_after_which_clearpath_reopens_itself_sends_one_email() async throws {
+        let client = try await acceptedPartner()
+        try await client.checkIn(complete: true)
+        let notice = await Quitting.send(store: try pairedStore(), allowLoopbackHTTP: true)
+        XCTAssertEqual(notice, .sent)
+        try service.setClock(start + 6)
+        try await client.checkIn(complete: true)
+        try await staysQuit(client)
+        XCTAssertEqual(try checkInSubjects(), ["Subject: Clearpath was quit and reopened"])
+    }
+
     func test_quitting_before_a_stop_was_reported_tells_the_partners_of_both() async throws {
         let client = try await acceptedPartner()
         try await client.checkIn(complete: true)
@@ -166,6 +187,7 @@ final class QuitNoticeTests: XCTestCase {
         let stop = try XCTUnwrap(try startAfterForceQuit(store).unreportedStop)
         let notice = await Quitting.send(store: store, allowLoopbackHTTP: true, stop: (id: stop, complete: true))
         XCTAssertEqual(notice, .sent)
+        try await staysQuit(client)
         XCTAssertEqual(try checkInSubjects().sorted(),
                        ["Subject: Clearpath stopped unexpectedly", "Subject: Clearpath was quit"])
     }
@@ -180,6 +202,37 @@ final class QuitNoticeTests: XCTestCase {
         XCTAssertEqual(notice, .notSent)
         _ = try await client.status()
         XCTAssertEqual(try checkInSubjects(), [], "The service would take the stop to be this quit.")
+    }
+
+    /// Clearpath ended with a signal: what the record holds when the service is asked, and afterwards.
+    private func endBySignal(sessionEnding: Bool, notice: QuitNotice) async throws -> (asked: RunRecord?, after: RunRecord) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let store = RuleStore(directory: folder)
+        let runs = RunTracker(store: store)
+        var asked: RunRecord?
+        await Quitting.endedBySignal(runs, sessionEnding: { sessionEnding }) {
+            asked = store.runRecord()
+            return notice
+        }
+        return (asked, try XCTUnwrap(store.runRecord()))
+    }
+
+    func test_an_end_signal_tells_the_service_unless_the_login_session_is_ending() async throws {
+        let logout = try await endBySignal(sessionEnding: true, notice: .sent)
+        XCTAssertNil(logout.asked, "Nobody is told of a logout.")
+        XCTAssertNotNil(logout.after.runs.first?.endedWithSession)
+
+        let told = try await endBySignal(sessionEnding: false, notice: .sent)
+        XCTAssertEqual(told.asked?.runs.count, 1)
+        XCTAssertNil(told.asked?.runs.first?.endedWithSession, "One to report until the service has it.")
+        XCTAssertEqual(told.after.runs, [])
+        let unpaired = try await endBySignal(sessionEnding: false, notice: .notPaired)
+        XCTAssertEqual(unpaired.after.runs, [])
+
+        let untold = try await endBySignal(sessionEnding: false, notice: .notSent)
+        XCTAssertEqual(untold.after.runs.count, 1, "The next start reports it.")
+        XCTAssertNil(untold.after.runs.first?.endedWithSession)
     }
 
     func test_only_a_quit_the_user_chooses_tells_the_service() {

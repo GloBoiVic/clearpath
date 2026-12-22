@@ -84,6 +84,32 @@ final class RunRecordTests: XCTestCase {
         XCTAssertNotNil(start(4).unreportedStop)
     }
 
+    func test_only_the_copy_macos_keeps_running_is_taken_for_it() throws {
+        let alive: (RunRecord.Run) -> Bool = { [unowned self] in running.contains($0.pid) }
+        _ = start(1)
+        XCTAssertFalse(try record().keptCopyRuns(besides: 9, isRunning: alive), "opened by hand")
+        running.insert(2)
+        let kept = RunTracker(store: RuleStore(directory: folder), pid: 2, session: session, kept: true, isRunning: alive)
+        XCTAssertTrue(try record().keptCopyRuns(besides: 9, isRunning: alive))
+        XCTAssertFalse(try record().keptCopyRuns(besides: 2, isRunning: alive), "itself")
+        running.remove(2)
+        XCTAssertFalse(try record().keptCopyRuns(besides: 9, isRunning: alive), "ended")
+        running.insert(2)
+        kept.endAccountedFor()
+        XCTAssertFalse(try record().keptCopyRuns(besides: 9, isRunning: alive))
+        // This process, as the app records itself.
+        XCTAssertFalse(store.keptCopyRuns())
+    }
+
+    func test_an_end_the_partners_were_not_told_of_is_a_stop_in_a_later_session_too() throws {
+        let first = start(1)
+        first.endWithSession()
+        first.endUnaccountedFor()
+        running = []
+        session = "boot/2"
+        XCTAssertNotNil(start(2).unreportedStop)
+    }
+
     func test_a_session_macos_does_not_name_excuses_nothing() throws {
         session = nil
         start(1).endWithSession()

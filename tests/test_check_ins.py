@@ -12,6 +12,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
 from uuid import uuid1, uuid4
 
+from clearpath.check_ins import QUIT_HOLD
 from clearpath.decisions import publish_batch
 from clearpath.partners import Pairing, PairingServer
 from fixtures.partner_mail import plain
@@ -487,10 +488,16 @@ class CheckInTests(unittest.TestCase):
         self.assertFalse((self.mail / removal).exists())
 
     def quit(self, body=None, *, owner=True):
-        """POST /quit: the user quit Clearpath, so the accepted partners hear at once."""
+        """POST /quit: the user quit Clearpath."""
         return self.request("/quit", {} if body is None else body, owner=owner)[0]
 
-    def test_a_quit_emails_the_accepted_partners_at_once_and_only_once_until_a_check_in(self):
+    def quit_for_good(self):
+        """A quit after which Clearpath doesn't open again by itself, so the partners hear of it."""
+        self.assertEqual(self.quit(), 204)
+        self.now += QUIT_HOLD
+        self.alerts()
+
+    def test_a_quit_emails_the_accepted_partners_after_two_minutes_and_only_once_until_a_check_in(self):
         self.partnered("primary", "backup")
         self.assertEqual(self.check_in(), 204)
         self.assertEqual(self.quit(owner=False), 401)
@@ -500,6 +507,9 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.alerts(), [])
 
         self.assertEqual(self.quit(), 204)
+        self.now += QUIT_HOLD - 1
+        self.assertEqual(self.alerts(), [], "Clearpath may still open again by itself.")
+        self.now += 1
         notices = self.alerts()
         self.assertCountEqual([mail["To"] for mail in notices], ["primary@example.test", "backup@example.test"])
         for mail in notices:
@@ -518,7 +528,7 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.check_in(), 204)
         self.assertEqual(self.subjects(), {"Clearpath was quit": 2, "Clearpath is running again": 2})
         # The next quit is told again.
-        self.assertEqual(self.quit(), 204)
+        self.quit_for_good()
         self.assertEqual(self.subjects(), {"Clearpath was quit": 4, "Clearpath is running again": 2})
 
     def reopened(self):
@@ -556,7 +566,7 @@ class CheckInTests(unittest.TestCase):
         # The app fetched a revision for a check-in, then the user quit before it was posted.
         stale = self.revision()
         self.assertEqual(self.quit(), 204)
-        self.now += 60
+        self.now += QUIT_HOLD
         self.assertEqual(self.check_in(stale), 204)
         self.assertEqual(self.subjects(), {"Clearpath was quit": 1})
         with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db:
@@ -565,7 +575,7 @@ class CheckInTests(unittest.TestCase):
         self.now += 30 * 60
         self.assertEqual(self.check_in(), 204)
         self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath is running again": 1})
-        self.assertIn("31 minutes", plain(self.reopened()[0]))
+        self.assertIn("32 minutes", plain(self.reopened()[0]))
 
     def test_a_partner_removed_after_the_quit_hears_nothing_of_the_reopening(self):
         self.partnered("primary", "backup")
@@ -609,7 +619,7 @@ class CheckInTests(unittest.TestCase):
     def test_a_check_in_after_an_uninstall_notice_sends_no_reopening_email(self):
         self.partnered()
         self.assertEqual(self.check_in(), 204)
-        self.assertEqual(self.quit(), 204)
+        self.quit_for_good()
         self.assertEqual(self.request("/uninstall", {})[0], 204)
         self.now += 60 * 60
         self.assertEqual(self.check_in(), 204)
@@ -618,7 +628,7 @@ class CheckInTests(unittest.TestCase):
     def test_a_service_updated_while_a_quit_is_open_still_sends_the_reopening_email(self):
         self.partnered()
         self.assertEqual(self.check_in(), 204)
-        self.assertEqual(self.quit(), 204)
+        self.quit_for_good()
         self.assertEqual(self.subjects(), {"Clearpath was quit": 1})
         self.stop()
         with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
@@ -638,7 +648,7 @@ class CheckInTests(unittest.TestCase):
             db.execute("INSERT INTO check_in_mail VALUES ('5f0c6c8e-2a8a-4c47-9d0b-2a0bbd3c3f1e', 'primary',"
                        " 'primary@example.test', 'weekly')")
         self.start(automatic=False)
-        self.now += 20 * 60
+        self.now += 20 * 60 - QUIT_HOLD
         self.assertEqual(self.check_in(), 204)
         self.assertEqual(self.subjects(), {
             "Clearpath was quit": 1, "Clearpath weekly note": 1, "Clearpath is running again": 1,
@@ -712,7 +722,7 @@ class CheckInTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT last_received, revision, quit_at FROM check_in").fetchone(),
                              (last_received, revision, None))
         self.assertEqual(self.subjects(), {"Clearpath weekly note": 1})
-        self.assertEqual(self.quit(), 204)
+        self.quit_for_good()
         self.assertEqual(self.subjects(), {"Clearpath weekly note": 1, "Clearpath was quit": 1})
         slots = json.loads(self.request("/partners")[1])
         self.assertEqual(slots["primary"]["status"], "accepted")
@@ -743,8 +753,8 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.check_in_stopped(stop), 204)
         self.assertEqual(self.check_in(), 204)
         self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 2})
-        # The next stop is told again.
-        self.now += 5 * 60
+        # The next stop is told again. Within an hour it would be counted instead.
+        self.now += 60 * 60
         self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
         self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 4})
 
@@ -797,7 +807,7 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.check_in(), 204)
         self.now += 5 * 60 * 60
         self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
-        self.assertEqual(self.quit(), 204)
+        self.quit_for_good()
         self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 1, "Clearpath was quit": 1})
         self.assertIn("5 hours", plain(self.stops()[0]))
 
@@ -826,15 +836,108 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.subjects(), {"Clearpath hasn't checked in": 1, "Clearpath stopped unexpectedly": 1})
         self.assertIn("at most 1 day and 1 hour", plain(self.stops()[0]))
 
-    def test_a_database_from_before_unexpected_stops_keeps_its_open_quit_and_queued_mail(self):
+    def test_a_quit_that_reopens_itself_sends_one_email_that_says_both(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.now += 8
+        self.assertEqual(self.check_in(), 204)
+        self.now += DAY / 2
+        self.assertEqual(self.subjects(), {"Clearpath was quit and reopened": 2})
+        self.assertEqual(plain(self.alerts()[0]).strip(),
+                         "It was quit, and opened itself again 8 seconds later.\n"
+                         "If this keeps happening, please check in with the person you support.")
+
+    def test_a_reopening_the_service_sees_late_sends_the_quit_and_the_reopening(self):
+        # The check-in arrives before the service's own pass has told the partners of the quit.
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.stop()
+        self.start(automatic=False)
+        self.assertEqual(self.quit(), 204)
+        self.now += QUIT_HOLD
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath is running again": 1})
+
+    def test_only_partners_accepted_at_the_quit_hear_that_it_reopened_itself(self):
+        self.partnered("primary")
+        self.invite("backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.accept("backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual([mail["To"] for mail in self.alerts()], ["primary@example.test"])
+
+    def test_a_partner_who_accepts_while_a_quit_waits_hears_nothing_of_it(self):
+        self.partnered("primary")
+        self.invite("backup")
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.accept("backup")
+        self.now += QUIT_HOLD
+        self.assertEqual([mail["To"] for mail in self.alerts()], ["primary@example.test"])
+
+    def test_leaving_right_after_a_quit_sends_only_the_removal(self):
         self.partnered()
         self.assertEqual(self.check_in(), 204)
         self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.request("/uninstall", {})[0], 204)
+        self.now += DAY
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
+
+    def test_stops_in_the_hour_after_the_first_are_counted_in_one_email(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.now += 60
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        first = {"Clearpath stopped unexpectedly": 1}
+        self.assertEqual(self.subjects(), first)
+        for _ in range(5):
+            self.now += 120
+            self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.quit(), 204)
+        self.now += 10
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), first)
+        self.now += 60 * 60
+        self.assertEqual(self.subjects(), {**first, "Clearpath stopped again": 1})
+        repeated = [mail for mail in self.alerts() if mail["Subject"] == "Clearpath stopped again"]
+        # Five times two minutes at most, and ten seconds, rounded up.
+        self.assertEqual(plain(repeated[0]).strip(),
+                         "In the last hour, it stopped or was quit 6 more times, and opened again. "
+                         "It was off for at most 11 minutes in all.\nPlease check in with the person you support.")
+        # While it goes on, once an hour. After a quiet hour, the next is told at once again.
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.subjects(), {**first, "Clearpath stopped again": 1})
+        self.now += 60 * 60
+        self.assertEqual(self.subjects(), {**first, "Clearpath stopped again": 2})
+        self.now += 60 * 60
+        self.alerts()
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 2, "Clearpath stopped again": 2})
+
+    def test_a_quit_that_does_not_reopen_is_told_even_in_an_hour_of_counted_stops(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.quit_for_good()
+        self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 1, "Clearpath was quit": 1})
+
+    def test_how_soon_it_opened_again_reads_naturally(self):
+        from clearpath.check_ins import quick
+        for seconds, text in [(0, "1 second"), (1.4, "1 second"), (8, "8 seconds"), (119.4, "119 seconds")]:
+            self.assertEqual(quick(seconds), text)
+
+    def test_a_database_from_before_unexpected_stops_keeps_its_open_quit_and_queued_mail(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.quit_for_good()
         self.stop()
         with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
             before = db.execute("SELECT last_received, revision, quit_at FROM check_in").fetchone()
             # As the reopening email left it, with one waiting.
-            db.execute("ALTER TABLE check_in DROP COLUMN stop_reported")
+            for column in ("stop_reported", "quit_told", "interruption_told", "interruptions", "interrupted_for"):
+                db.execute(f"ALTER TABLE check_in DROP COLUMN {column}")
             db.execute("DROP TABLE check_in_mail")
             db.execute("""
                 CREATE TABLE check_in_mail (

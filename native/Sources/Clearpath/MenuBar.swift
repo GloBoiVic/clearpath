@@ -56,15 +56,53 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var hosting: NSHostingView<Panel>!
     private var windows: [String: NSWindow] = [:]
     private var settings: SettingsWindowController?
-    /// When macOS last announced a logout, restart or shutdown.
-    private var poweringOffSince: ContinuousClock.Instant?
+    /// Whether protection was complete when it last changed, for the thread that handles the end signal.
+    private let protectionComplete = Locked(false)
     private var quitStarted = false
     private var quitAnswered = false
     /// How this quit goes into the run record. Until it's set, the next start reports a stop.
     private var recordQuit: ((RunTracker) -> Void)?
+    /// macOS should leave Clearpath ended: the login session is ending, or this copy handed over or
+    /// was removed.
+    private var endsForGood = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        runs = protection.store.map { RunTracker(store: $0) }
+        KeepRunning.store = protection.store
+        if KeepRunning.startedByMacOS, !SetupInstaller.runningFromApplications {
+            Task { await KeepRunning.startInstalledCopyInstead() }
+            return
+        }
+        // In Applications, only the copy macOS starts comes back when it is quit, so any other hands
+        // over to it before doing anything else. When it can't, this one runs and says so.
+        guard SetupInstaller.runningFromApplications, !KeepRunning.startedByMacOS,
+              KeepRunning.state != .needsApproval else { return launch() }
+        Task {
+            let again = ProcessInfo.processInfo.arguments.contains(KeepRunning.registerAgain)
+            if await !KeepRunning.turnOnAndHandOver(again: again) { launch() }
+        }
+    }
+
+    private func launch() {
+        if KeepRunning.startedByMacOS {
+            Task.detached(priority: .utility) { KeepRunning.removeOldLoginItem() }
+        } else if SetupInstaller.runningFromApplications {
+            // Turned on again in Login Items, macOS starts its own copy, so this one makes way for it.
+            Task {
+                repeat { try? await Task.sleep(for: .seconds(5)) } while !KeepRunning.makeWayIfKeptCopyRuns()
+            }
+        }
+        runs = protection.store.map { RunTracker(store: $0, kept: KeepRunning.startedByMacOS) }
+        if let runs {
+            let store = protection.store, complete = protectionComplete, checkIns = checkIns
+            KeepRunning.onEndSignal {
+                await Quitting.endedBySignal(runs, sessionEnding: { Quitting.sessionEnding }) {
+                    // No check-in follows the notice. The main thread may be busy, so nothing waits for it.
+                    Task { @MainActor in checkIns.halt() }
+                    return await Quitting.send(store: store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
+                                               stop: runs.unreportedStop.map { (id: $0, complete: complete.value) })
+                }
+            }
+        }
         siteBlocks.onPolicyChange = { [unowned self] in protection.reloadPolicy() }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
@@ -85,7 +123,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
                 if partners.status?.setup.complete == true { SetupFlow.markFinished() }
                 if SetupInstaller.runningFromApplications, SetupFlow.finished { showSettings(.general) } else { showSetup() }
             },
-            quit: { NSApp.terminate(nil) }
+            quit: SetupInstaller.runningFromApplications ? nil : { NSApp.terminate(nil) }
         ))
         // The panel is a glass surface, the controls layer; its status rows sit on a solid group.
         // Native glass becomes frosted and more opaque under Reduce Transparency on its own.
@@ -110,32 +148,27 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         protection.start()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poweringOffSince = .now }
+        ) { _ in
+            Quitting.sessionEndingSince.set(.now)
         }
         partners.onPaired = { [unowned self] in Task { await checkIns.checkIn() } }
         checkIns.start()
         Task { await siteBlocks.refreshRequests() }
-        if ProcessInfo.processInfo.arguments.contains(SetupInstaller.continuation) {
-            // The copy that just moved itself to Applications turns on open at login before steps
-            // are counted. The install check reads code signatures, so it runs off the main thread.
-            Task {
-                if await Task.detached(priority: .userInitiated, operation: SetupInstaller.location).value == .installHere {
-                    _ = SetupInstaller.registerLoginItem()
-                }
-                showSetup()
-            }
-        } else if !SetupInstaller.runningFromApplications {
-            showSetup()
-        }
+        // Set by the copy that moved or updated Clearpath, whose setup this one goes on with.
+        let continuing = UserDefaults.standard.bool(forKey: KeepRunning.continueSetupKey)
+        if SetupInstaller.runningFromApplications { UserDefaults.standard.removeObject(forKey: KeepRunning.continueSetupKey) }
+        if continuing || !SetupInstaller.runningFromApplications { showSetup() }
     }
 
     /// A quit the user chooses tells the partner service first (see `Quitting`). Quitting waits for
     /// one attempt of at most `QuitNotice.limit`, and a deadline answers in case anything holds it up.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitStarted else { return .terminateCancel }
-        guard Quitting.notifies(quitReason: Quitting.quitReason, poweringOffSince: poweringOffSince,
+        let quitReason = Quitting.quitReason
+        if quitReason { Quitting.sessionEndingSince.set(.now) }
+        guard Quitting.notifies(quitReason: quitReason, poweringOffSince: Quitting.sessionEndingSince.value,
                                 now: .now, quietly: Quitting.quietly) else {
+            endsForGood = true
             recordQuit = Quitting.quietly ? { $0.endAccountedFor() } : { $0.endWithSession() }
             return .terminateNow
         }
@@ -159,6 +192,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     func applicationWillTerminate(_ notification: Notification) {
         if let runs { recordQuit?(runs) }
+        // AppKit ends with exit code 0, which tells macOS not to open Clearpath again.
+        if KeepRunning.startedByMacOS, !endsForGood { exit(KeepRunning.reopenExitCode) }
     }
 
     private func answerQuit() {
@@ -170,7 +205,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     /// Opens the setup assistant on the steps this run needs. `partnersOnly` shows Partners and Done.
     private func showSetup(partnersOnly: Bool = false) {
         let steps = SetupFlow.steps(
-            installDone: SetupInstaller.runningFromApplications && SetupInstaller.loginItem.status == .enabled,
+            installDone: SetupInstaller.runningFromApplications && KeepRunning.state == .on,
             browsersNeedAttention: SetupFlow.browsersNeedAttention(Browser.supported.map { protection.browsers[$0] }),
             finishedBefore: SetupFlow.finished, partnersOnly: partnersOnly)
         show("setup", SetupAssistant.title, SetupAssistant(
@@ -208,6 +243,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func protectionStateChanged() {
+        protectionComplete.set(PartnerCheckIns.complete(protection.report))
         statusItem.button?.image = shieldImage(for: protection.report)
         statusItem.button?.setAccessibilityLabel("Clearpath. \(protection.report.headline).")
         // SwiftUI recomputes the panel's height when a problem appears or disappears.
@@ -263,8 +299,8 @@ enum ClearpathMain {
     }
 
     /// Never shown, since Clearpath has no menu bar of its own, but it gives the windows the
-    /// standard shortcuts the SwiftUI app had: Cmd-W closes, Cmd-Q quits, editing keys work in fields.
-    /// The panel's own Quit Clearpath row quits the same way.
+    /// standard shortcuts the SwiftUI app had: Cmd-W closes, editing keys work in fields. Cmd-Q and
+    /// the panel's Quit Clearpath row are there only until Clearpath is in Applications.
     private static func shortcutMenu() -> NSMenu {
         func menu(_ title: String, _ items: [(String, Selector, String, NSEvent.ModifierFlags)]) -> NSMenuItem {
             let submenu = NSMenu(title: title)
@@ -276,7 +312,9 @@ enum ClearpathMain {
             return item
         }
         let main = NSMenu()
-        main.addItem(menu("Clearpath", [("Quit Clearpath", #selector(NSApplication.terminate(_:)), "q", .command)]))
+        main.addItem(menu("Clearpath", SetupInstaller.runningFromApplications ? [] : [
+            ("Quit Clearpath", #selector(NSApplication.terminate(_:)), "q", .command),
+        ]))
         main.addItem(menu("Edit", [
             ("Undo", Selector(("undo:")), "z", .command),
             ("Redo", Selector(("redo:")), "z", [.command, .shift]),

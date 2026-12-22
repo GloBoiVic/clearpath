@@ -56,21 +56,27 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Settings → General: open at login, the community list, the version, and Leave Clearpath.
+/// Settings → General: keeping Clearpath running, the community list, the version, and Leave Clearpath.
 struct GeneralSettings: View {
     @ObservedObject var protection: ProtectionModel
     let openUninstall: () -> Void
-    @State private var loginStatus = SetupInstaller.loginItem.status
-    @State private var loginFailed = false
 
     var body: some View {
         Form {
             Section {
-                LabeledContent("Open at login") { openAtLogin }
-                if !SetupInstaller.runningFromApplications {
-                    Text("Clearpath opens at login once it runs from Applications.").foregroundStyle(.secondary)
-                } else if loginFailed, loginStatus != .enabled, loginStatus != .requiresApproval {
-                    FieldError(text: "Clearpath couldn’t register to open at login. Try again.")
+                LabeledContent {
+                    if !SetupInstaller.runningFromApplications {
+                        Text("Off")
+                    } else if protection.report.problems.contains(.notKeptRunning) {
+                        KeepRunningButton()
+                    } else {
+                        Text("On")
+                    }
+                } label: {
+                    Text("Keep Clearpath running")
+                    Text(SetupInstaller.runningFromApplications
+                         ? "Opens at login, and reopens if it’s quit."
+                         : "Turns on once Clearpath is in Applications.")
                 }
             }
             Section {
@@ -105,25 +111,6 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { loginStatus = SetupInstaller.loginItem.status }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            loginStatus = SetupInstaller.loginItem.status
-        }
-    }
-
-    @ViewBuilder private var openAtLogin: some View {
-        if !SetupInstaller.runningFromApplications {
-            Text("Off")
-        } else if loginStatus == .enabled {
-            Text("On")
-        } else if loginStatus == .requiresApproval {
-            Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
-        } else {
-            Button("Turn on open at login") {
-                loginFailed = !SetupInstaller.registerLoginItem()
-                loginStatus = SetupInstaller.loginItem.status
-            }
-        }
     }
 
     private var listSummary: String {

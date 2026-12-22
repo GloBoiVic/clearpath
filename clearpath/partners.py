@@ -316,15 +316,11 @@ class Pairing:
             pass  # The notice is recorded. The service loop retries the durable outbox.
 
     def quit(self):
-        """The user quit Clearpath. The first notice since the last check-in emails the accepted
-        partners at once."""
+        """The user quit Clearpath. After the first notice since the last check-in, the accepted
+        partners hear of it unless Clearpath soon opens again by itself."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             self.check_ins.quit(db)
-        try:
-            self.check_ins.deliver()
-        except (OSError, sqlite3.Error):
-            pass  # The notice is recorded. The service loop retries the durable outbox.
 
     def accept(self, role, token):
         with closing(self.connect()) as db, db:

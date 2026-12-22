@@ -1,6 +1,5 @@
 import AppKit
 import ClearpathCore
-import ServiceManagement
 import SwiftUI
 
 struct UninstallView: View {
@@ -10,7 +9,9 @@ struct UninstallView: View {
     let stopCheckIns: @MainActor () async -> Void
     @State private var confirmation = UninstallConfirmation()
     @State private var running = false
-    @State private var feedback: String?
+    @State private var feedback = Uninstaller.stepsLeft
+    /// The app is in the Trash but some steps are left, so all this copy can still do is quit.
+    @State private var onlyQuit = Uninstaller.stepsLeft != nil
     /// A pairing exists, or can't be ruled out, so the partner service will be told.
     @State private var paired = false
     private let clock = ContinuousClock()
@@ -18,7 +19,7 @@ struct UninstallView: View {
     var body: some View {
         Form {
             Section("Leave Clearpath") {
-                Text("Clearpath will stop opening at login, delete your block list and removal requests, reset its Automation permissions and move the app to the Trash.")
+                Text("Clearpath will stop opening by itself, delete your block list and removal requests, reset its Automation permissions and move the app to the Trash.")
                 if paired {
                     Text(Uninstaller.pairedLine)
                 }
@@ -38,12 +39,15 @@ struct UninstallView: View {
                         Button(role: .destructive, action: uninstall) {
                             Text(confirmation.buttonTitle(at: now)).monospacedDigit()
                         }
-                        .disabled(!confirmation.allowsAuthorization(at: now))
+                        .disabled(onlyQuit || !confirmation.allowsAuthorization(at: now))
                     }
                 }
             }
             if let feedback {
-                Section { Text(feedback).textSelection(.enabled) }
+                Section {
+                    Text(feedback).textSelection(.enabled)
+                    if onlyQuit { Button("Quit Clearpath", action: quit) }
+                }
             }
         }
         .formStyle(.grouped)
@@ -62,17 +66,24 @@ struct UninstallView: View {
     }
 
     private func uninstall() {
-        guard !running, confirmation.allowsAuthorization(at: clock.now) else { return }
+        guard !running, !onlyQuit, confirmation.allowsAuthorization(at: clock.now) else { return }
         running = true
         feedback = nil
         Task {
             let (problem, notice) = await Task.detached(priority: .userInitiated) { [store, allowLoopbackHTTP, stopCheckIns] in
                 await Uninstaller.run(store: store, allowLoopbackHTTP: allowLoopbackHTTP, stopCheckIns: stopCheckIns)
             }.value
-            running = false
             let partners = notice.flatMap(Uninstaller.partnerLine)
+            // Before the last message too: macOS ends this copy if that stays open for long.
+            if notice != nil { await Uninstaller.removePreferencesFile() }
+            running = false
             if let problem {
                 feedback = [problem, partners].compactMap { $0 }.joined(separator: " ")
+                onlyQuit = notice != nil
+                if onlyQuit {
+                    Uninstaller.stepsLeft = feedback
+                    KeepRunning.stopIgnoringEndSignal()
+                }
                 return
             }
             let alert = NSAlert()
@@ -81,6 +92,13 @@ struct UninstallView: View {
                 .compactMap { $0 }.joined(separator: " ")
             alert.addButton(withTitle: "Done")
             alert.runModal()
+            quit()
+        }
+    }
+
+    private func quit() {
+        Task {
+            await Uninstaller.removePreferencesFile()
             // The service already has the uninstall notice.
             Quitting.quietly = true
             NSApp.terminate(nil)
@@ -90,6 +108,9 @@ struct UninstallView: View {
 
 /// Removes Clearpath for the signed-in user. Nothing here needs an administrator.
 enum Uninstaller {
+    /// What the user still has to do after the app went to the Trash, for a window opened again.
+    @MainActor static var stepsLeft: String?
+
     static let pairedLine = "Clearpath will also tell your partner service. It emails any partners you have that Clearpath was removed, and closes open requests."
 
     /// Whether Leave Clearpath will tell a partner service. A pairing that can't be read counts as paired.
@@ -135,14 +156,9 @@ enum Uninstaller {
         return (removeTheRest(bundleID), notice)
     }
 
-    /// Everything after the app: the login item, the folder, preferences and Automation permissions.
+    /// Everything after the app: the folder, preferences, Automation permissions and what keeps Clearpath running.
     private static func removeTheRest(_ bundleID: String) -> String? {
-        let item = SetupInstaller.loginItem
-        if item.status == .enabled || item.status == .requiresApproval {
-            try? item.unregister()
-        }
         var problems: [String] = []
-        if item.status == .enabled { problems.append("Remove Clearpath in System Settings → General → Login Items.") }
         if let directory = try? RuleStore.userDirectory(), FileManager.default.fileExists(atPath: directory.path) {
             do { try FileManager.default.removeItem(at: directory) } catch {
                 problems.append("Delete the folder \(directory.path).")
@@ -152,10 +168,30 @@ enum Uninstaller {
         if !resetAutomation(bundleID) {
             problems.append("Turn off Clearpath in System Settings → Privacy & Security → Automation.")
         }
+        // Last, because macOS then ends this process: at once if it didn't ignore the request, or
+        // after the agent's exit time.
+        if !KeepRunning.turnOff() { problems.append("Turn off Clearpath in \(KeepRunning.settingsPath).") }
         guard problems.isEmpty else {
             return "Clearpath is in the Trash, but some steps need you: " + problems.joined(separator: " ")
         }
         return nil
+    }
+
+    /// macOS writes the emptied preferences back as an empty file, a moment after they are removed.
+    /// This deletes that file until it stays gone for a second.
+    @MainActor
+    static func removePreferencesFile() async {
+        guard let bundleID = Bundle.main.bundleIdentifier,
+              let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else { return }
+        let file = library.appendingPathComponent("Preferences/\(bundleID).plist")
+        var gone = 0
+        for _ in 0..<20 where gone < 4 {
+            UserDefaults.standard.removePersistentDomain(forName: bundleID)
+            CFPreferencesAppSynchronize(bundleID as CFString)
+            gone = FileManager.default.fileExists(atPath: file.path) ? 0 : gone + 1
+            try? FileManager.default.removeItem(at: file)
+            try? await Task.sleep(for: .milliseconds(250))
+        }
     }
 
     private static func resetAutomation(_ bundleID: String) -> Bool {

@@ -222,9 +222,10 @@ final class ProtectionStatusTests: XCTestCase {
     }
 
     private func report(_ statuses: [BrowserStatus], blockPage: Bool = true, readable: Bool = true, list: Bool = true,
-                        unchecked: UncheckedBrowsers = .found([])) -> ProtectionReport {
+                        unchecked: UncheckedBrowsers = .found([]), kept: Bool = true) -> ProtectionReport {
         ProtectionReport(browsers: Array(zip(Browser.supported, statuses)), blockPageAvailable: blockPage,
-                         blockListReadable: readable, communityListLoaded: list, uncheckedRunning: unchecked)
+                         blockListReadable: readable, communityListLoaded: list, uncheckedRunning: unchecked,
+                         keptRunning: kept)
     }
 
     func testProtectionIsOnOnlyWhenEveryRunningBrowserIsCheckedAndTheListIsLoaded() {
@@ -246,6 +247,7 @@ final class ProtectionStatusTests: XCTestCase {
             (report([.protected, .notRunning, .notRunning], blockPage: false), .appIncomplete),
             (report([.protected, .notRunning, .notRunning], unchecked: .found(["Firefox"])), .unsupported("Firefox")),
             (report([.protected, .notRunning, .notRunning], unchecked: .unknown), .browsersUnknown),
+            (report([.protected, .notRunning, .notRunning], kept: false), .notKeptRunning),
             (report([.notRunning, .notRunning, .notRunning, .denied, .protected]), .denied(.edge)),
             (report([.notRunning, .notRunning, .notRunning, .protected, .failing("x")]), .notChecking(.vivaldi, "x")),
             (report([.notRunning, .notRunning, .notRunning, .needsPermission, .notInstalled]), .needsPermission(.edge)),

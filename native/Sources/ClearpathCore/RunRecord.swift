@@ -15,6 +15,8 @@ struct RunRecord: Codable, Equatable {
         /// The login session this run quit in because macOS was ending it. A logout, restart or
         /// shutdown excuses the run only once that session is over, since it can be cancelled.
         var endedWithSession: String?
+        /// macOS started this run from Applications and starts Clearpath again when it ends.
+        var kept: Bool?
     }
 
     var runs: [Run] = []
@@ -45,6 +47,11 @@ struct RunRecord: Codable, Equatable {
         startTime(of: run.pid) == run.started
     }
 
+    /// Whether macOS's own copy runs, other than process `pid`.
+    func keptCopyRuns(besides pid: Int32, isRunning: (Run) -> Bool) -> Bool {
+        runs.contains { $0.kept == true && $0.pid != pid && isRunning($0) }
+    }
+
     /// This login session: the boot, and the number the kernel gave the login. Nil when macOS doesn't say.
     static func currentSession() -> String? {
         var size = 0
@@ -67,16 +74,18 @@ public final class RunTracker: @unchecked Sendable {
 
     /// Call once, before anything else creates the block list: a Mac with a block list or a pairing
     /// but no record it can read has run Clearpath before, and how that run ended is unknown, so it
-    /// counts as a stop to report. The first run after installing has neither.
-    public convenience init(store: RuleStore) {
-        self.init(store: store, pid: getpid(), session: RunRecord.currentSession(), isRunning: RunRecord.isRunning)
+    /// counts as a stop to report. The first run after installing has neither. `kept` when macOS
+    /// started this copy and starts it again, so other copies can make way for it.
+    public convenience init(store: RuleStore, kept: Bool = false) {
+        self.init(store: store, pid: getpid(), session: RunRecord.currentSession(), kept: kept,
+                  isRunning: RunRecord.isRunning)
     }
 
-    init(store: RuleStore, pid: Int32, session: String?, isRunning: (RunRecord.Run) -> Bool) {
+    init(store: RuleStore, pid: Int32, session: String?, kept: Bool = false, isRunning: (RunRecord.Run) -> Bool) {
         self.store = store
         self.session = session
         id = UUID()
-        let run = RunRecord.Run(id: id, pid: pid, started: RunRecord.startTime(of: pid) ?? 0)
+        let run = RunRecord.Run(id: id, pid: pid, started: RunRecord.startTime(of: pid) ?? 0, kept: kept ? true : nil)
         var found: UUID?
         do {
             try store.withLock {
@@ -113,8 +122,13 @@ public final class RunTracker: @unchecked Sendable {
 
     /// macOS is logging out, restarting or shutting down. If that is cancelled, this run ended
     /// without the partners hearing of it, and the next start in the same login session reports it.
-    public func endWithSession() {
-        edit { [id, session] record in
+    public func endWithSession() { markEnd(session) }
+
+    /// The partners weren't told of this end, so the next start reports it, in any login session.
+    public func endUnaccountedFor() { markEnd(nil) }
+
+    private func markEnd(_ session: String?) {
+        edit { [id] record in
             guard let index = record.runs.firstIndex(where: { $0.id == id }) else { return }
             record.runs[index].endedWithSession = session
         }
@@ -132,6 +146,14 @@ public final class RunTracker: @unchecked Sendable {
 }
 
 extension RuleStore {
+    /// Whether the copy macOS keeps running is running now, for this user, other than this process.
+    public func keptCopyRuns() -> Bool {
+        runRecord()?.keptCopyRuns(besides: getpid(), isRunning: RunRecord.isRunning) == true
+    }
+
+    /// When the kernel started process `pid`, or nil when this user has no such process.
+    public static func processStart(of pid: Int32) -> UInt64? { RunRecord.startTime(of: pid) }
+
     var runsFile: URL { directory.appendingPathComponent("runs.json") }
 
     /// Whether Clearpath left a block list or a pairing here. One whose presence can't be checked counts.
@@ -141,7 +163,7 @@ extension RuleStore {
             || lstat(runsFile.path, &info) == 0
     }
 
-    /// Call with the lock held. Nil when there is no record or it can't be read.
+    /// Call with the lock held to change it. Nil when there is no record or it can't be read.
     func runRecord() -> RunRecord? {
         try? Self.decoder.decode(RunRecord.self, from: readFile(runsFile))
     }

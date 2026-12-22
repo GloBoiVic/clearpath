@@ -26,6 +26,7 @@ final class ProtectionModel: ObservableObject {
     /// Until the first load finishes, the menu bar keeps saying it is checking.
     private var loadedOnce = false
     private var asked: Set<Browser> = []
+    private var keptRunningKnown: (value: Bool, at: ContinuousClock.Instant)?
 
     init() {
         store = try? RuleStore(directory: RuleStore.userDirectory())
@@ -101,11 +102,22 @@ final class ProtectionModel: ObservableObject {
                                     blockPageAvailable: blockPage != nil,
                                     blockListReadable: blockListReadable,
                                     communityListLoaded: communityList != nil && communityRulesPresent,
-                                    uncheckedRunning: LaunchServices.uncheckedRunning())
+                                    uncheckedRunning: LaunchServices.uncheckedRunning(),
+                                    keptRunning: keptRunning())
         guard next != report || current != browsers else { return }
         report = next
         browsers = current
         onChange?()
+    }
+
+    /// Whether Clearpath comes back when it is quit. Asking macOS takes a few milliseconds, so the
+    /// answer is kept for 10 seconds.
+    private func keptRunning() -> Bool {
+        if let known = keptRunningKnown, known.at.duration(to: .now) < .seconds(10) { return known.value }
+        let value = KeepRunning.comesBack(installed: SetupInstaller.runningFromApplications, setUp: SetupFlow.finished || store?.paired() != false,
+                                          startedByMacOS: KeepRunning.startedByMacOS, state: KeepRunning.state)
+        keptRunningKnown = (value, .now)
+        return value
     }
 
     /// Loads the block list into the monitor. An unreadable list keeps the last good one in the

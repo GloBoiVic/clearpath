@@ -7,10 +7,11 @@ bundle=artifacts/Clearpath.app
 swift build -c release --package-path native --scratch-path artifacts/native-build --product Clearpath
 bin="$(swift build -c release --package-path native --scratch-path artifacts/native-build --show-bin-path)"
 rm -rf "$bundle"
-mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$bundle/Contents/Library/LaunchAgents"
 cp "$bin/Clearpath" "$bundle/Contents/MacOS/"
 cp app/AppIcon.icns app/blocked.html clearpath/partner-copy.json "$bundle/Contents/Resources/"
 cp app/Info.plist "$bundle/Contents/Info.plist"
+cp app/io.clearpath.Clearpath.keep-running.plist "$bundle/Contents/Library/LaunchAgents/"
 # Each build gets its own version: the base in app/Info.plist, then a build number that grows
 # with every commit (scripts/build-version.sh). ClearpathCommit names the exact commit.
 plist="$bundle/Contents/Info.plist"
