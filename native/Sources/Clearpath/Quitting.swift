@@ -9,7 +9,7 @@ import ClearpathCore
 @MainActor
 enum Quitting {
     /// Set before Clearpath quits for its own reasons: after Leave Clearpath, which told the service
-    /// already, and when the copy in Applications takes over from this one.
+    /// already, and when another copy takes over from this one.
     static var quietly = false
 
     /// How long a logout, restart or shutdown that macOS announced counts as under way. One that is
@@ -23,6 +23,29 @@ enum Quitting {
         if quietly || quitReason { return false }
         if let poweringOffSince, now - poweringOffSince < sessionEndingWindow { return false }
         return true
+    }
+
+    /// When the login session last began to end: macOS announced it, or its quit request gave a reason.
+    /// Read off the main thread when Clearpath is ended with a signal.
+    nonisolated static let sessionEndingSince = Locked<ContinuousClock.Instant?>(nil)
+
+    nonisolated static var sessionEnding: Bool {
+        !notifies(quitReason: false, poweringOffSince: sessionEndingSince.value, now: .now, quietly: false)
+    }
+
+    /// Clearpath was asked to end with a signal. macOS does that when the login session ends, a moment
+    /// after its quit request and without waiting for it, so that is recorded first. Activity Monitor's
+    /// Quit, `kill` and turning Clearpath off in Login Items do it too: unless the session is ending,
+    /// the partner service is told as for any quit.
+    nonisolated static func endedBySignal(_ runs: RunTracker, sessionEnding: () -> Bool,
+                                          send: () async -> QuitNotice) async {
+        runs.endWithSession()
+        // Lets the main thread see a quit request that arrived just before the signal.
+        for _ in 0..<5 {
+            if sessionEnding() { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if await send() == .notSent { runs.endUnaccountedFor() } else { runs.endAccountedFor() }
     }
 
     /// Whether the event that asked Clearpath to quit says the session is ending.

@@ -74,7 +74,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 - **Without a partner service,** removals wait seven days on the Mac's clock. Without a partner, nobody is told when Clearpath is removed.
 - **Quitting Clearpath with a partner** ([#117](https://github.com/GloBoiVic/clearpath/issues/117)).
   - Clearpath normally reopens itself within seconds of a quit, for example from Activity Monitor. The partner service waits two minutes, and each accepted partner then gets one email: Clearpath was quit, and opened itself again after so many seconds.
-  - When it doesn't open again in two minutes, the partners get an email that Clearpath was quit. Quitting can't be prevented, and this doesn't try to: it decides only how soon partners hear.
+  - When it doesn't open again in two minutes, for example because the user turned it off in Login Items, the partners get an email that Clearpath was quit. Quitting can't be prevented, and this doesn't try to: it decides only how soon partners hear.
   - The **Update** button quits the old version and opens the new one, so partners get the same one email.
   - Logging out, restarting or shutting down sends nothing.
   - One notice per quit, and none again until Clearpath has checked in since.
@@ -82,7 +82,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - Quits and stops that Clearpath comes back from in the hour after the first are counted instead of emailed one by one. Once an hour while they go on, one email says how many there were and how long Clearpath was off in all, at most.
   - Quitting never waits on the network for more than a few seconds. A notice that can't be sent, Force Quit and a crash are told when Clearpath opens again (below), or by the missed-check-in alert after 24 hours, which is unchanged.
 - **Stopping without a notice** ([#149](https://github.com/GloBoiVic/clearpath/issues/149)).
-  - Force Quit, `kill`, a crash, a power loss, and a quit whose notice couldn't be sent tell nobody at the time. Clearpath's next check-in reports it, and each accepted partner gets one email: Clearpath stopped unexpectedly, is running again, and how long it was off at most.
+  - Force Quit, a crash, a power loss, and a quit whose notice couldn't be sent tell nobody at the time. Clearpath's next check-in reports it, and each accepted partner gets one email: Clearpath stopped unexpectedly, is running again, and how long it was off at most.
   - The longest it can have been off is the time since the last check-in, on the service's clock, so editing files or the clock on the Mac can't shorten it.
   - Restarting the Mac afterwards doesn't excuse it. When Clearpath can't tell how its last run ended, it counts as an unexpected stop. The first run after installing doesn't.
   - An ordinary logout, restart or shutdown, Leave Clearpath and moving to Applications report nothing. A logout that was cancelled after Clearpath had quit does. A quit the partners were already told of isn't told twice.

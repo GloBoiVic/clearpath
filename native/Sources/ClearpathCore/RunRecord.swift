@@ -115,13 +115,8 @@ public final class RunTracker: @unchecked Sendable {
     /// without the partners hearing of it, and the next start in the same login session reports it.
     public func endWithSession() { markEnd(session) }
 
-    /// macOS asked this process to end, as it does when the login session ends, without waiting for a
-    /// quit to finish. Recorded at once, because little time is left. It also asks when the user turns
-    /// Clearpath off in Login Items; `turnedOff` finds that out, and the end is then one to report.
-    public func terminated(turnedOff: () -> Bool) {
-        markEnd(session)
-        if turnedOff() { markEnd(nil) }
-    }
+    /// The partners weren't told of this end, so the next start reports it, in any login session.
+    public func endUnaccountedFor() { markEnd(nil) }
 
     private func markEnd(_ session: String?) {
         edit { [id] record in

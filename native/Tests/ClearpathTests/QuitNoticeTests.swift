@@ -204,6 +204,36 @@ final class QuitNoticeTests: XCTestCase {
         XCTAssertEqual(try checkInSubjects(), [], "The service would take the stop to be this quit.")
     }
 
+    /// Clearpath ended with a signal: what the record holds when the service is asked, and afterwards.
+    private func endBySignal(sessionEnding: Bool, notice: QuitNotice) async throws -> (asked: RunRecord?, after: RunRecord) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let store = RuleStore(directory: folder)
+        let runs = RunTracker(store: store)
+        var asked: RunRecord?
+        await Quitting.endedBySignal(runs, sessionEnding: { sessionEnding }) {
+            asked = store.runRecord()
+            return notice
+        }
+        return (asked, try XCTUnwrap(store.runRecord()))
+    }
+
+    func test_an_end_signal_tells_the_service_unless_the_login_session_is_ending() async throws {
+        let logout = try await endBySignal(sessionEnding: true, notice: .sent)
+        XCTAssertNil(logout.asked, "Nobody is told of a logout.")
+        XCTAssertNotNil(logout.after.runs.first?.endedWithSession)
+
+        let told = try await endBySignal(sessionEnding: false, notice: .sent)
+        XCTAssertNotNil(told.asked?.runs.first?.endedWithSession, "Recorded first, in case the session ends meanwhile.")
+        XCTAssertEqual(told.after.runs, [])
+        let unpaired = try await endBySignal(sessionEnding: false, notice: .notPaired)
+        XCTAssertEqual(unpaired.after.runs, [])
+
+        let untold = try await endBySignal(sessionEnding: false, notice: .notSent)
+        XCTAssertEqual(untold.after.runs.count, 1, "The next start reports it.")
+        XCTAssertNil(untold.after.runs.first?.endedWithSession)
+    }
+
     func test_only_a_quit_the_user_chooses_tells_the_service() {
         let now = ContinuousClock.now
         // Quit Clearpath, Cmd-Q, or a quit request from another app with no reason.

@@ -56,8 +56,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var hosting: NSHostingView<Panel>!
     private var windows: [String: NSWindow] = [:]
     private var settings: SettingsWindowController?
-    /// When macOS last announced a logout, restart or shutdown.
-    private var poweringOffSince: ContinuousClock.Instant?
+    /// Whether protection was complete when it last changed, for the thread that handles the end signal.
+    private let protectionComplete = Locked(false)
     private var quitStarted = false
     private var quitAnswered = false
     /// How this quit goes into the run record. Until it's set, the next start reports a stop.
@@ -89,7 +89,17 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             }
         }
         runs = protection.store.map { RunTracker(store: $0) }
-        if let runs { KeepRunning.recordEndSignal(in: runs) }
+        if let runs {
+            let store = protection.store, complete = protectionComplete, checkIns = checkIns
+            KeepRunning.onEndSignal {
+                await Quitting.endedBySignal(runs, sessionEnding: { Quitting.sessionEnding }) {
+                    // No check-in follows the notice. The main thread may be busy, so nothing waits for it.
+                    Task { @MainActor in checkIns.halt() }
+                    return await Quitting.send(store: store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
+                                               stop: runs.unreportedStop.map { (id: $0, complete: complete.value) })
+                }
+            }
+        }
         siteBlocks.onPolicyChange = { [unowned self] in protection.reloadPolicy() }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
@@ -135,8 +145,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         protection.start()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poweringOffSince = .now }
+        ) { _ in
+            Quitting.sessionEndingSince.set(.now)
         }
         partners.onPaired = { [unowned self] in Task { await checkIns.checkIn() } }
         checkIns.start()
@@ -151,7 +161,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     /// one attempt of at most `QuitNotice.limit`, and a deadline answers in case anything holds it up.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitStarted else { return .terminateCancel }
-        guard Quitting.notifies(quitReason: Quitting.quitReason, poweringOffSince: poweringOffSince,
+        let quitReason = Quitting.quitReason
+        if quitReason { Quitting.sessionEndingSince.set(.now) }
+        guard Quitting.notifies(quitReason: quitReason, poweringOffSince: Quitting.sessionEndingSince.value,
                                 now: .now, quietly: Quitting.quietly) else {
             endsForGood = true
             recordQuit = Quitting.quietly ? { $0.endAccountedFor() } : { $0.endWithSession() }
@@ -228,6 +240,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     private func protectionStateChanged() {
+        protectionComplete.set(PartnerCheckIns.complete(protection.report))
         statusItem.button?.image = shieldImage(for: protection.report)
         statusItem.button?.setAccessibilityLabel("Clearpath. \(protection.report.headline).")
         // SwiftUI recomputes the panel's height when a problem appears or disappears.

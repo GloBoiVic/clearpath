@@ -1,5 +1,4 @@
 import AppKit
-import ClearpathCore
 import os
 import ServiceManagement
 import SwiftUI
@@ -65,14 +64,16 @@ enum KeepRunning {
 
     private nonisolated static let endSignal = OSAllocatedUnfairLock<DispatchSourceSignal?>(uncheckedState: nil)
 
-    /// Records how Clearpath ends when macOS asks it to with a signal (see `RunTracker.terminated`).
-    /// Off the main thread, which may be busy with the quit request that comes just before.
-    static func recordEndSignal(in runs: RunTracker) {
+    /// Runs `ended` when macOS asks Clearpath to end with a signal, then ends. Off the main thread,
+    /// which may be busy with a quit request that came just before.
+    static func onEndSignal(_ ended: @escaping @Sendable () async -> Void) {
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: DispatchQueue(label: "io.clearpath.end", qos: .userInteractive))
         source.setEventHandler {
-            runs.terminated(turnedOff: isTurnedOff)
-            _exit(reopenExitCode)
+            Task.detached(priority: .userInitiated) {
+                await ended()
+                _exit(reopenExitCode)
+            }
         }
         source.resume()
         endSignal.withLock { $0 = source }
@@ -93,18 +94,6 @@ enum KeepRunning {
         if SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval {
             try? SMAppService.mainApp.unregister()
         }
-    }
-
-    /// Whether the user turned Clearpath off in Login Items. Any other answer, or none within a second,
-    /// counts as no: the services that know end with the login session too.
-    nonisolated static func isTurnedOff() -> Bool {
-        let answer = DispatchSemaphore(value: 0)
-        let off = Locked(false)
-        DispatchQueue.global(qos: .userInitiated).async {
-            off.set(state == .needsApproval)
-            answer.signal()
-        }
-        return answer.wait(timeout: .now() + 1) == .success && off.value
     }
 
     /// For Leave Clearpath, as its last step: macOS asks the process it started to end, so this one

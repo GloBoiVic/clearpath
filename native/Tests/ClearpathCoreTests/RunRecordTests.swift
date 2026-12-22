@@ -84,29 +84,13 @@ final class RunRecordTests: XCTestCase {
         XCTAssertNotNil(start(4).unreportedStop)
     }
 
-    func test_a_signal_is_a_logout_once_the_session_is_over_unless_the_user_turned_clearpath_off() throws {
-        // The session ended: recorded before macOS is even asked about Login Items.
+    func test_an_end_the_partners_were_not_told_of_is_a_stop_in_a_later_session_too() throws {
         let first = start(1)
-        first.terminated { [store] in
-            XCTAssertEqual(store!.runRecord()?.runs.first?.endedWithSession, "boot/1")
-            return false
-        }
+        first.endWithSession()
+        first.endUnaccountedFor()
         running = []
         session = "boot/2"
-        XCTAssertNil(start(2).unreportedStop)
-
-        // `kill`: the session goes on, so it's a stop.
-        start(3).terminated { false }
-        running = [2]
-        let killed = start(4)
-        XCTAssertNotNil(killed.unreportedStop)
-        killed.confirm(try XCTUnwrap(killed.unreportedStop))
-
-        // Turned off in Login Items: still a stop after logging in again.
-        killed.terminated { true }
-        running = []
-        session = "boot/3"
-        XCTAssertNotNil(start(5).unreportedStop)
+        XCTAssertNotNil(start(2).unreportedStop)
     }
 
     func test_a_session_macos_does_not_name_excuses_nothing() throws {
