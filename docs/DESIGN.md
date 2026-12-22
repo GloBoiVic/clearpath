@@ -114,7 +114,7 @@ The setup assistant, Settings, Block a site, Blocked sites and Leave Clearpath o
 
 The menu-bar mark is a monochrome path inside a shield when protection is on, and an empty shield with **!** when it isn't (**?** while the first checks run). Give it an accessibility label with the headline.
 
-The panel is a glass surface. It opens with **Clearpath**, then **Protection is on** with a green check when every open supported browser is being checked and the community list has loaded. Otherwise it shows **Protection is incomplete** with an orange warning symbol, or **Checking protection…** at launch. Problems the browser rows don't show appear as secondary text below the headline, for example **Firefox is open, and Clearpath can’t check it.** When macOS can't say which apps are browsers, the line is **Clearpath can’t tell which browsers are open.** An installed browser that isn't open never changes the headline.
+The panel is a glass surface. It opens with **Clearpath**, then **Protection is on** with a green check when every open supported browser is being checked and the community list has loaded. Otherwise it shows **Protection is incomplete** with an orange warning symbol, or **Checking protection…** at launch. Problems the browser rows don't show appear as secondary text below the headline, for example **Firefox is open, and Clearpath can’t check it.** When the community list hasn't updated for three weeks, the last line says since when and that newer sites on it aren't blocked; the headline doesn't change. When macOS can't say which apps are browsers, the line is **Clearpath can’t tell which browsers are open.** An installed browser that isn't open never changes the headline.
 
 Below the headline, an inset group on a solid background holds one status row each for **Safari**, **Chrome**, **Brave**, **Edge** and **Vivaldi**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. **Pending removals** shows its count and a chevron, and opens **Blocked sites**.
 
@@ -219,7 +219,7 @@ A standard Mac settings window with **General**, **Browsers** and **Partners** t
 
 - **General.**
   - **Keep Clearpath running**, with *Opens at login, and reopens if it’s quit.*, shows **On**, or the button **Keep Clearpath running**, or **Open Login Items Settings** when it was turned off there.
-  - **Community blocklist** is one status line with when it last updated. Its version is behind **ⓘ**. When it hasn't loaded, the line says only the user's sites are blocked until it does. **Try again** appears when it hasn't loaded or the last update failed.
+  - **Community blocklist** is one status line with when it last updated. Its version is behind **ⓘ**. When it hasn't loaded, the line says only the user's sites are blocked until it does. **Try again** appears when it hasn't loaded or the last update failed. When the list grew a lot, the line under it says Clearpath is checking it for a few days before using it.
   - **Version** shows Clearpath's version.
   - **Leave Clearpath…** is at the bottom, when running from Applications. It opens the Leave Clearpath window.
 - **Browsers.** The same rows, **Other browsers on this Mac** and **ⓘ** as the assistant's **Browsers** step.

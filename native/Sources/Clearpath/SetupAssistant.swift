@@ -536,7 +536,7 @@ private struct DoneStep: View {
                     FieldError(text: error)
                     Spacer()
                     if !protection.updatingList {
-                        Button("Try again") { Task { await protection.updateCommunityList() } }
+                        Button("Try again") { Task { await protection.updateCommunityList(asked: true) } }
                     }
                 }
             }
@@ -548,7 +548,7 @@ private struct DoneStep: View {
                       done: false)
                 Spacer()
                 if !protection.updatingList {
-                    Button("Try again") { Task { await protection.updateCommunityList() } }
+                    Button("Try again") { Task { await protection.updateCommunityList(asked: true) } }
                 }
             }
         }

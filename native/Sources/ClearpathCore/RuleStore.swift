@@ -113,6 +113,7 @@ public final class RuleStore: @unchecked Sendable {
     public var policyFile: URL { directory.appendingPathComponent("policy.json") }
     var removalsFile: URL { directory.appendingPathComponent("site-removals.json") }
     var communityListFile: URL { directory.appendingPathComponent("community-list.json") }
+    var communityGrowthFile: URL { directory.appendingPathComponent("community-list-growth.json") }
 
     private let closedLock = NSLock()
     private var closed = false

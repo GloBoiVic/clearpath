@@ -55,9 +55,9 @@ final class TabDecisionTests: XCTestCase {
         XCTAssertEqual(d.verdict(for: "https://www.BÜCHER.test/page"), .block)
     }
 
-    /// The full community list is ~100k names; this uses 150k synthetic ones.
+    /// The largest community list allowed: 600k synthetic names. The real one held 315k in December 2026.
     func testFullSizeListLoadsAndMatchesQuickly() throws {
-        let names = (0..<150_000).map { "n\($0).blocked.test" }
+        let names = (0..<600_000).map { "n\($0).blocked.test" }
         let data = try JSONSerialization.data(withJSONObject: ["adult": names, "custom": [String](), "allow": [String]()])
         var started = Date()
         let policy = try Policy(data: data)

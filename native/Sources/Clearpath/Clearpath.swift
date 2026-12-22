@@ -59,14 +59,17 @@ struct Panel: View {
         .frame(width: 320)
     }
 
-    /// Problems the browser rows don't already show.
+    /// Problems the browser rows don't already show, and an old community list. That one still
+    /// blocks everything on it, so it doesn't make protection incomplete.
     private var notes: [String] {
-        protection.report.problems.compactMap { problem in
+        let problems = protection.report.problems.compactMap { problem in
             switch problem {
-            case .checking, .needsPermission, .denied: return nil
+            case .checking, .needsPermission, .denied: return nil as String?
             default: return problem.message
             }
         }
+        guard let list = protection.communityList, list.isStale(at: .now) else { return problems }
+        return problems + ["The community blocklist hasn’t updated since \(list.lastSuccess.formatted(date: .abbreviated, time: .omitted)). Newer sites on it aren’t blocked."]
     }
 
     /// A row that opens a window, with an optional trailing value before its chevron.

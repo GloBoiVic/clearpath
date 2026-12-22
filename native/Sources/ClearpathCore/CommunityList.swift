@@ -3,9 +3,66 @@ import Foundation
 public struct CommunityListStatus: Codable, Equatable, Sendable {
     public let lastSuccess: Date
     public let sourceVersion: String
+    /// The last list Clearpath turned down since then, if any.
+    var refusal: Refusal?
+
+    /// The source answered with a list Clearpath doesn't use. Asking again within the day would only
+    /// download the same one, so the hourly check repeats the reason instead.
+    struct Refusal: Codable, Equatable, Sendable {
+        let at: Date
+        let reason: String
+
+        func isRecent(at now: Date) -> Bool {
+            now >= at && now.timeIntervalSince(at) < CommunityListGrowth.nearlyADay
+        }
+    }
 
     func isDue(at now: Date) -> Bool {
         now < lastSuccess || now.timeIntervalSince(lastSuccess) >= 7 * 24 * 60 * 60
+    }
+
+    /// Updates have failed or been refused for two weeks after the weekly one was due. A success in
+    /// the future was recorded by a clock that was wrong, so it says nothing.
+    public func isStale(at now: Date) -> Bool {
+        now < lastSuccess || now.timeIntervalSince(lastSuccess) >= 21 * 24 * 60 * 60
+    }
+}
+
+/// A list that grew by more than a quarter at once, kept until it has shown up on several days. A
+/// hijacked or broken list could block sites that aren't adult, and is likely to be put right by then.
+struct CommunityListGrowth: Codable, Equatable {
+    /// A little under a day, so an hourly check doesn't drift an hour later every day.
+    static let nearlyADay: TimeInterval = 23 * 60 * 60 - 60
+    /// How long the larger list must keep showing up, and how many times, a day apart, at least.
+    static let period: TimeInterval = 3 * nearlyADay
+    static let sightings = 3
+    static let waiting = ClearpathError.refused(
+        "The community blocklist grew a lot, so Clearpath is checking it for a few days before using it.")
+
+    let firstSeen: Date
+    var lastSeen: Date
+    var seen: Int
+    let domains: Set<String>
+
+    init(_ domains: Set<String>, at now: Date) {
+        (firstSeen, lastSeen, seen, self.domains) = (now, now, 1, domains)
+    }
+
+    /// The same larger list again, give or take the daily changes. Anything else starts over.
+    func seenAgain(_ found: Set<String>, at now: Date) -> CommunityListGrowth {
+        guard now >= lastSeen, Self.added(found, to: domains) <= domains.count / 4,
+              Self.added(domains, to: found) <= domains.count / 4 else { return Self(found, at: now) }
+        var next = self
+        if now.timeIntervalSince(lastSeen) >= Self.nearlyADay { (next.lastSeen, next.seen) = (now, seen + 1) }
+        return next
+    }
+
+    func isConfirmed(at now: Date) -> Bool {
+        seen >= Self.sightings && now.timeIntervalSince(firstSeen) >= Self.period
+    }
+
+    static func added(_ new: Set<String>, to old: Set<String>) -> Int {
+        new.count - new.intersection(old).count
     }
 }
 
@@ -15,8 +72,8 @@ public struct CommunityListSource: Sendable {
         url: URL(string: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/nsfw-onlydomains.txt")!,
         minimumDomainCount: 25_000
     )
-    static let maximumBytes = 4 * 1024 * 1024
-    static let maximumDomainCount = 200_000
+    static let maximumBytes = 12 * 1024 * 1024
+    static let maximumDomainCount = 600_000
     /// Mixed sites stay open by default; the user can block them in one click.
     static let mixedSites: Set<String> = [
         "reddit.com", "redd.it", "redditmedia.com", "redditstatic.com",
@@ -66,11 +123,23 @@ public struct CommunityListSource: Sendable {
 extension RuleStore {
     /// Downloads the community list when a week has passed since the last success, when it has never
     /// loaded, or when the block list has lost it (for example a deleted `policy.json`). A list that is
-    /// malformed, older, or changes more than a quarter at once is refused and the last good list
-    /// stays. Returns whether the block list changed.
+    /// malformed, older, or loses more than a quarter at once is refused and the last good list
+    /// stays. One that grows by more than a quarter waits until it has shown up on several days. A
+    /// refused or waiting list is downloaded again a day later, or when the user `asked`. Returns
+    /// whether the block list changed.
     @discardableResult
-    public func refreshCommunityList(from source: CommunityListSource = .hagezi, now: () -> Date = Date.init) throws -> Bool {
-        guard try isDue(source, at: now()) else { return false }
+    public func refreshCommunityList(from source: CommunityListSource = .hagezi, asked: Bool = false,
+                                     now: () -> Date = Date.init) throws -> Bool {
+        guard try isDue(source, asked: asked, at: now()) else { return false }
+        do {
+            return try downloadCommunityList(from: source, now: now)
+        } catch let error as ClearpathError {
+            if case .refused(let reason) = error { try? recordRefusal(reason, at: now()) }
+            throw error
+        }
+    }
+
+    private func downloadCommunityList(from source: CommunityListSource, now: () -> Date) throws -> Bool {
         // Download before taking the lock, so adding a block never waits for the network.
         let staged = try source.parse(CommunityListDownload.fetch(source.url))
         var changed = false
@@ -90,9 +159,16 @@ extension RuleStore {
             if adult != policy.adult {
                 if policy.adult.count >= source.minimumDomainCount {
                     let limit = policy.adult.count / 4
-                    guard adult.subtracting(policy.adult).count <= limit,
-                          policy.adult.subtracting(adult).count <= limit else {
-                        throw ClearpathError.refused("The community list changed too much since the last version.")
+                    guard CommunityListGrowth.added(policy.adult, to: adult) <= limit else {
+                        throw ClearpathError.refused("The community blocklist lost too many sites since the last version, so Clearpath kept the last one.")
+                    }
+                    if CommunityListGrowth.added(adult, to: policy.adult) > limit {
+                        let growth = communityListGrowth()?.seenAgain(adult, at: checkedAt)
+                            ?? CommunityListGrowth(adult, at: checkedAt)
+                        guard growth.isConfirmed(at: checkedAt) else {
+                            try write(JSONEncoder().encode(growth), to: communityGrowthFile)
+                            throw CommunityListGrowth.waiting
+                        }
                     }
                 }
                 try update(policy) { $0["adult"] = adult.sorted() }
@@ -101,13 +177,33 @@ extension RuleStore {
             // The date advances only after the list is saved.
             let updated = CommunityListStatus(lastSuccess: checkedAt, sourceVersion: staged.version)
             try write(Self.encoder.encode(updated), to: communityListFile)
+            unlink(communityGrowthFile.path)
         }
         return changed
     }
 
-    private func isDue(_ source: CommunityListSource, at now: Date) throws -> Bool {
-        guard let status = try communityListStatus(), !status.isDue(at: now) else { return true }
-        return try policy().adult.count < source.minimumDomainCount
+    private func isDue(_ source: CommunityListSource, asked: Bool, at now: Date) throws -> Bool {
+        guard let status = try communityListStatus() else { return true }
+        // A block list that lost the community rules never waits.
+        if try policy().adult.count < source.minimumDomainCount { return true }
+        guard status.isDue(at: now) else { return false }
+        if !asked, let refusal = status.refusal, refusal.isRecent(at: now) { throw ClearpathError.refused(refusal.reason) }
+        return true
+    }
+
+    /// Before the list has ever loaded there is nothing to record it in, and the hourly check asks again.
+    private func recordRefusal(_ reason: String, at now: Date) throws {
+        try withLock {
+            guard var status = try communityListStatus() else { return }
+            status.refusal = .init(at: now, reason: reason)
+            try write(Self.encoder.encode(status), to: communityListFile)
+        }
+    }
+
+    /// Nil when no larger list is waiting. One that can't be read starts over.
+    func communityListGrowth() -> CommunityListGrowth? {
+        guard exists(communityGrowthFile) else { return nil }
+        return try? JSONDecoder().decode(CommunityListGrowth.self, from: readFile(communityGrowthFile))
     }
 
     /// When the community list last loaded, or nil if it never has.
@@ -140,11 +236,11 @@ private final class CommunityListDownload: NSObject, URLSessionDataDelegate, @un
         configuration.urlCredentialStorage = nil
         configuration.httpAdditionalHeaders = ["User-Agent": "Clearpath", "Accept": "text/plain"]
         configuration.timeoutIntervalForRequest = 15
-        configuration.timeoutIntervalForResource = 30
+        configuration.timeoutIntervalForResource = 120
         let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         session.dataTask(with: url).resume()
-        guard download.finished.wait(timeout: .now() + 31) == .success, download.succeeded else {
+        guard download.finished.wait(timeout: .now() + 121) == .success, download.succeeded else {
             throw ClearpathError.failed("Clearpath couldn’t download the community list.")
         }
         return download.data

@@ -95,7 +95,7 @@ struct GeneralSettings: View {
                 if protection.updatingList {
                     ProgressView("Downloading the community blocklist…").controlSize(.small)
                 } else if protection.communityList == nil || protection.listError != nil {
-                    Button("Try again") { Task { await protection.updateCommunityList() } }
+                    Button("Try again") { Task { await protection.updateCommunityList(asked: true) } }
                 }
             }
             Section {
@@ -119,7 +119,7 @@ struct GeneralSettings: View {
     }
 
     private var listDetails: String {
-        var lines = ["Clearpath downloads the HaGeZi NSFW list once a week. Reddit, X and Tumblr stay open unless you block them."]
+        var lines = ["Clearpath downloads the HaGeZi NSFW list once a week, or once a day while an update is waiting or was refused. Reddit, X and Tumblr stay open unless you block them."]
         if let list = protection.communityList {
             lines.append("Version \(list.sourceVersion), updated \(list.lastSuccess.formatted(date: .abbreviated, time: .shortened)).")
         }
