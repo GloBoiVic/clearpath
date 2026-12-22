@@ -185,6 +185,8 @@ final class Locked<Value: Sendable>: @unchecked Sendable {
 /// The fix for a Clearpath that won't come back when it is quit: macOS's settings when the user
 /// turned it off there, and otherwise a button that turns it on.
 struct KeepRunningButton: View {
+    /// A shorter label where the row beside it already says what is wrong.
+    var short = false
     @State private var state = KeepRunning.state
     @State private var working = false
     @State private var failed = false
@@ -192,9 +194,9 @@ struct KeepRunningButton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if state == .needsApproval {
-                Button("Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
+                Button(short ? "Turn on…" : "Open Login Items Settings", action: SMAppService.openSystemSettingsLoginItems)
             } else {
-                Button("Keep Clearpath running", action: turnOn).disabled(working)
+                Button(short ? "Turn on" : "Keep Clearpath running", action: turnOn).disabled(working)
             }
             if failed { FieldError(text: "Clearpath couldn’t turn this on. Try again.") }
         }

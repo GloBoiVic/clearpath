@@ -114,7 +114,6 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         hosting = NSHostingView(rootView: Panel(
             protection: protection,
             siteBlocks: siteBlocks,
-            openBlockSite: { [unowned self] in show("block-site", "Block a site", BlockSiteView(model: siteBlocks)) },
             openBlockedSites: { [unowned self] in show("blocked-sites", BlockedSitesView.title, BlockedSitesView(model: siteBlocks, partners: partners)) },
             openPartners: { [unowned self] in showSettings(.partners) },
             // Until setup is finished, the setup assistant is where Settings goes next.
