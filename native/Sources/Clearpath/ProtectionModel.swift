@@ -141,10 +141,11 @@ final class ProtectionModel: ObservableObject {
         }
     }
 
-    func updateCommunityList() async {
+    /// `asked` when the user chose **Try again**, which downloads a list refused earlier today again.
+    func updateCommunityList(asked: Bool = false) async {
         guard let store, !updatingList else { return }
         updatingList = true
-        let result = await Task.detached(priority: .utility) { Result { try store.refreshCommunityList() } }.value
+        let result = await Task.detached(priority: .utility) { Result { try store.refreshCommunityList(asked: asked) } }.value
         updatingList = false
         switch result {
         case .success(let changed):

@@ -155,6 +155,12 @@ final class CommunityListTests: XCTestCase {
                 return XCTFail("accepted")
             }
             XCTAssertTrue(error.description.contains("lost too many sites"), error.description)
+            // The hourly check repeats the reason without downloading the list again. Asking does.
+            let requests = http.requests.count, soon = firstCheck.addingTimeInterval(week + day * Double(number) + 60 * 60)
+            XCTAssertEqual(refresh(http, at: soon), .failure(error))
+            XCTAssertEqual(http.requests.count, requests)
+            XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { soon }))
+            XCTAssertEqual(http.requests.count, requests + 1)
         }
         XCTAssertEqual(try store.policy().adult, Set(common))
         XCTAssertFalse(store.exists(store.communityGrowthFile))
@@ -182,6 +188,14 @@ final class CommunityListTests: XCTestCase {
         XCTAssertEqual(store.communityListGrowth()?.seen, 1)
     }
 
+    func test_an_unreadable_status_is_reported_without_a_download() throws {
+        let http = try CommunityHTTP(list(common, version: firstVersion))
+        defer { http.stop() }
+        try Data("not JSON".utf8).write(to: store.communityListFile)
+        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, now: { self.firstCheck }))
+        XCTAssertEqual(http.requests.count, 0)
+    }
+
     func test_a_new_install_loads_a_list_of_any_allowed_size_at_once() throws {
         let http = try CommunityHTTP(list(grown(0), version: firstVersion))
         defer { http.stop() }
@@ -192,6 +206,7 @@ final class CommunityListTests: XCTestCase {
         let status = CommunityListStatus(lastSuccess: firstCheck, sourceVersion: firstVersion)
         XCTAssertFalse(status.isStale(at: firstCheck.addingTimeInterval(week * 3 - 1)))
         XCTAssertTrue(status.isStale(at: firstCheck.addingTimeInterval(week * 3)))
+        XCTAssertTrue(status.isStale(at: firstCheck.addingTimeInterval(-1)), "recorded by a clock that was ahead")
     }
 
     /// The largest list allowed, with names a little longer than the real ones, fits the block list
@@ -205,6 +220,9 @@ final class CommunityListTests: XCTestCase {
         XCTAssertEqual(adult.count, most)
         try store.withLock { try store.update(try store.lockedPolicy()) { $0["adult"] = adult.sorted() } }
         XCTAssertEqual(try store.policy().adult.count, most)
+        // Waiting to be confirmed, it must also be read back.
+        try store.write(JSONEncoder().encode(CommunityListGrowth(adult, at: firstCheck)), to: store.communityGrowthFile)
+        XCTAssertEqual(store.communityListGrowth()?.domains.count, most)
         XCTAssertThrowsError(try source.parse(list(names + ["one-more.test"], version: firstVersion)))
     }
 
@@ -218,7 +236,7 @@ final class CommunityListTests: XCTestCase {
         http.respond(list(common, version: firstVersion))
         try store.refreshCommunityList(from: http.source, now: { self.firstCheck })
         let policy = try Data(contentsOf: store.policyFile)
-        let status = try Data(contentsOf: store.communityListFile)
+        let status = try store.communityListStatus()
         let due = firstCheck.addingTimeInterval(week)
         let good = Array(common.dropFirst()) + ["replacement.example"]
         let refused = [
@@ -231,34 +249,36 @@ final class CommunityListTests: XCTestCase {
         ]
         func expectUnchanged() throws {
             XCTAssertEqual(try Data(contentsOf: store.policyFile), policy)
-            XCTAssertEqual(try Data(contentsOf: store.communityListFile), status)
+            let now = try store.communityListStatus()
+            XCTAssertEqual(now?.lastSuccess, status?.lastSuccess)
+            XCTAssertEqual(now?.sourceVersion, status?.sourceVersion)
         }
         for body in refused {
             http.respond(body)
-            XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, now: { due }))
+            XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due }))
             try expectUnchanged()
         }
         let oversized = Data(repeating: 65, count: CommunityListSource.maximumBytes + 1)
         http.respond(oversized)
-        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, now: { due }))
+        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due }))
         try expectUnchanged()
         let chunked = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
         http.setResponse(Data((chunked + String(oversized.count, radix: 16) + "\r\n").utf8) +
                          oversized + Data("\r\n0\r\n\r\n".utf8))
-        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, now: { due }))
+        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due }))
         try expectUnchanged()
 
         let redirectTarget = try CommunityHTTP(list(good, version: nextVersion))
         defer { redirectTarget.stop() }
         http.setResponse(Data("HTTP/1.1 302 Found\r\nLocation: \(redirectTarget.source.url)\r\nContent-Length: 0\r\n\r\n".utf8))
-        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, now: { due }))
+        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due }))
         XCTAssertTrue(redirectTarget.requests.isEmpty)
         try expectUnchanged()
         http.stop()
-        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, now: { due }))
+        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due }))
         try expectUnchanged()
 
-        try store.refreshCommunityList(from: redirectTarget.source, now: { due })
+        try store.refreshCommunityList(from: redirectTarget.source, asked: true, now: { due })
         XCTAssertEqual(try store.policy().adult, Set(good))
         XCTAssertEqual(try store.communityListStatus(), CommunityListStatus(lastSuccess: due, sourceVersion: nextVersion))
     }
