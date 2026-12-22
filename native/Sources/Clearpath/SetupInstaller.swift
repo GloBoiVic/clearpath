@@ -1,18 +1,16 @@
 import AppKit
 import Darwin
 import Security
-import ServiceManagement
 
-/// Where Clearpath runs from. It belongs in Applications, where it opens at login.
+/// Where Clearpath runs from. It belongs in Applications, where macOS keeps it running.
 enum SetupInstaller {
     static let destination = URL(fileURLWithPath: "/Applications/Clearpath.app", isDirectory: true)
     static let continuation = "--continue-setup"
-    static let loginItem = SMAppService.mainApp
 
     enum Location: Equatable {
         case installHere, copyToApplications, reopenInstalledCopy, conflict, unverified
-        /// Another build of Clearpath is in Applications, such as the one an update replaces.
-        case olderCopy
+        /// Another build of Clearpath is in Applications: an older one this copy can update, or a newer one.
+        case otherBuild(installed: String, newer: Bool)
     }
 
     static var runningFromApplications: Bool {
@@ -26,17 +24,19 @@ enum SetupInstaller {
             return errno == ENOENT && !runningFromApplications ? .copyToApplications : .unverified
         }
         guard info.st_mode & S_IFMT == S_IFDIR else { return .conflict }
-        guard verifies(destination, hash: hash) else { return isClearpath(destination) ? .olderCopy : .conflict }
+        guard verifies(destination, hash: hash) else {
+            guard let installed = clearpath(destination) else { return .conflict }
+            return .otherBuild(installed: installed.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
+                               newer: buildNumber(installed) > buildNumber(.main))
+        }
         return runningFromApplications ? .installHere : .reopenInstalledCopy
     }
 
     @MainActor
     static func reopenInApplications() async throws {
         guard location() == .reopenInstalledCopy else { throw CocoaError(.fileReadCorruptFile) }
-        let installed = NSWorkspace.shared.runningApplications.first {
-            $0.bundleURL?.standardizedFileURL.path == destination.path
-        }
-        if let installed {
+        UserDefaults.standard.set(true, forKey: KeepRunning.continueSetupKey)
+        if let installed = otherInstances().first {
             installed.activate()
         } else {
             let configuration = NSWorkspace.OpenConfiguration()
@@ -49,12 +49,63 @@ enum SetupInstaller {
         NSApp.terminate(nil)
     }
 
-    /// Registers Clearpath to open at login if it isn't yet. Returns false when macOS refused.
+    /// Copies of Clearpath running from Applications, other than this process.
+    static func otherInstances() -> [NSRunningApplication] {
+        guard let identifier = Bundle.main.bundleIdentifier else { return [] }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
+            $0.processIdentifier != getpid() && !$0.isTerminated
+                && $0.bundleURL?.standardizedFileURL.path == destination.path
+        }
+    }
+
+    /// Replaces the Clearpath in Applications with this one and lets the running one end, then opens
+    /// this build there. The old app goes to the Trash. Nothing in Clearpath's folder is touched.
+    /// Returns a sentence for the user when it couldn't, with the old app still in place.
     @MainActor
-    static func registerLoginItem() -> Bool {
-        let service = loginItem
-        guard service.status == .notRegistered || service.status == .notFound else { return true }
-        do { try service.register(); return true } catch { return false }
+    static func update() async -> String? {
+        let old = otherInstances()
+        if let problem = await Task.detached(priority: .userInitiated, operation: replaceInstalledCopy).value {
+            return problem
+        }
+        UserDefaults.standard.set(true, forKey: KeepRunning.continueSetupKey)
+        // The old one tells the partner service it was quit, which takes a few seconds at most.
+        old.forEach { $0.terminate() }
+        for _ in 0..<40 where old.contains(where: { !$0.isTerminated }) {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        old.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
+        do { try await reopenInApplications() } catch {
+            return "Clearpath was updated but couldn’t open. Open it from Applications."
+        }
+        return nil
+    }
+
+    /// Puts a checked copy beside the installed one before swapping them, so a failure leaves a
+    /// working Clearpath in Applications.
+    private static func replaceInstalledCopy() -> String? {
+        guard case .otherBuild = location(), let hash = runningCodeHash else {
+            return "Clearpath couldn’t verify this app or the one in Applications. Nothing was changed."
+        }
+        let files = FileManager.default
+        let staged = destination.deletingLastPathComponent()
+            .appendingPathComponent(".Clearpath-\(UUID().uuidString).app", isDirectory: true)
+        defer { try? files.removeItem(at: staged) }
+        do { try files.copyItem(at: Bundle.main.bundleURL, to: staged) } catch {
+            return "Clearpath couldn’t copy itself to Applications. Nothing was changed."
+        }
+        guard verifies(staged, hash: hash) else {
+            return "The copy in Applications didn’t match this app. Nothing was changed."
+        }
+        var trashed: NSURL?
+        do { try files.trashItem(at: destination, resultingItemURL: &trashed) } catch {
+            return "Clearpath couldn’t move the old version to the Trash. Nothing was changed."
+        }
+        do { try files.moveItem(at: staged, to: destination) } catch {
+            if let trashed { try? files.moveItem(at: trashed as URL, to: destination) }
+            return "Clearpath couldn’t replace the version in Applications. Try again."
+        }
+        return location() == .reopenInstalledCopy ? nil
+            : "The copy in Applications didn’t match this app. Move it to the Trash and try again."
     }
 
     /// Copies this app into Applications as the signed-in user, then checks the copy is this exact build.
@@ -74,11 +125,17 @@ enum SetupInstaller {
         return nil
     }
 
-    /// Whether an app bundle says it is Clearpath. Used only to choose what setup says about it:
-    /// nothing is copied over it or opened.
-    private static func isClearpath(_ url: URL) -> Bool {
-        guard let identifier = Bundle.main.bundleIdentifier else { return false }
-        return Bundle(url: url)?.bundleIdentifier == identifier
+    /// An app bundle that says it is Clearpath. Used only to choose what setup offers: an update
+    /// moves it to the Trash, and it is never opened.
+    private static func clearpath(_ url: URL) -> Bundle? {
+        guard let identifier = Bundle.main.bundleIdentifier, let bundle = Bundle(url: url),
+              bundle.bundleIdentifier == identifier else { return nil }
+        return bundle
+    }
+
+    /// The commit count from `scripts/build-version.sh`. Zero when a build couldn't be counted.
+    private static func buildNumber(_ bundle: Bundle) -> Int {
+        (bundle.infoDictionary?["CFBundleVersion"] as? String).flatMap(Int.init) ?? 0
     }
 
     private static var runningCodeHash: String? {

@@ -9,10 +9,18 @@ import XCTest
 @MainActor
 final class QuitNoticeTests: XCTestCase {
     private var service: PartnerServiceProcess!
+    private let start = Date().timeIntervalSince1970
 
     override func setUp() async throws {
-        service = try PartnerServiceProcess()
+        service = try PartnerServiceProcess(clock: start)
         addTeardownBlock { [service] in service?.stop() }
+    }
+
+    /// Clearpath doesn't open again within the two minutes the service waits after a quit.
+    private func staysQuit(_ client: PartnerClient) async throws {
+        try service.setClock(start + 121)
+        // Reading the partners' status also runs the service's pass that writes queued email.
+        _ = try await client.status()
     }
 
     /// The subjects of the check-in emails the service wrote.
@@ -33,7 +41,7 @@ final class QuitNoticeTests: XCTestCase {
         return store
     }
 
-    func test_quitting_a_paired_mac_emails_the_accepted_partners_at_once() async throws {
+    func test_quitting_a_paired_mac_emails_the_accepted_partners_when_it_stays_quit() async throws {
         let client = PartnerClient(pairing: try service.pairing())
         try await client.invite(.primary, email: "primary@example.test", revision: 0)
         try service.accept(.primary)
@@ -41,6 +49,8 @@ final class QuitNoticeTests: XCTestCase {
 
         let notice = await Quitting.send(store: try pairedStore(), allowLoopbackHTTP: true)
         XCTAssertEqual(notice, .sent)
+        XCTAssertEqual(try checkInSubjects(), [])
+        try await staysQuit(client)
         XCTAssertEqual(try checkInSubjects(), ["Subject: Clearpath was quit"], "Only the accepted partner is told.")
     }
 
@@ -159,6 +169,17 @@ final class QuitNoticeTests: XCTestCase {
         XCTAssertEqual(store.runRecord()?.unreportedStop, stop)
     }
 
+    func test_a_quit_after_which_clearpath_reopens_itself_sends_one_email() async throws {
+        let client = try await acceptedPartner()
+        try await client.checkIn(complete: true)
+        let notice = await Quitting.send(store: try pairedStore(), allowLoopbackHTTP: true)
+        XCTAssertEqual(notice, .sent)
+        try service.setClock(start + 6)
+        try await client.checkIn(complete: true)
+        try await staysQuit(client)
+        XCTAssertEqual(try checkInSubjects(), ["Subject: Clearpath was quit and reopened"])
+    }
+
     func test_quitting_before_a_stop_was_reported_tells_the_partners_of_both() async throws {
         let client = try await acceptedPartner()
         try await client.checkIn(complete: true)
@@ -166,6 +187,7 @@ final class QuitNoticeTests: XCTestCase {
         let stop = try XCTUnwrap(try startAfterForceQuit(store).unreportedStop)
         let notice = await Quitting.send(store: store, allowLoopbackHTTP: true, stop: (id: stop, complete: true))
         XCTAssertEqual(notice, .sent)
+        try await staysQuit(client)
         XCTAssertEqual(try checkInSubjects().sorted(),
                        ["Subject: Clearpath stopped unexpectedly", "Subject: Clearpath was quit"])
     }

@@ -1,6 +1,5 @@
 import AppKit
 import ClearpathCore
-import ServiceManagement
 import SwiftUI
 
 struct UninstallView: View {
@@ -18,7 +17,7 @@ struct UninstallView: View {
     var body: some View {
         Form {
             Section("Leave Clearpath") {
-                Text("Clearpath will stop opening at login, delete your block list and removal requests, reset its Automation permissions and move the app to the Trash.")
+                Text("Clearpath will stop opening by itself, delete your block list and removal requests, reset its Automation permissions and move the app to the Trash.")
                 if paired {
                     Text(Uninstaller.pairedLine)
                 }
@@ -135,14 +134,9 @@ enum Uninstaller {
         return (removeTheRest(bundleID), notice)
     }
 
-    /// Everything after the app: the login item, the folder, preferences and Automation permissions.
+    /// Everything after the app: the folder, preferences, Automation permissions and what keeps Clearpath running.
     private static func removeTheRest(_ bundleID: String) -> String? {
-        let item = SetupInstaller.loginItem
-        if item.status == .enabled || item.status == .requiresApproval {
-            try? item.unregister()
-        }
         var problems: [String] = []
-        if item.status == .enabled { problems.append("Remove Clearpath in System Settings → General → Login Items.") }
         if let directory = try? RuleStore.userDirectory(), FileManager.default.fileExists(atPath: directory.path) {
             do { try FileManager.default.removeItem(at: directory) } catch {
                 problems.append("Delete the folder \(directory.path).")
@@ -152,6 +146,9 @@ enum Uninstaller {
         if !resetAutomation(bundleID) {
             problems.append("Turn off Clearpath in System Settings → Privacy & Security → Automation.")
         }
+        // Last, because macOS then ends this process: at once if it didn't ignore the request, or
+        // after the agent's exit time.
+        if !KeepRunning.turnOff() { problems.append("Turn off Clearpath in \(KeepRunning.settingsPath).") }
         guard problems.isEmpty else {
             return "Clearpath is in the Trash, but some steps need you: " + problems.joined(separator: " ")
         }
