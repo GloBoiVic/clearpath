@@ -88,8 +88,10 @@ public struct CommunityListSource: Sendable {
         version.range(of: #"^[0-9]{4}\.[0-9]{4}\.[0-9]{4}\.[0-9]{2}$"#, options: .regularExpression) != nil
     }
 
+    static let invalid = ClearpathError.refused("The community list is incomplete, malformed or outside its size limits.")
+
     func parse(_ data: Data) throws -> (version: String, domains: Set<String>) {
-        let invalid = ClearpathError.refused("The community list is incomplete, malformed or outside its size limits.")
+        let invalid = Self.invalid
         guard let text = String(data: data, encoding: .utf8) else { throw invalid }
         let lines = text.split(whereSeparator: \.isNewline)
         let header = lines.prefix { $0.hasPrefix("#") }
@@ -184,7 +186,7 @@ extension RuleStore {
 
     private func isDue(_ source: CommunityListSource, asked: Bool, at now: Date) throws -> Bool {
         guard let status = try communityListStatus() else { return true }
-        // A block list that lost the community rules never waits.
+        // A block list that lost the community rules never waits, not even after a refusal.
         if try policy().adult.count < source.minimumDomainCount { return true }
         guard status.isDue(at: now) else { return false }
         if !asked, let refusal = status.refusal, refusal.isRecent(at: now) { throw ClearpathError.refused(refusal.reason) }
@@ -225,6 +227,7 @@ private final class CommunityListDownload: NSObject, URLSessionDataDelegate, @un
     private var data = Data()
     private var accepted = false
     private var succeeded = false
+    private var tooLarge = false
 
     static func fetch(_ url: URL) throws -> Data {
         let download = CommunityListDownload()
@@ -240,7 +243,9 @@ private final class CommunityListDownload: NSObject, URLSessionDataDelegate, @un
         let session = URLSession(configuration: configuration, delegate: download, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         session.dataTask(with: url).resume()
-        guard download.finished.wait(timeout: .now() + 121) == .success, download.succeeded else {
+        let finished = download.finished.wait(timeout: .now() + 121) == .success
+        if finished, download.tooLarge { throw CommunityListSource.invalid }
+        guard finished, download.succeeded else {
             throw ClearpathError.failed("Clearpath couldn’t download the community list.")
         }
         return download.data
@@ -264,13 +269,15 @@ private final class CommunityListDownload: NSObject, URLSessionDataDelegate, @un
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        accepted = (response as? HTTPURLResponse)?.statusCode == 200 && response.mimeType == "text/plain" &&
-            response.expectedContentLength <= Int64(CommunityListSource.maximumBytes)
+        let isList = (response as? HTTPURLResponse)?.statusCode == 200 && response.mimeType == "text/plain"
+        tooLarge = isList && response.expectedContentLength > Int64(CommunityListSource.maximumBytes)
+        accepted = isList && !tooLarge
         completionHandler(accepted ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
         guard accepted, chunk.count <= CommunityListSource.maximumBytes - data.count else {
+            tooLarge = tooLarge || accepted
             accepted = false
             dataTask.cancel()
             return
