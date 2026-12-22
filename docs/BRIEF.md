@@ -25,7 +25,7 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 **The promise.** Reasonable friction, not a wall. Clearpath doesn't fight an anti-tamper arms race: the user can quit it, turn off its permission or edit its list. When it can't confirm protection, it says so plainly.
 
 **What gets blocked**
-- A community adult blocklist ([HaGeZi NSFW](https://github.com/hagezi/dns-blocklists)), updated automatically every week, plus sites the user adds. A rule covers the domain and its subdomains.
+- A community adult blocklist ([HaGeZi NSFW](https://github.com/hagezi/dns-blocklists)), updated automatically every week, plus sites the user adds. An update that loses many sites at once is refused, and one that adds many is used after it has shown up for about three days. A rule covers the domain and its subdomains.
 - Mixed sites that expose NSFW content (Reddit, X, Tumblr) stay open by default and are one click away from the user's block list, as are other search engines (Brave Search, Startpage).
 - A blocked tab goes to a page bundled with the app that says **Blocked by Clearpath**. The page carries nothing about the blocked address.
 
@@ -105,8 +105,8 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 
 ## Data
 
-- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded, which runs of Clearpath haven't ended normally (a random id, process number, start time and login session each) and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
-- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, adding a random id once after an unexpected stop, it tells it when the user quits Clearpath, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, backing off to once an hour while the service's answers about it keep failing, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
+- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded or was refused, a larger list while it is being checked, which runs of Clearpath haven't ended normally (a random id, process number, start time and login session each) and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
+- **Sent today:** one anonymous request a week to download the community list, one a day while an update is refused or a list that grew a lot is being checked, or one an hour while a download fails or no list is loaded. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, adding a random id once after an unexpected stop, it tells it when the user quits Clearpath, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, backing off to once an hour while the service's answers about it keep failing, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
 
 ## Done when
 

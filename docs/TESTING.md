@@ -13,7 +13,7 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
 - **Swift tests** build the app and cover:
   - the block list format and domain matching, including international names;
   - the user's store, in a temporary folder: the empty first list, instant adds and pasted lists, seven-day removals with a controlled clock and across a restart, an unreadable list never being replaced, no writes through a symbolic link, and a closed store never recreating its folder;
-  - the weekly community list against a loopback HTTP fixture: catch-up after missed weeks, downloading again when the block list lost it, and refusing malformed, oversized, older, redirected or implausible lists;
+  - the weekly community list against a loopback HTTP fixture: catch-up after missed weeks, downloading again when the block list lost it, refusing malformed, oversized, older, redirected or shrunken lists, and using one that grew a lot only once it has shown up on several days;
   - tab decisions, including a 150,000-name list;
   - snapshot parsing, the compiled browser scripts and redirect pacing;
   - which apps are browsers Clearpath can't check, from fake Launch Services answers: supported browsers, unsupported ones, link forwarders, none, and an unreadable bundle or answer, which fails closed;
