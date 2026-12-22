@@ -89,6 +89,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             }
         }
         runs = protection.store.map { RunTracker(store: $0) }
+        if let runs { KeepRunning.recordEndSignal(in: runs) }
         siteBlocks.onPolicyChange = { [unowned self] in protection.reloadPolicy() }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {

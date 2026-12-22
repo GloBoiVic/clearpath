@@ -1,4 +1,6 @@
 import AppKit
+import ClearpathCore
+import os
 import ServiceManagement
 import SwiftUI
 
@@ -61,6 +63,21 @@ enum KeepRunning {
         return true
     }
 
+    private nonisolated static let endSignal = OSAllocatedUnfairLock<DispatchSourceSignal?>(uncheckedState: nil)
+
+    /// Records how Clearpath ends when macOS asks it to with a signal (see `RunTracker.terminated`).
+    /// Off the main thread, which may be busy with the quit request that comes just before.
+    static func recordEndSignal(in runs: RunTracker) {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: DispatchQueue(label: "io.clearpath.end", qos: .userInteractive))
+        source.setEventHandler {
+            runs.terminated(turnedOff: isTurnedOff)
+            _exit(reopenExitCode)
+        }
+        source.resume()
+        endSignal.withLock { $0 = source }
+    }
+
     /// Waits for another copy from Applications to run. That one is macOS's.
     private static func takenOver(within limit: Duration) async -> Bool {
         let deadline = ContinuousClock.now + limit
@@ -78,15 +95,38 @@ enum KeepRunning {
         }
     }
 
+    /// Whether the user turned Clearpath off in Login Items. Any other answer, or none within a second,
+    /// counts as no: the services that know end with the login session too.
+    nonisolated static func isTurnedOff() -> Bool {
+        let answer = DispatchSemaphore(value: 0)
+        let off = Locked(false)
+        DispatchQueue.global(qos: .userInitiated).async {
+            off.set(state == .needsApproval)
+            answer.signal()
+        }
+        return answer.wait(timeout: .now() + 1) == .success && off.value
+    }
+
     /// For Leave Clearpath, as its last step: macOS asks the process it started to end, so this one
     /// ignores that and has the agent's exit time to show its last message.
     /// Returns whether nothing is left that opens Clearpath.
     nonisolated static func turnOff() -> Bool {
         removeOldLoginItem()
+        endSignal.withLock { $0?.cancel(); $0 = nil }
         signal(SIGTERM, SIG_IGN)
         if state != .off { try? agent.unregister() }
         return state == .off
     }
+}
+
+/// A value two threads share.
+final class Locked<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value
+
+    init(_ value: Value) { stored = value }
+    var value: Value { lock.withLock { stored } }
+    func set(_ value: Value) { lock.withLock { stored = value } }
 }
 
 /// The fix for a Clearpath that won't come back when it is quit: macOS's settings when the user
