@@ -65,7 +65,7 @@ enum KeepRunning {
     private static func takenOver(within limit: Duration) async -> Bool {
         let deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline {
-            if SetupInstaller.otherInstances().contains(where: { $0.isFinishedLaunching }) { return true }
+            if !SetupInstaller.otherInstances().isEmpty { return true }
             try? await Task.sleep(for: .milliseconds(200))
         }
         return false

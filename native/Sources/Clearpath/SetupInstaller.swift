@@ -49,13 +49,20 @@ enum SetupInstaller {
         NSApp.terminate(nil)
     }
 
-    /// Copies of Clearpath running from Applications, other than this process.
+    /// Copies of Clearpath running from Applications, other than this process. Their place comes from
+    /// the kernel: right after an update, `bundleURL` can name another copy with the same identifier.
     static func otherInstances() -> [NSRunningApplication] {
         guard let identifier = Bundle.main.bundleIdentifier else { return [] }
         return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
-            $0.processIdentifier != getpid() && !$0.isTerminated
-                && $0.bundleURL?.standardizedFileURL.path == destination.path
+            $0.processIdentifier != getpid()
+                && executable(of: $0.processIdentifier)?.hasPrefix(destination.path + "/") == true
         }
+    }
+
+    /// The file a running process was started from, wherever it is now. Nil when it has ended.
+    static func executable(of pid: pid_t) -> String? {
+        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        return proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : nil
     }
 
     /// Replaces the Clearpath in Applications with this one and lets the running one end, then opens
@@ -70,10 +77,11 @@ enum SetupInstaller {
         UserDefaults.standard.set(true, forKey: KeepRunning.continueSetupKey)
         // The old one tells the partner service it was quit, which takes a few seconds at most.
         old.forEach { $0.terminate() }
-        for _ in 0..<40 where old.contains(where: { !$0.isTerminated }) {
+        let running = { old.filter { executable(of: $0.processIdentifier) != nil } }
+        for _ in 0..<40 where !running().isEmpty {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        old.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
+        running().forEach { $0.forceTerminate() }
         do { try await reopenInApplications() } catch {
             return "Clearpath was updated but couldn’t open. Open it from Applications."
         }

@@ -32,6 +32,26 @@ final class KeepRunningTests: XCTestCase {
         XCTAssertNotEqual(KeepRunning.reopenExitCode, 0, "macOS takes 0 to mean a logout.")
     }
 
+    func test_a_process_is_placed_by_its_file_wherever_that_was_moved_until_it_ends() throws {
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let installed = folder.appendingPathComponent("installed"), trashed = folder.appendingPathComponent("trashed")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: installed)
+        let process = Process()
+        process.executableURL = installed
+        process.arguments = ["30"]
+        try process.run()
+        defer { process.terminate() }
+        XCTAssertEqual(SetupInstaller.executable(of: process.processIdentifier)?.hasSuffix("/installed"), true)
+        // As an update does: the old app goes to the Trash while it still runs.
+        try FileManager.default.moveItem(at: installed, to: trashed)
+        XCTAssertEqual(SetupInstaller.executable(of: process.processIdentifier)?.hasSuffix("/trashed"), true)
+        process.terminate()
+        process.waitUntilExit()
+        XCTAssertNil(SetupInstaller.executable(of: process.processIdentifier))
+    }
+
     @MainActor
     func test_a_build_outside_applications_never_registers_or_hands_over() async {
         // The tests don't run from /Applications, so this must change nothing on the Mac.

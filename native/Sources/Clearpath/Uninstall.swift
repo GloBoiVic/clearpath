@@ -80,6 +80,7 @@ struct UninstallView: View {
                 .compactMap { $0 }.joined(separator: " ")
             alert.addButton(withTitle: "Done")
             alert.runModal()
+            await Uninstaller.removePreferencesFile()
             // The service already has the uninstall notice.
             Quitting.quietly = true
             NSApp.terminate(nil)
@@ -143,11 +144,6 @@ enum Uninstaller {
             }
         }
         UserDefaults.standard.removePersistentDomain(forName: bundleID)
-        // macOS keeps an empty file for the emptied preferences, so it goes too, once they are written.
-        CFPreferencesAppSynchronize(bundleID as CFString)
-        if let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first {
-            try? FileManager.default.removeItem(at: library.appendingPathComponent("Preferences/\(bundleID).plist"))
-        }
         if !resetAutomation(bundleID) {
             problems.append("Turn off Clearpath in System Settings → Privacy & Security → Automation.")
         }
@@ -158,6 +154,23 @@ enum Uninstaller {
             return "Clearpath is in the Trash, but some steps need you: " + problems.joined(separator: " ")
         }
         return nil
+    }
+
+    /// macOS writes the emptied preferences back as an empty file, a moment after they are removed.
+    /// Called as the last thing before quitting, it deletes that file until it stays gone for a second.
+    @MainActor
+    static func removePreferencesFile() async {
+        guard let bundleID = Bundle.main.bundleIdentifier,
+              let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else { return }
+        let file = library.appendingPathComponent("Preferences/\(bundleID).plist")
+        var gone = 0
+        for _ in 0..<20 where gone < 4 {
+            UserDefaults.standard.removePersistentDomain(forName: bundleID)
+            CFPreferencesAppSynchronize(bundleID as CFString)
+            gone = FileManager.default.fileExists(atPath: file.path) ? 0 : gone + 1
+            try? FileManager.default.removeItem(at: file)
+            try? await Task.sleep(for: .milliseconds(250))
+        }
     }
 
     private static func resetAutomation(_ bundleID: String) -> Bool {
