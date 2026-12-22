@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clearpath polish and keep-running mockup</title>
+<style>
+.mock{--t:#19191B;--s:#5B5B60;--sep:#D3D3D8;--win:#F5F5F7;--grp:#fff;--acc:#005CC5;--onacc:#fff;--ok:#20733D;--warn:#914600;--glass:rgba(250,250,252,.78);--fld:#fff;--edge:rgba(0,0,0,.12);
+ --wall:linear-gradient(135deg,#9cc4ea,#c9d8f3 45%,#a9d3c8);--tile1:#3f8ff0;--tile2:#1456b8;--chip:rgba(0,0,0,.06);color:var(--t);font:13px/1.4 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+.mock.dark{--t:#F5F5F7;--s:#B8B8BE;--sep:#49494E;--win:#242426;--grp:#313134;--acc:#77B7FF;--onacc:#0b1a2b;--ok:#75DC93;--warn:#FFB765;--glass:rgba(38,40,46,.8);--fld:#1d1d1f;--edge:rgba(255,255,255,.16);
+ --wall:linear-gradient(135deg,#16283f,#24304a 45%,#17352f);--chip:rgba(255,255,255,.1)}
+.mock *{box-sizing:border-box}.mock h2{font-size:15px;font-weight:600;margin:28px 0 2px;color:var(--foreground,inherit)}.mock .why{margin:0 0 12px;color:var(--muted-foreground,#777);max-width:64ch}
+.sw{display:inline-flex;gap:2px;padding:3px;border-radius:99px;border:1px solid var(--border,#8886)}.sw button{all:unset;cursor:pointer;padding:4px 14px;border-radius:99px;color:var(--foreground,inherit)}.sw button[aria-pressed=true]{background:var(--primary,#005CC5);color:var(--primary-foreground,#fff)}.sw button:focus-visible{outline:2px solid var(--ring,#77B7FF)}
+.stage{background:var(--wall);border-radius:14px;padding:20px;display:flex;flex-wrap:wrap;gap:20px;justify-content:center;align-items:flex-start}
+.panel{width:320px;max-width:100%;padding:16px;border-radius:18px;background:var(--glass);backdrop-filter:blur(24px) saturate(1.5);border:1px solid var(--edge);box-shadow:0 14px 36px rgba(0,0,0,.24)}
+.hero{display:flex;gap:12px;align-items:center;margin-bottom:14px}.hero b{display:block;font-size:17px;line-height:1.25;font-weight:600}.sec{color:var(--s)}
+.shield{flex:none;width:48px;height:54px}.shield .road{stroke-dasharray:70;stroke-dashoffset:0;animation:draw 1.1s ease-out}@keyframes draw{from{stroke-dashoffset:70}}@media(prefers-reduced-motion:reduce){.shield .road{animation:none}}
+.strip{display:grid;grid-template-columns:repeat(4,1fr);background:var(--grp);border-radius:12px;padding:12px 4px 10px;text-align:center;margin-bottom:10px}
+.ico{width:34px;height:34px;border-radius:9px;margin:0 auto 5px;display:grid;place-items:center;color:#fff;font-weight:700;position:relative}.ico i{position:absolute;right:-5px;bottom:-4px;width:16px;height:16px;border-radius:50%;border:2px solid var(--grp);font:700 9px/12px system-ui;background:var(--ok);color:var(--grp)}.ico i.w{background:var(--warn)}
+.strip small{display:block;font-size:11px;color:var(--s)}.strip .off .ico{opacity:.6}
+.fix{display:flex;align-items:center;gap:8px;background:var(--grp);border-radius:12px;padding:9px 10px;margin-bottom:8px}.fix span:nth-child(2){flex:1}.fix .m{color:var(--warn);font-weight:700}
+.btn{font:inherit;border:0;border-radius:99px;padding:4px 12px;background:var(--chip);color:var(--t);white-space:nowrap}.btn.p{background:var(--acc);color:var(--onacc);font-weight:600}.btn.big{padding:7px 20px}
+.add{display:flex;align-items:center;gap:6px;background:var(--fld);border:1px solid var(--sep);border-radius:99px;padding:4px 4px 4px 14px;margin:12px 0 4px}.add span{flex:1;color:var(--s)}.add b{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--onacc);font-size:17px;line-height:1}
+.note{font-size:11px;color:var(--ok);margin:0 0 6px 14px;min-height:16px}
+.nav{display:flex;align-items:center;gap:10px;height:32px}.nav svg{width:17px;height:17px;stroke:var(--s);fill:none;stroke-width:1.5}.nav span{flex:1}.nav em{font-style:normal;color:var(--s)}.pill{font-style:normal;background:var(--chip);border-radius:99px;padding:1px 8px;font-size:12px}
+.win{background:var(--win);border:1px solid var(--edge);border-radius:16px;box-shadow:0 14px 36px rgba(0,0,0,.24);width:560px;max-width:100%;overflow:hidden}
+.bar{display:flex;align-items:center;gap:7px;padding:12px 14px 6px;font-weight:600}.bar u{width:12px;height:12px;border-radius:50%;background:var(--sep)}.bar span{margin-left:6px;flex:1}.dots{display:flex;gap:5px}.dots i{width:7px;height:7px;border-radius:9px;background:var(--sep)}.dots i.on{background:var(--acc);width:18px}
+.body{padding:14px 24px 20px}.center{text-align:center}.center .shield{width:72px;height:80px;margin:4px auto 10px;display:block}.center h3,.body h3{margin:0 0 4px;font-size:20px;font-weight:700}.center p{margin:4px auto 0;max-width:44ch;color:var(--s)}
+.foot{display:flex;justify-content:space-between;padding:0 20px 18px}.grp{background:var(--grp);border-radius:12px;margin:12px 0 0;text-align:left}.row{display:flex;align-items:center;gap:10px;min-height:40px;padding:7px 14px;border-bottom:1px solid var(--sep)}.row:last-child{border:0}.row>div{flex:1}.row small{display:block;color:var(--s)}.ok{color:var(--ok)}
+.tabs{display:flex;justify-content:center;gap:4px;padding:2px 0 6px}.tabs span{padding:5px 16px;border-radius:99px;color:var(--s)}.tabs .on{background:var(--chip);color:var(--t);font-weight:600}
+.ver{display:flex;justify-content:center;align-items:center;gap:12px;margin:14px 0 2px;font-size:15px;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.two .grp{margin:0;padding:12px 14px}.two b{font-size:22px;font-weight:700;display:block;font-variant-numeric:tabular-nums}
+.mail{background:var(--win);border:1px solid var(--edge);border-radius:14px;padding:18px 20px;width:100%;max-width:560px}.mail h3{margin:0 0 6px;font-size:18px}.mail p{margin:0 0 6px}
+@media(max-width:460px){.two{grid-template-columns:1fr}.body{padding-inline:16px}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b9bf7"/><stop offset="1" stop-color="#1456b8"/></linearGradient>
+<linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0a24a"/><stop offset="1" stop-color="#b8610c"/></linearGradient></defs></svg>
+<main class="mock" id="m">
+<div class="sw" role="group" aria-label="Appearance"><button data-a="">Light</button><button data-a="dark">Dark</button></div>
+
+<h2>The panel</h2>
+<p class="why">The answer comes first: a shield, one sentence, and a fix button only when something needs you. Block a site right here, without opening a window. Browsers that aren’t installed no longer take up rows, and Quit is gone.</p>
+<div class="stage">
+ <div class="panel">
+  <div class="hero"><svg class="shield" viewBox="0 0 48 54" role="img" aria-label="Protected"><path d="M24 2 44 9v17c0 13-9 21-20 26C13 47 4 39 4 26V9z" fill="url(#g)"/><path class="road" d="M29 10c-14 7 8 11-2 18-7 5-9 8-7 15" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg><div><b>Protection is on</b><span class="sec">Safari and Edge are being checked.</span></div></div>
+  <div class="strip"><div><div class="ico" style="background:#2a8fe0">S<i>✓</i></div>Safari<small>Protected</small></div><div class="off"><div class="ico" style="background:#c9453a">C</div>Chrome<small>Not open</small></div><div class="off"><div class="ico" style="background:#d9622b">B</div>Brave<small>Not open</small></div><div><div class="ico" style="background:#1f8f86">E<i>✓</i></div>Edge<small>Protected</small></div></div>
+  <div class="add"><span>Block a site, like example.org</span><b aria-label="Block">+</b></div><p class="note">✓ example.net is blocked</p>
+  <div class="nav"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="7"/><path d="M2 9h14M9 2c5 5 5 9 0 14M9 2c-5 5-5 9 0 14"/></svg><span>Blocked sites</span><i class="pill">1 pending</i><em>›</em></div>
+  <div class="nav"><svg viewBox="0 0 18 18"><circle cx="7" cy="6" r="3"/><path d="M1 15c0-6 12-6 12 0M12 3.5a3 3 0 0 1 0 5M14 11c2 .5 3 2 3 4"/></svg><span>Partners</span><em>›</em></div>
+  <div class="nav"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="2.5"/><path d="M9 1.5v3M9 13.5v3M1.5 9h3M13.5 9h3M3.7 3.7l2.1 2.1M12.2 12.2l2.1 2.1M14.3 3.7l-2.1 2.1M5.8 12.2l-2.1 2.1"/></svg><span>Settings</span><em>›</em></div>
+ </div>
+ <div class="panel">
+  <div class="hero"><svg class="shield" viewBox="0 0 48 54" role="img" aria-label="Needs attention"><path d="M24 2 44 9v17c0 13-9 21-20 26C13 47 4 39 4 26V9z" fill="url(#o)"/><path d="M24 15v15M24 38v.5" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg><div><b>Protection is incomplete</b><span class="sec">Two things need you.</span></div></div>
+  <div class="fix"><span class="m">!</span><span>Chrome needs your permission.</span><button class="btn p">Allow…</button></div>
+  <div class="fix"><span class="m">!</span><span>Clearpath won’t reopen if it’s quit.</span><button class="btn">Turn on…</button></div>
+  <div class="strip"><div><div class="ico" style="background:#2a8fe0">S<i>✓</i></div>Safari<small>Protected</small></div><div><div class="ico" style="background:#c9453a">C<i class="w">!</i></div>Chrome<small>Not checked</small></div><div class="off"><div class="ico" style="background:#d9622b">B</div>Brave<small>Not open</small></div><div class="off"><div class="ico" style="background:#1f8f86">E</div>Edge<small>Not open</small></div></div>
+  <div class="add"><span>Block a site, like example.org</span><b aria-label="Block">+</b></div>
+  <div class="nav" style="margin-top:8px"><span class="sec">The same three rows follow.</span></div>
+ </div>
+</div>
+
+<h2>Updating</h2>
+<p class="why">Open the new version and press one button. No quitting, no Trash.</p>
+<div class="stage"><div class="win"><div class="bar"><u></u><u></u><u></u><span>Update Clearpath</span></div>
+ <div class="body center"><svg class="shield" viewBox="0 0 48 54" aria-hidden="true"><path d="M24 2 44 9v17c0 13-9 21-20 26C13 47 4 39 4 26V9z" fill="url(#g)"/><path class="road" d="M29 10c-14 7 8 11-2 18-7 5-9 8-7 15" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>
+ <h3>A newer Clearpath is ready</h3><div class="ver"><span class="sec">0.2.80</span><span class="sec">→</span><b>0.2.96</b></div><p>Your sites, requests and partners stay as they are. Clearpath is off for a few seconds, and your partners get one email about it.</p></div>
+ <div class="foot"><button class="btn big">Not now</button><button class="btn p big">Update</button></div></div></div>
+
+<h2>The end of setup</h2>
+<p class="why">Setup gets a progress marker and a clear finish. It still says only what is true.</p>
+<div class="stage"><div class="win"><div class="bar"><u></u><u></u><u></u><span>Set up Clearpath</span><div class="dots" role="img" aria-label="Step 5 of 5"><i></i><i></i><i></i><i></i><i class="on"></i></div></div>
+ <div class="body center"><svg class="shield" viewBox="0 0 48 54" aria-hidden="true"><path d="M24 2 44 9v17c0 13-9 21-20 26C13 47 4 39 4 26V9z" fill="url(#g)"/><path class="road" d="M29 10c-14 7 8 11-2 18-7 5-9 8-7 15" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg><h3>Protection is on</h3><p>Find Clearpath any time at the shield in your menu bar.</p>
+ <div class="grp"><div class="row"><span class="ok">✓</span><div>Opens at login, and reopens if it’s quit</div></div><div class="row"><span class="ok">✓</span><div>Community blocklist loaded</div></div><div class="row"><span class="ok">✓</span><div>Invitation sent to alex@example.com</div></div></div>
+ <p style="margin-top:12px">Removing a block now needs partner approval or a 7-day wait.</p></div>
+ <div class="foot"><button class="btn big">Back</button><button class="btn p big">Finish setup</button></div></div></div>
+
+<h2>Settings</h2>
+<p class="why">One new line replaces “Open at login”. If someone turns it off in macOS, this line and the panel both say so.</p>
+<div class="stage"><div class="win"><div class="bar"><u></u><u></u><u></u><span>Settings</span></div><div class="tabs"><span class="on">General</span><span>Browsers</span><span>Partners</span></div>
+ <div class="body" style="padding-top:0"><div class="grp"><div class="row"><div>Keep Clearpath running<small>Opens at login, and reopens if it’s quit.</small></div><span class="ok">✓ On</span></div><div class="row"><div>Community blocklist<small>Updated today</small></div><span class="ok">✓ Loaded</span></div><div class="row"><div>Version</div><span class="sec">0.2.96</span></div></div>
+ <div class="grp"><div class="row"><div>Leave Clearpath<small>Removes the app and everything it added.</small></div><button class="btn">Leave Clearpath…</button></div></div></div></div></div>
+
+<h2>Blocked sites</h2>
+<p class="why">Checking a site is what people come here for, so it moves to the top. Counts become two tiles. Your sites are still never listed by name.</p>
+<div class="stage"><div class="win"><div class="bar"><u></u><u></u><u></u><span>Blocked sites</span></div>
+ <div class="body"><div class="add" style="margin-top:0"><span style="color:var(--t)">example.org</span><button class="btn p">Check</button></div>
+ <div class="grp"><div class="row"><span class="ok">✓</span><div>example.org is blocked<small>It’s one of your sites.</small></div><button class="btn">Request removal…</button></div></div>
+ <div class="two"><div class="grp"><b>12</b><span class="sec">Your sites</span></div><div class="grp"><b>82,413</b><span class="sec">Adult list · updated today</span></div></div>
+ <h3 style="font-size:13px;font-weight:600;margin:18px 0 0">Removal requests</h3><div class="grp" style="margin-top:6px"><div class="row"><div>example.net<small>Your site · Waiting for a partner</small></div></div><div class="row"><div class="sec">History (3)</div><span class="sec">›</span></div></div></div></div></div>
+
+<h2>What partners get when Clearpath reopens itself</h2>
+<p class="why">One email instead of two. If it doesn’t come back within two minutes, today’s emails go out as they do now.</p>
+<div class="stage"><div class="mail"><h3>Clearpath was quit and reopened</h3><p>It was quit, and opened itself again 8 seconds later.</p><p>If this keeps happening, please check in with the person you support.</p></div></div>
+</main>
+<script>
+const m=document.getElementById('m'),b=[...document.querySelectorAll('.sw button')];
+function set(a){m.classList.toggle('dark',a==='dark');b.forEach(x=>x.setAttribute('aria-pressed',x.dataset.a===a))}
+b.forEach(x=>x.onclick=()=>set(x.dataset.a));set(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'')
+</script></body></html>
