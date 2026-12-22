@@ -67,6 +67,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var endsForGood = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        KeepRunning.store = protection.store
         if KeepRunning.startedByMacOS, !SetupInstaller.runningFromApplications {
             Task { await KeepRunning.startInstalledCopyInstead() }
             return
@@ -76,7 +77,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         guard SetupInstaller.runningFromApplications, !KeepRunning.startedByMacOS,
               KeepRunning.state != .needsApproval else { return launch() }
         Task {
-            if await !KeepRunning.turnOnAndHandOver() { launch() }
+            let again = ProcessInfo.processInfo.arguments.contains(KeepRunning.registerAgain)
+            if await !KeepRunning.turnOnAndHandOver(again: again) { launch() }
         }
     }
 
@@ -86,13 +88,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         } else if SetupInstaller.runningFromApplications {
             // Turned on again in Login Items, macOS starts its own copy, so this one makes way for it.
             Task {
-                while true {
-                    try? await Task.sleep(for: .seconds(10))
-                    if KeepRunning.state == .on, await KeepRunning.turnOnAndHandOver() { return }
-                }
+                repeat { try? await Task.sleep(for: .seconds(5)) } while !KeepRunning.makeWayIfKeptCopyRuns()
             }
         }
-        runs = protection.store.map { RunTracker(store: $0) }
+        runs = protection.store.map { RunTracker(store: $0, kept: KeepRunning.startedByMacOS) }
         if let runs {
             let store = protection.store, complete = protectionComplete, checkIns = checkIns
             KeepRunning.onEndSignal {

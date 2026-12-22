@@ -1,8 +1,8 @@
 import AppKit
 import ClearpathCore
 
-/// When the user quits Clearpath, the partner service is told and emails the accepted partners at
-/// once. Logging out, restarting or shutting down sends nothing, and neither does a quit Clearpath
+/// When the user quits Clearpath, the partner service is told, and emails the accepted partners within
+/// minutes. Logging out, restarting or shutting down sends nothing, and neither does a quit Clearpath
 /// makes for its own reasons. Force Quit and crashes can't send anything: the next start reports them,
 /// and a notice that couldn't be sent (see `RunTracker`), and the missed-check-in alert follows 24 hours
 /// after the last check-in.
@@ -45,7 +45,9 @@ enum Quitting {
             if sessionEnding() { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        if await send() == .notSent { runs.endUnaccountedFor() } else { runs.endAccountedFor() }
+        // No logout, so until the service has the notice, this end is one to report.
+        runs.endUnaccountedFor()
+        if await send() != .notSent { runs.endAccountedFor() }
     }
 
     /// Whether the event that asked Clearpath to quit says the session is ending.

@@ -224,7 +224,8 @@ final class QuitNoticeTests: XCTestCase {
         XCTAssertNotNil(logout.after.runs.first?.endedWithSession)
 
         let told = try await endBySignal(sessionEnding: false, notice: .sent)
-        XCTAssertNotNil(told.asked?.runs.first?.endedWithSession, "Recorded first, in case the session ends meanwhile.")
+        XCTAssertEqual(told.asked?.runs.count, 1)
+        XCTAssertNil(told.asked?.runs.first?.endedWithSession, "One to report until the service has it.")
         XCTAssertEqual(told.after.runs, [])
         let unpaired = try await endBySignal(sessionEnding: false, notice: .notPaired)
         XCTAssertEqual(unpaired.after.runs, [])

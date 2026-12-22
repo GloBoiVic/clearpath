@@ -10,6 +10,8 @@ struct UninstallView: View {
     @State private var confirmation = UninstallConfirmation()
     @State private var running = false
     @State private var feedback: String?
+    /// The app is in the Trash but some steps are left, so all this copy can still do is quit.
+    @State private var onlyQuit = false
     /// A pairing exists, or can't be ruled out, so the partner service will be told.
     @State private var paired = false
     private let clock = ContinuousClock()
@@ -37,12 +39,15 @@ struct UninstallView: View {
                         Button(role: .destructive, action: uninstall) {
                             Text(confirmation.buttonTitle(at: now)).monospacedDigit()
                         }
-                        .disabled(!confirmation.allowsAuthorization(at: now))
+                        .disabled(onlyQuit || !confirmation.allowsAuthorization(at: now))
                     }
                 }
             }
             if let feedback {
-                Section { Text(feedback).textSelection(.enabled) }
+                Section {
+                    Text(feedback).textSelection(.enabled)
+                    if onlyQuit { Button("Quit Clearpath", action: quit) }
+                }
             }
         }
         .formStyle(.grouped)
@@ -61,7 +66,7 @@ struct UninstallView: View {
     }
 
     private func uninstall() {
-        guard !running, confirmation.allowsAuthorization(at: clock.now) else { return }
+        guard !running, !onlyQuit, confirmation.allowsAuthorization(at: clock.now) else { return }
         running = true
         feedback = nil
         Task {
@@ -70,8 +75,12 @@ struct UninstallView: View {
             }.value
             running = false
             let partners = notice.flatMap(Uninstaller.partnerLine)
+            // Before the last message too: macOS ends this copy if that stays open for long.
+            if notice != nil { await Uninstaller.removePreferencesFile() }
             if let problem {
                 feedback = [problem, partners].compactMap { $0 }.joined(separator: " ")
+                onlyQuit = notice != nil
+                if onlyQuit { KeepRunning.stopIgnoringEndSignal() }
                 return
             }
             let alert = NSAlert()
@@ -80,6 +89,12 @@ struct UninstallView: View {
                 .compactMap { $0 }.joined(separator: " ")
             alert.addButton(withTitle: "Done")
             alert.runModal()
+            quit()
+        }
+    }
+
+    private func quit() {
+        Task {
             await Uninstaller.removePreferencesFile()
             // The service already has the uninstall notice.
             Quitting.quietly = true
@@ -157,7 +172,7 @@ enum Uninstaller {
     }
 
     /// macOS writes the emptied preferences back as an empty file, a moment after they are removed.
-    /// Called as the last thing before quitting, it deletes that file until it stays gone for a second.
+    /// This deletes that file until it stays gone for a second.
     @MainActor
     static func removePreferencesFile() async {
         guard let bundleID = Bundle.main.bundleIdentifier,

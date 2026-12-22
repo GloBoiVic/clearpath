@@ -166,7 +166,13 @@ private struct InstallStep: View {
                 Button("Open Clearpath in Applications") { Task { await reopen() } }
                     .buttonStyle(.glassProminent).disabled(working)
             case .otherBuild(_, let newer):
-                Button("Not now", action: close).disabled(working)
+                // The installed copy carries on, so this one isn't needed any more.
+                Button("Not now") {
+                    close()
+                    Quitting.quietly = true
+                    NSApp.terminate(nil)
+                }
+                .disabled(working)
                 Button(newer ? "Replace it" : "Update", action: update)
                     .buttonStyle(.glassProminent).disabled(working)
             case .conflict:

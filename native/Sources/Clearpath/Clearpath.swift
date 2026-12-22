@@ -25,7 +25,8 @@ struct Panel: View {
             ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                 Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if protection.report.problems.contains(.notKeptRunning) { KeepRunningButton() }
+            // Outside Applications the fix is moving there, which Settings offers.
+            if protection.report.problems.contains(.notKeptRunning), quit == nil { KeepRunningButton() }
             // Status rows are content: an inset group on a solid background inside the glass panel.
             RowGroup {
                 ForEach(Browser.supported, id: \.bundleIdentifier) { browser in

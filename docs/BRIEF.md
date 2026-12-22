@@ -31,7 +31,7 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 **Browsers.** Safari, Chrome, Brave, Edge and Vivaldi, in normal and private windows, including Brave's Tor windows. Firefox is out of the current scope, and Arc and Opera stay unsupported. Any app macOS lists as able to open web addresses counts as a browser, except a short reviewed list of apps that only pass links on to a browser. While a browser Clearpath can't check is open, the menu bar says protection is incomplete. A browser that is installed but not open doesn't change the shield.
 
-**Status.** The menu-bar shield says **Protection is on** only when every open supported browser is being checked and the community list has loaded. Otherwise it names what is missing and how to fix it, such as a browser that needs Automation permission.
+**Status.** The menu-bar shield says **Protection is on** only when every open supported browser is being checked, the community list has loaded and macOS will reopen Clearpath if it is quit. Otherwise it names what is missing and how to fix it, such as a browser that needs Automation permission.
 
 **The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock, until the app is paired with a partner service. Once paired, the service decides ([below](#in-development-partner-accountability)). Adding one of the user's own sites again cancels its request.
 
@@ -107,7 +107,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 
 ## Data
 
-- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded or was refused, a larger list while it is being checked, which runs of Clearpath haven't ended normally (a random id, process number, start time and login session each) and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
+- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded or was refused, a larger list while it is being checked, which runs of Clearpath haven't ended normally (a random id, process number, start time and login session each, and whether macOS keeps it running) and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
 - **Sent today:** one anonymous request a week to download the community list, one a day while an update is refused or a list that grew a lot is being checked, or one an hour while a download fails or no list is loaded. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, adding a random id once after an unexpected stop, it tells it when the user quits Clearpath, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, backing off to once an hour while the service's answers about it keep failing, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
 
 ## Done when

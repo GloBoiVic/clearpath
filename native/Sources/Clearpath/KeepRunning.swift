@@ -1,4 +1,5 @@
 import AppKit
+import ClearpathCore
 import os
 import ServiceManagement
 import SwiftUI
@@ -8,6 +9,7 @@ import SwiftUI
 /// System Settings → General → Login Items & Extensions.
 ///
 /// Only the copy macOS starts this way comes back, so a copy opened any other way hands over to it.
+/// That copy says in the run record that it is the one, and no other copy is taken for it.
 @MainActor
 enum KeepRunning {
     nonisolated static let label = "io.clearpath.Clearpath.keep-running"
@@ -18,6 +20,9 @@ enum KeepRunning {
     nonisolated static let continueSetupKey = "continueSetup"
     /// What this process exits with so that macOS opens it again. Zero means it shouldn't.
     nonisolated static let reopenExitCode: Int32 = 1
+
+    /// Where macOS's copy says that it runs. Set at launch, before anything hands over.
+    static var store: RuleStore?
 
     enum State: Equatable {
         case on, needsApproval, off
@@ -37,38 +42,67 @@ enum KeepRunning {
     }
 
     /// Whether Clearpath comes back when it is quit: macOS started this process and the user hasn't
-    /// turned that off since. Outside Applications Clearpath isn't installed, so nothing is expected.
-    nonisolated static func comesBack(installed: Bool, startedByMacOS: Bool, state: State) -> Bool {
-        !installed || (startedByMacOS && state == .on)
+    /// turned that off since. Before setup is finished a copy outside Applications isn't installed
+    /// yet, so nothing is expected of it. After that, one that runs from elsewhere doesn't come back.
+    nonisolated static func comesBack(installed: Bool, setUp: Bool, startedByMacOS: Bool, state: State) -> Bool {
+        installed ? startedByMacOS && state == .on : !setUp
     }
 
     /// Turns it on. A copy macOS didn't start then quits once the one macOS starts is running. Returns
-    /// false when macOS refused or didn't start one, and this copy stays.
-    static func turnOnAndHandOver() async -> Bool {
+    /// false when macOS refused or didn't start one, and this copy stays, protects the Mac and says so.
+    /// `again` when macOS's registration is known to point to another copy.
+    static func turnOnAndHandOver(again: Bool = false) async -> Bool {
         guard SetupInstaller.runningFromApplications else { return false }
         if startedByMacOS {
             if state != .on { try? agent.register() }
             return state == .on
         }
-        let again = ProcessInfo.processInfo.arguments.contains(registerAgain)
-        if state == .on, !again, await takenOver(within: .seconds(8)) { return makeWay() }
-        // Registered but not started, for example after the app was replaced: register again.
-        if state == .on { try? await agent.unregister() }
-        do { try agent.register() } catch { return false }
-        return await takenOver(within: .seconds(8)) ? makeWay() : false
+        let taken = await handOver(on: state == .on, again: again, takenOver: { await takenOver(within: .seconds(8)) }) { on in
+            // Registered but not started, for example after the app was replaced: register again.
+            if on { try? await agent.unregister() }
+            do { try agent.register(); return true } catch { return false }
+        }
+        return taken ? makeWay() : false
+    }
+
+    /// Registers at most once, so a macOS that keeps starting another copy can't keep this from
+    /// ending with a Clearpath that runs. Returns whether macOS's copy took over.
+    static func handOver(on: Bool, again: Bool, takenOver: () async -> Bool,
+                         register: (_ on: Bool) async -> Bool) async -> Bool {
+        if on, !again, await takenOver() { return true }
+        guard await register(on) else { return false }
+        return await takenOver()
+    }
+
+    /// Makes way for macOS's copy if it runs, without registering anything.
+    static func makeWayIfKeptCopyRuns() -> Bool {
+        store?.keptCopyRuns() == true ? makeWay() : false
+    }
+
+    /// What a copy does that macOS started from outside Applications.
+    enum WrongCopy: Equatable {
+        case openInstalled, leaveInstalledRunning, unregister
+
+        init(installedIsClearpath: Bool, installedRuns: Bool) {
+            self = !installedIsClearpath ? .unregister : installedRuns ? .leaveInstalledRunning : .openInstalled
+        }
     }
 
     /// macOS finds the app to start by its identifier, so with another Clearpath on the disk, such as
     /// a build, a download or one in the Trash, it can start that one. It opens the copy in
-    /// Applications, which registers itself again, and ends. Without one there, Clearpath isn't
-    /// installed any more, so it only stops macOS from starting it.
+    /// Applications, which registers itself again, unless one already runs there, and ends. Without
+    /// one there, Clearpath isn't installed any more, so it only stops macOS from starting it.
     static func startInstalledCopyInstead() async {
-        if FileManager.default.fileExists(atPath: SetupInstaller.destination.path) {
+        switch WrongCopy(installedIsClearpath: SetupInstaller.installedIsClearpath,
+                         installedRuns: !SetupInstaller.otherInstances().isEmpty) {
+        case .leaveInstalledRunning:
+            break
+        case .openInstalled:
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.createsNewApplicationInstance = true
             configuration.arguments = [registerAgain]
             _ = try? await NSWorkspace.shared.openApplication(at: SetupInstaller.destination, configuration: configuration)
-        } else {
+        case .unregister:
             signal(SIGTERM, SIG_IGN)
             try? await agent.unregister()
         }
@@ -99,11 +133,11 @@ enum KeepRunning {
         endSignal.withLock { $0 = source }
     }
 
-    /// Waits for another copy from Applications to run. That one is macOS's.
+    /// Waits for macOS's copy to say that it runs.
     private static func takenOver(within limit: Duration) async -> Bool {
         let deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline {
-            if !SetupInstaller.otherInstances().isEmpty { return true }
+            if store?.keptCopyRuns() == true { return true }
             try? await Task.sleep(for: .milliseconds(200))
         }
         return false
@@ -125,6 +159,11 @@ enum KeepRunning {
         signal(SIGTERM, SIG_IGN)
         if state != .off { try? agent.unregister() }
         return state == .off
+    }
+
+    /// Lets signals end this process again, when Leave Clearpath left steps for the user.
+    nonisolated static func stopIgnoringEndSignal() {
+        signal(SIGTERM, SIG_DFL)
     }
 }
 
