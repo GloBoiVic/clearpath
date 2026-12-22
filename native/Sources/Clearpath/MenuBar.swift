@@ -67,6 +67,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var endsForGood = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if KeepRunning.startedByMacOS, !SetupInstaller.runningFromApplications {
+            Task { await KeepRunning.startInstalledCopyInstead() }
+            return
+        }
         // In Applications, only the copy macOS starts comes back when it is quit, so any other hands
         // over to it before doing anything else. When it can't, this one runs and says so.
         guard SetupInstaller.runningFromApplications, !KeepRunning.startedByMacOS,

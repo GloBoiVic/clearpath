@@ -12,6 +12,8 @@ import SwiftUI
 enum KeepRunning {
     nonisolated static let label = "io.clearpath.Clearpath.keep-running"
     nonisolated static let settingsPath = "System Settings → General → Login Items & Extensions"
+    /// Tells a copy opened in Applications that macOS's registration points elsewhere.
+    nonisolated static let registerAgain = "--register-again"
     /// Set by the copy that hands over, so the one that takes over goes on with setup.
     nonisolated static let continueSetupKey = "continueSetup"
     /// What this process exits with so that macOS opens it again. Zero means it shouldn't.
@@ -48,11 +50,29 @@ enum KeepRunning {
             if state != .on { try? agent.register() }
             return state == .on
         }
-        if state == .on, await takenOver(within: .seconds(8)) { return makeWay() }
+        let again = ProcessInfo.processInfo.arguments.contains(registerAgain)
+        if state == .on, !again, await takenOver(within: .seconds(8)) { return makeWay() }
         // Registered but not started, for example after the app was replaced: register again.
         if state == .on { try? await agent.unregister() }
         do { try agent.register() } catch { return false }
         return await takenOver(within: .seconds(8)) ? makeWay() : false
+    }
+
+    /// macOS finds the app to start by its identifier, so with another Clearpath on the disk, such as
+    /// a build, a download or one in the Trash, it can start that one. It opens the copy in
+    /// Applications, which registers itself again, and ends. Without one there, Clearpath isn't
+    /// installed any more, so it only stops macOS from starting it.
+    static func startInstalledCopyInstead() async {
+        if FileManager.default.fileExists(atPath: SetupInstaller.destination.path) {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = true
+            configuration.arguments = [registerAgain]
+            _ = try? await NSWorkspace.shared.openApplication(at: SetupInstaller.destination, configuration: configuration)
+        } else {
+            signal(SIGTERM, SIG_IGN)
+            try? await agent.unregister()
+        }
+        _ = makeWay()
     }
 
     /// The copy macOS started carries on, so this isn't the user quitting Clearpath.
