@@ -217,9 +217,9 @@ class CheckIns:
     @staticmethod
     def queue_stopped(db, now):
         """Clearpath stopped without telling the service. The accepted partners hear that it's running
-        again and how long it was off at most: since the last check-in, on this service's clock. After a quit the partners were told of, the reopening email covers it,
-        and after an uninstall notice Clearpath was installed again. Without an earlier check-in,
-        the stop was before pairing."""
+        again and how long it was off at most: since the last check-in, on this service's clock.
+        After a quit the partners were told of, the reopening email covers it, and after an uninstall
+        notice Clearpath was installed again. Without an earlier check-in, the stop was before pairing."""
         last_received, quit_at, uninstalled_at = db.execute(
             "SELECT last_received, quit_at, uninstalled_at FROM check_in").fetchone()
         if last_received is None or quit_at is not None or uninstalled_at is not None:
