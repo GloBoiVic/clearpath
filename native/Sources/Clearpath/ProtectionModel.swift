@@ -114,7 +114,7 @@ final class ProtectionModel: ObservableObject {
     /// answer is kept for 10 seconds.
     private func keptRunning() -> Bool {
         if let known = keptRunningKnown, known.at.duration(to: .now) < .seconds(10) { return known.value }
-        let value = KeepRunning.comesBack(installed: SetupInstaller.runningFromApplications, setUp: SetupFlow.finished,
+        let value = KeepRunning.comesBack(installed: SetupInstaller.runningFromApplications, setUp: SetupFlow.finished || store?.paired() != false,
                                           startedByMacOS: KeepRunning.startedByMacOS, state: KeepRunning.state)
         keptRunningKnown = (value, .now)
         return value

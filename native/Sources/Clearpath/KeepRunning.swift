@@ -42,7 +42,7 @@ enum KeepRunning {
     }
 
     /// Whether Clearpath comes back when it is quit: macOS started this process and the user hasn't
-    /// turned that off since. Before setup is finished a copy outside Applications isn't installed
+    /// turned that off since. Before setup is finished or the Mac is paired, a copy outside Applications isn't installed
     /// yet, so nothing is expected of it. After that, one that runs from elsewhere doesn't come back.
     nonisolated static func comesBack(installed: Bool, setUp: Bool, startedByMacOS: Bool, state: State) -> Bool {
         installed ? startedByMacOS && state == .on : !setUp

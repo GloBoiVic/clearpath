@@ -9,9 +9,9 @@ struct UninstallView: View {
     let stopCheckIns: @MainActor () async -> Void
     @State private var confirmation = UninstallConfirmation()
     @State private var running = false
-    @State private var feedback: String?
+    @State private var feedback = Uninstaller.stepsLeft
     /// The app is in the Trash but some steps are left, so all this copy can still do is quit.
-    @State private var onlyQuit = false
+    @State private var onlyQuit = Uninstaller.stepsLeft != nil
     /// A pairing exists, or can't be ruled out, so the partner service will be told.
     @State private var paired = false
     private let clock = ContinuousClock()
@@ -73,14 +73,17 @@ struct UninstallView: View {
             let (problem, notice) = await Task.detached(priority: .userInitiated) { [store, allowLoopbackHTTP, stopCheckIns] in
                 await Uninstaller.run(store: store, allowLoopbackHTTP: allowLoopbackHTTP, stopCheckIns: stopCheckIns)
             }.value
-            running = false
             let partners = notice.flatMap(Uninstaller.partnerLine)
             // Before the last message too: macOS ends this copy if that stays open for long.
             if notice != nil { await Uninstaller.removePreferencesFile() }
+            running = false
             if let problem {
                 feedback = [problem, partners].compactMap { $0 }.joined(separator: " ")
                 onlyQuit = notice != nil
-                if onlyQuit { KeepRunning.stopIgnoringEndSignal() }
+                if onlyQuit {
+                    Uninstaller.stepsLeft = feedback
+                    KeepRunning.stopIgnoringEndSignal()
+                }
                 return
             }
             let alert = NSAlert()
@@ -105,6 +108,9 @@ struct UninstallView: View {
 
 /// Removes Clearpath for the signed-in user. Nothing here needs an administrator.
 enum Uninstaller {
+    /// What the user still has to do after the app went to the Trash, for a window opened again.
+    @MainActor static var stepsLeft: String?
+
     static let pairedLine = "Clearpath will also tell your partner service. It emails any partners you have that Clearpath was removed, and closes open requests."
 
     /// Whether Leave Clearpath will tell a partner service. A pairing that can't be read counts as paired.

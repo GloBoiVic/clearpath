@@ -53,6 +53,12 @@ enum SetupInstaller {
         NSApp.terminate(nil)
     }
 
+    /// After **Not now**, this copy quits only when the installed one runs and carries on. Otherwise it
+    /// may be the only Clearpath left, so it keeps running, and quitting it later tells the partners.
+    static func declineUpdate(installedRuns: Bool, quitQuietly: () -> Void) {
+        if installedRuns { quitQuietly() }
+    }
+
     /// This user's processes running from Clearpath in Applications, other than this one. They come from
     /// the kernel: right after an update, `NSRunningApplication` can miss a copy that just started or
     /// give it the place of another copy.

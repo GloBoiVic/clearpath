@@ -356,7 +356,7 @@ public final class RuleStore: @unchecked Sendable {
 
     /// A pairing that exists, even one that can't be read, means the partner service decides. Only
     /// a pairing that is certainly absent leaves removals on this Mac's clock.
-    func paired() -> Bool {
+    public func paired() -> Bool {
         var info = stat()
         return lstat(pairingFile.path, &info) == 0 || errno != ENOENT
     }

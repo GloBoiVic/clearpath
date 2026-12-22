@@ -52,6 +52,15 @@ final class KeepRunningTests: XCTestCase {
         XCTAssertTrue(result == (false, 0, 1), "refused by macOS")
     }
 
+    func test_declining_an_update_quits_only_when_the_installed_copy_carries_on() {
+        var quits = 0
+        SetupInstaller.declineUpdate(installedRuns: true) { quits += 1 }
+        XCTAssertEqual(quits, 1)
+        // Turned off in Login Items: this copy may be the only one left, and a quiet quit tells nobody.
+        SetupInstaller.declineUpdate(installedRuns: false) { quits += 1 }
+        XCTAssertEqual(quits, 1)
+    }
+
     @MainActor
     func test_a_copy_macos_started_elsewhere_opens_the_installed_one_only_if_none_runs() {
         XCTAssertEqual(KeepRunning.WrongCopy(installedIsClearpath: true, installedRuns: false), .openInstalled)
