@@ -103,8 +103,7 @@ enum KeepRunning {
             configuration.arguments = [registerAgain]
             _ = try? await NSWorkspace.shared.openApplication(at: SetupInstaller.destination, configuration: configuration)
         case .unregister:
-            signal(SIGTERM, SIG_IGN)
-            try? await agent.unregister()
+            unregisterFromThisCopy()
         }
         _ = makeWay()
     }
@@ -155,10 +154,16 @@ enum KeepRunning {
     /// Returns whether nothing is left that opens Clearpath.
     nonisolated static func turnOff() -> Bool {
         removeOldLoginItem()
+        unregisterFromThisCopy()
+        return state == .off
+    }
+
+    /// For the copy macOS started itself. The asynchronous `unregister` would wait for this process to
+    /// end, and macOS's request to end is ignored so that this one can finish.
+    private nonisolated static func unregisterFromThisCopy() {
         endSignal.withLock { $0?.cancel(); $0 = nil }
         signal(SIGTERM, SIG_IGN)
         if state != .off { try? agent.unregister() }
-        return state == .off
     }
 
     /// Lets signals end this process again, when Leave Clearpath left steps for the user.
