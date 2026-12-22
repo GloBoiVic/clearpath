@@ -7,6 +7,53 @@ public struct CommunityListStatus: Codable, Equatable, Sendable {
     func isDue(at now: Date) -> Bool {
         now < lastSuccess || now.timeIntervalSince(lastSuccess) >= 7 * 24 * 60 * 60
     }
+
+    /// Updates have failed or been refused for two weeks after the weekly one was due.
+    public func isStale(at now: Date) -> Bool {
+        now.timeIntervalSince(lastSuccess) >= 21 * 24 * 60 * 60
+    }
+}
+
+/// A list that grew by more than a quarter at once, kept until it has shown up on several days. A
+/// hijacked or broken list could block sites that aren't adult, and is likely to be put right by then.
+struct CommunityListGrowth: Codable, Equatable {
+    static let day: TimeInterval = 24 * 60 * 60
+    /// How long the larger list must keep showing up, and on how many days at least.
+    static let period: TimeInterval = 3 * day
+    static let sightings = 3
+    static let waiting = ClearpathError.refused(
+        "The community blocklist grew a lot, so Clearpath is checking it for a few days before using it.")
+
+    let firstSeen: Date
+    var lastSeen: Date
+    var seen: Int
+    let domains: Set<String>
+
+    init(_ domains: Set<String>, at now: Date) {
+        (firstSeen, lastSeen, seen, self.domains) = (now, now, 1, domains)
+    }
+
+    /// Looked at in the last day, less a margin so an hourly check doesn't drift later every day.
+    func isRecent(at now: Date) -> Bool {
+        now >= lastSeen && now.timeIntervalSince(lastSeen) < Self.day * 0.8
+    }
+
+    /// The same larger list again, give or take the daily changes. Anything else starts over.
+    func seenAgain(_ found: Set<String>, at now: Date) -> CommunityListGrowth {
+        guard now >= lastSeen, Self.added(found, to: domains) <= domains.count / 4,
+              Self.added(domains, to: found) <= domains.count / 4 else { return Self(found, at: now) }
+        var next = self
+        if !isRecent(at: now) { (next.lastSeen, next.seen) = (now, seen + 1) }
+        return next
+    }
+
+    func isConfirmed(at now: Date) -> Bool {
+        seen >= Self.sightings && now.timeIntervalSince(firstSeen) >= Self.period
+    }
+
+    static func added(_ new: Set<String>, to old: Set<String>) -> Int {
+        new.count - new.intersection(old).count
+    }
 }
 
 /// The HaGeZi NSFW list, downloaded weekly as one anonymous request.
@@ -15,8 +62,8 @@ public struct CommunityListSource: Sendable {
         url: URL(string: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/nsfw-onlydomains.txt")!,
         minimumDomainCount: 25_000
     )
-    static let maximumBytes = 4 * 1024 * 1024
-    static let maximumDomainCount = 200_000
+    static let maximumBytes = 12 * 1024 * 1024
+    static let maximumDomainCount = 600_000
     /// Mixed sites stay open by default; the user can block them in one click.
     static let mixedSites: Set<String> = [
         "reddit.com", "redd.it", "redditmedia.com", "redditstatic.com",
@@ -66,8 +113,9 @@ public struct CommunityListSource: Sendable {
 extension RuleStore {
     /// Downloads the community list when a week has passed since the last success, when it has never
     /// loaded, or when the block list has lost it (for example a deleted `policy.json`). A list that is
-    /// malformed, older, or changes more than a quarter at once is refused and the last good list
-    /// stays. Returns whether the block list changed.
+    /// malformed, older, or loses more than a quarter at once is refused and the last good list
+    /// stays. One that grows by more than a quarter waits until it has shown up on several days, and is
+    /// downloaded once a day meanwhile. Returns whether the block list changed.
     @discardableResult
     public func refreshCommunityList(from source: CommunityListSource = .hagezi, now: () -> Date = Date.init) throws -> Bool {
         guard try isDue(source, at: now()) else { return false }
@@ -90,9 +138,16 @@ extension RuleStore {
             if adult != policy.adult {
                 if policy.adult.count >= source.minimumDomainCount {
                     let limit = policy.adult.count / 4
-                    guard adult.subtracting(policy.adult).count <= limit,
-                          policy.adult.subtracting(adult).count <= limit else {
-                        throw ClearpathError.refused("The community list changed too much since the last version.")
+                    guard CommunityListGrowth.added(policy.adult, to: adult) <= limit else {
+                        throw ClearpathError.refused("The community blocklist lost too many sites since the last version, so Clearpath kept the last one.")
+                    }
+                    if CommunityListGrowth.added(adult, to: policy.adult) > limit {
+                        let growth = communityListGrowth()?.seenAgain(adult, at: checkedAt)
+                            ?? CommunityListGrowth(adult, at: checkedAt)
+                        guard growth.isConfirmed(at: checkedAt) else {
+                            try write(Self.encoder.encode(growth), to: communityGrowthFile)
+                            throw CommunityListGrowth.waiting
+                        }
                     }
                 }
                 try update(policy) { $0["adult"] = adult.sorted() }
@@ -101,13 +156,22 @@ extension RuleStore {
             // The date advances only after the list is saved.
             let updated = CommunityListStatus(lastSuccess: checkedAt, sourceVersion: staged.version)
             try write(Self.encoder.encode(updated), to: communityListFile)
+            unlink(communityGrowthFile.path)
         }
         return changed
     }
 
     private func isDue(_ source: CommunityListSource, at now: Date) throws -> Bool {
-        guard let status = try communityListStatus(), !status.isDue(at: now) else { return true }
-        return try policy().adult.count < source.minimumDomainCount
+        if try policy().adult.count < source.minimumDomainCount { return true }
+        guard try communityListStatus()?.isDue(at: now) != false else { return false }
+        if communityListGrowth()?.isRecent(at: now) == true { throw CommunityListGrowth.waiting }
+        return true
+    }
+
+    /// Nil when no larger list is waiting. One that can't be read starts over.
+    func communityListGrowth() -> CommunityListGrowth? {
+        guard exists(communityGrowthFile) else { return nil }
+        return try? Self.decoder.decode(CommunityListGrowth.self, from: readFile(communityGrowthFile))
     }
 
     /// When the community list last loaded, or nil if it never has.

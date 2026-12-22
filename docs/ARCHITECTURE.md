@@ -71,6 +71,7 @@ Anything else says **Protection is incomplete** and names the problem. It shows 
 | `policy.json` | `adult` (the community list), `custom` (the user's blocks), `allow` (exceptions to the adult list) |
 | `site-removals.json` | Removal requests: their deadlines before pairing, and what the partner service reported after |
 | `community-list.json` | When the community list last loaded, and its version |
+| `community-list-growth.json` | A community list that grew a lot, while Clearpath waits to see it on several days |
 | `pairing.json` | The partner service's origin and owner key, once paired (see [Partners](#partners)) |
 | `runs.json` | Runs of Clearpath that haven't ended normally, and a stop the partner service doesn't have yet (see [Unexpected stops](#unexpected-stops)) |
 
@@ -78,7 +79,7 @@ Every write takes an exclusive lock on the folder, validates the whole edited li
 
 - **Adding** a block applies at once. Adding one of the user's own sites again cancels its removal request if that hasn't applied.
 - **Removing** a block applies seven days after the request, on this Mac's clock, until the app is paired. Once paired, the partner service decides ([Removal requests](#removal-requests)). A custom block is deleted; an adult-list rule gets an exception. Up to 32 requests can be pending, and a closed request frees its place.
-- **The community list** is HaGeZi's NSFW list, fetched once a week. It is one anonymous HTTPS request with no redirects, cookies, cache or credentials. A list that is malformed, outside its size limits (25,000 to 200,000 names, 4 MB), older than the current one (unless the block list has lost its community rules), or that changes more than a quarter at once is refused, and the last good list stays. Reddit, X and Tumblr are left out so the user can choose them. A failed update retries hourly.
+- **The community list** is HaGeZi's NSFW list, fetched once a week. It is one anonymous HTTPS request with no redirects, cookies, cache or credentials. A list that is malformed, outside its size limits (25,000 to 600,000 names, 12 MB), older than the current one, or that loses more than a quarter of its names at once is refused, and the last good list stays. One that grows by more than a quarter at once may be hijacked or broken, so it waits in `community-list-growth.json`: Clearpath downloads the list once a day, and uses the larger one when it has shown up on at least three days over three days or more. A list that differs from the waiting one by more than a quarter starts that over. A block list that has lost its community rules takes any list within the size limits at once, as a new install does. When the list is 21 days old, the panel says since when it hasn't updated; it still blocks everything on it, so the shield doesn't change. Reddit, X and Tumblr are left out so the user can choose them. A failed update retries hourly.
 
 ## Partners
 
