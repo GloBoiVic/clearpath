@@ -172,6 +172,15 @@ final class PartnerClientResponseTests: XCTestCase {
         }
     }
 
+    func test_a_check_in_after_an_unexpected_stop_adds_only_its_random_id() async throws {
+        let revision = "0b4f6a0e-3c2d-4e5f-8a9b-1c2d3e4f5a6b", stop = UUID()
+        reply("200 OK", #"{"revision":"\#(revision)"}"#)
+        await XCTAssertThrows(.unavailable) { try await self.client.checkIn(complete: true, stopped: stop) }
+        let body = try XCTUnwrap(http.requests.last?.components(separatedBy: "\r\n\r\n").last)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? NSDictionary)
+        XCTAssertEqual(sent, ["revision": revision, "complete": true, "stopped": stop.uuidString.lowercased()] as NSDictionary)
+    }
+
     func test_a_check_in_needs_a_revision_from_the_service() async throws {
         for body in ["{}", #"{"revision":"not-a-uuid"}"#, #"{"revision":7}"#] {
             reply("200 OK", body)

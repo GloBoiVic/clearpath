@@ -19,6 +19,7 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - which apps are browsers Clearpath can't check, from fake Launch Services answers: supported browsers, unsupported ones, link forwarders, none, and an unreadable bundle or answer, which fails closed;
   - the stale-status check and the status report;
   - panel placement, the uninstall confirmation and the uninstall notice;
+  - which ends of a run count as an unexpected stop, with a record in a temporary folder and stand-in processes: accounted for, gone, still running, reported once, a missing, unreadable or linked record, a folder that can't be used, and a really killed process;
   - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
   - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data, and the exact check-in it sends;
   - what a check-in reports: complete only when the shield says protection is on;
@@ -180,7 +181,11 @@ Required for changes to the quit notice or to how Clearpath quits. Use the loopb
 3. **Not paired.** With the shipping build, unpaired, Quit Clearpath quits at once.
 4. **Service unreachable.** Stop the service, then Quit Clearpath: it quits within about 5 seconds. Start the service again and move the clock 25 hours past the last check-in: the missed-check-in alert reaches the outbox.
 5. **Logout.** Reopen Clearpath, let it check in, then log out of the guest and back in: no **Clearpath was quit** is added, and Clearpath opens again at login.
-6. Check the panel's **Quit Clearpath** row in light and dark, and that `log show --predicate 'process == "Clearpath"'` holds no owner key.
+6. **Unexpected stops.** Let Clearpath check in, then end it with Activity Monitor's **Force Quit**, `kill -9 <pid>` and `kill -SEGV <pid>` (a simulated crash), reopening it from Applications after each. Each time the outbox adds exactly one **Clearpath stopped unexpectedly** after the check-in, saying it was off for at most the time since the last one, and `runs.json` holds only the running process.
+7. **A notice that wasn't sent.** Stop the service, Quit Clearpath, start the service and reopen Clearpath: one **Clearpath stopped unexpectedly** and no **Clearpath was quit**.
+8. **Restart after Force Quit.** Force quit Clearpath, restart the guest and log in: one **Clearpath stopped unexpectedly** once the service runs again and Clearpath checks in.
+9. **No false reports.** None of these adds **Clearpath stopped unexpectedly**: an ordinary quit and reopen, a logout, a restart, a shutdown, **Move to Applications** from a fresh copy, and Leave Clearpath followed by installing and pairing again.
+10. Check the panel's **Quit Clearpath** row in light and dark, and that `log show --predicate 'process == "Clearpath"'` holds no owner key.
 
 ## Leaving with a partner in the VM
 

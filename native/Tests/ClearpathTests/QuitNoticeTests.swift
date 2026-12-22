@@ -96,7 +96,7 @@ final class QuitNoticeTests: XCTestCase {
     func test_halted_check_ins_send_nothing_more_and_halting_does_not_wait() async throws {
         let store = try pairedStore()
         // Protection is still being checked, so this check-in waits to settle when it is halted.
-        let checkIns = PartnerCheckIns(store: store, allowLoopbackHTTP: true, protection: ProtectionModel())
+        let checkIns = PartnerCheckIns(store: store, allowLoopbackHTTP: true, protection: ProtectionModel(), runs: nil)
         let waiting = Task { await checkIns.checkIn() }
         try await Task.sleep(for: .milliseconds(200))
         checkIns.halt()
@@ -113,6 +113,61 @@ final class QuitNoticeTests: XCTestCase {
         process.waitUntilExit()
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines), "never")
+    }
+
+    /// Clearpath starting on a Mac where `store` was used before and its last run ended unaccounted for.
+    private func startAfterForceQuit(_ store: RuleStore) throws -> RunTracker {
+        try? FileManager.default.removeItem(at: store.runsFile)
+        let runs = RunTracker(store: store)
+        XCTAssertNotNil(runs.unreportedStop)
+        return runs
+    }
+
+    private func acceptedPartner() async throws -> PartnerClient {
+        let client = PartnerClient(pairing: try service.pairing())
+        try await client.invite(.primary, email: "primary@example.test", revision: 0)
+        try service.accept(.primary)
+        return client
+    }
+
+    func test_the_check_in_after_a_force_quit_tells_the_partners_once() async throws {
+        let client = try await acceptedPartner()
+        try await client.checkIn(complete: true)
+        let store = try pairedStore()
+        let runs = try startAfterForceQuit(store)
+        let protection = ProtectionModel()
+        let checkIns = PartnerCheckIns(store: store, allowLoopbackHTTP: true, protection: protection, runs: runs,
+                                       settle: 0)
+        await checkIns.checkIn()
+        XCTAssertNil(runs.unreportedStop)
+        XCTAssertNil(store.runRecord()?.unreportedStop)
+        await checkIns.checkIn()
+        // Reading the partners' status also runs the service's pass that writes queued email.
+        _ = try await client.status()
+        XCTAssertEqual(try checkInSubjects(), ["Subject: Clearpath stopped unexpectedly"])
+    }
+
+    func test_a_check_in_that_fails_keeps_the_stop_for_the_next_one() async throws {
+        let store = try pairedStore()
+        let runs = try startAfterForceQuit(store)
+        let stop = runs.unreportedStop
+        service.stop()
+        let checkIns = PartnerCheckIns(store: store, allowLoopbackHTTP: true, protection: ProtectionModel(), runs: runs,
+                                       settle: 0)
+        await checkIns.checkIn()
+        XCTAssertEqual(runs.unreportedStop, stop)
+        XCTAssertEqual(store.runRecord()?.unreportedStop, stop)
+    }
+
+    func test_quitting_before_a_stop_was_reported_tells_the_partners_of_both() async throws {
+        let client = try await acceptedPartner()
+        try await client.checkIn(complete: true)
+        let store = try pairedStore()
+        let stop = try XCTUnwrap(try startAfterForceQuit(store).unreportedStop)
+        let notice = await Quitting.send(store: store, allowLoopbackHTTP: true, stop: (id: stop, complete: true))
+        XCTAssertEqual(notice, .sent)
+        XCTAssertEqual(try checkInSubjects().sorted(),
+                       ["Subject: Clearpath stopped unexpectedly", "Subject: Clearpath was quit"])
     }
 
     func test_only_a_quit_the_user_chooses_tells_the_service() {

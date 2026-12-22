@@ -136,6 +136,10 @@
     "on": "It reports that protection is on.",
     "incomplete": "It reports that protection is incomplete, for example because a browser's permission is off."
   },
+  "stopped": {
+    "subject": "Clearpath stopped unexpectedly",
+    "body": "It's running again. It was off for at most {duration}, the time since it last checked in.\n{protection}\nNobody was told when it stopped, for example because it was force quit, it crashed, or the Mac lost power or its internet connection. Please check in with the person you support."
+  },
   "change": {
     "subject": "Clearpath partner change request",
     "request": "Clearpath received a request to replace the {role} partner {current} with {email}.\nOpen the link to confirm your decision within seven days. If nobody responds, Clearpath will apply the change.",

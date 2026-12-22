@@ -234,10 +234,12 @@ public struct PartnerClient: Sendable {
 
     /// Checks in with two facts only: arriving says Clearpath is running, and `complete` says
     /// whether protection is complete. The service hands out a single-use revision first, so a
-    /// replayed check-in can't reset its clock.
-    public func checkIn(complete: Bool) async throws {
+    /// replayed check-in can't reset its clock. After a run of Clearpath ended without telling the
+    /// service, `stopped` adds that run's random id, so the service tells the partners once.
+    public func checkIn(complete: Bool, stopped: UUID? = nil) async throws {
         let revision = try await get("/check-in", as: CheckInRevision.self).revision
-        try await post("/check-in", CheckIn(revision: revision.uuidString.lowercased(), complete: complete),
+        try await post("/check-in", CheckIn(revision: revision.uuidString.lowercased(), complete: complete,
+                                             stopped: stopped?.uuidString.lowercased()),
                        expecting: 204)
     }
 
@@ -257,10 +259,12 @@ public struct PartnerClient: Sendable {
         let revision: UUID
     }
 
-    /// The whole check-in. Nothing else is sent: no addresses, browsers, sites or counts.
+    /// The whole check-in. Nothing else is sent: no addresses, browsers, sites, counts or times.
+    /// `stopped` is left out when there is no stop to report.
     struct CheckIn: Encodable, Equatable {
         let revision: String
         let complete: Bool
+        let stopped: String?
     }
 
     private struct Submission: Encodable {

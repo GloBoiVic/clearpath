@@ -432,6 +432,7 @@ Some checks take real time, up to seven days, so start them together and tick th
 | Deny | Block `example.net`, ask to remove it, and deny. | The block stays, and the request closes. |
 | Timeout | Block `example.org`, ask to remove it, and answer neither email. | After seven days, the block is removed and both partners get a notice. |
 | Quit notice | Click **Quit Clearpath** in the menu. Reopen Clearpath from Applications a few minutes later. | Both partners get **Clearpath was quit** within a minute or two, then **Clearpath is running again** within a minute or two of reopening, saying it was off for a few minutes and protection is on. |
+| Unexpected stop | In Activity Monitor, select Clearpath and choose **Force Quit**. Reopen Clearpath from Applications a few minutes later. | Nothing at first. Within a minute or two of reopening, both partners get **Clearpath stopped unexpectedly**, saying it was off for at most the time since its last check-in, up to about an hour. |
 | Missed check-in | Quit Clearpath for 25 hours. | Both partners get **Clearpath was quit** at once, then a missed check-in alert about 24 hours after the last check-in. Reopen Clearpath afterwards: both get **Clearpath is running again**, saying it was off for a day and about an hour. |
 | Incomplete protection | Leave Clearpath running with protection incomplete for 25 hours, for example with Firefox open. | Both partners get an incomplete-protection alert. |
 | Weekly note | Wait a week from acceptance. | Both partners get the weekly note. |

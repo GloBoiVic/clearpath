@@ -1,5 +1,6 @@
 import AppKit
 import ClearpathBrowser
+import ClearpathCore
 import SwiftUI
 
 /// A borderless panel that closes on Escape or Cmd-W and can take keyboard focus.
@@ -47,7 +48,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private lazy var siteBlocks = SiteBlockModel(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
     private lazy var partners = PartnerModel(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
     private lazy var checkIns = PartnerCheckIns(store: protection.store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck,
-                                                protection: protection)
+                                                protection: protection, runs: runs)
+    /// Set first thing at launch, before the block list is created.
+    private var runs: RunTracker?
     private var statusItem: NSStatusItem!
     private var panel: MenuBarPanel!
     private var hosting: NSHostingView<Panel>!
@@ -57,8 +60,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var poweringOffSince: ContinuousClock.Instant?
     private var quitStarted = false
     private var quitAnswered = false
+    /// This quit is one the partners were told of or needn't be, so the next start doesn't report it.
+    private var quitAccountedFor = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        runs = protection.store.map { RunTracker(store: $0) }
         siteBlocks.onPolicyChange = { [unowned self] in protection.reloadPolicy() }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
@@ -129,20 +135,30 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitStarted else { return .terminateCancel }
         guard Quitting.notifies(quitReason: Quitting.quitReason, poweringOffSince: poweringOffSince,
-                                now: .now, quietly: Quitting.quietly) else { return .terminateNow }
+                                now: .now, quietly: Quitting.quietly) else {
+            quitAccountedFor = true
+            return .terminateNow
+        }
         quitStarted = true
         panel?.orderOut(nil)
         // No check-in follows the notice.
         checkIns.halt()
         let store = protection.store
+        let stop = runs?.unreportedStop.map { (id: $0, complete: PartnerCheckIns.complete(protection.report)) }
         Task {
-            _ = await Quitting.send(store: store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck)
+            let notice = await Quitting.send(store: store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck, stop: stop)
+            // A notice that wasn't sent leaves this run in the record, so the next start reports it.
+            quitAccountedFor = notice != .notSent
             answerQuit()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(5)) { [weak self] in
             MainActor.assumeIsolated { self?.answerQuit() }
         }
         return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if quitAccountedFor { runs?.endAccountedFor() }
     }
 
     private func answerQuit() {
