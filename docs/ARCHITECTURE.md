@@ -121,7 +121,7 @@ Whether a pairing exists decides who rules on a removal. `RuleStore` checks for 
 
 ## Privacy
 
-Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. Clearpath's network requests are the list download, weekly or daily while an update is refused or waiting, and, once paired, requests to the user's own partner service for partner status, the changes the user makes, the hourly check-in, removal requests and their outcomes, and the uninstall notice. A removal request carries the requested site and a random id. The uninstall notice carries nothing. None carries a tab address. It keeps no history, counts or attempts.
+Tab addresses exist only in memory for one scan. They are never stored, logged, shown or sent, and never placed in the block page. Clearpath's network requests are the list download (weekly, daily while an update is refused or waiting, or hourly while a download fails or no list is loaded) and, once paired, requests to the user's own partner service for partner status, the changes the user makes, the hourly check-in, removal requests and their outcomes, and the uninstall notice. A removal request carries the requested site and a random id. The uninstall notice carries nothing. None carries a tab address. It keeps no history, counts or attempts.
 
 ## Install and uninstall
 

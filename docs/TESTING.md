@@ -146,7 +146,7 @@ Copy `artifacts/Clearpath.app` twice into the lab folder. Replace the second cop
 2. Open the shipping build. Pasting the loopback code shows **That isn’t a pairing code** and saves no `pairing.json`.
 3. Open the loopback build and pair from **Settings → Partners**. Check its rows and sheets, and the setup assistant's **Partners** step (choose, connect, invite with **+ Add a backup partner**, and without a partner), in each state: pending (**Resend**, **Change email…**), refused address (the error under the sheet's field), accepted (post the invitation token from `/tmp/<state>/mail` to `/invite/<role>` with `curl`), change requested, the **Request removal** confirmation from **Change… → Remove this partner…**, removal requested, removal denied, a slot emptied by an approved removal, and unavailable (stop the service, then bring Settings to the front or **Refresh**). For the solo acknowledgement and **Finish setup** on **Done**, delete the guest's `pairing.json`, `defaults delete io.clearpath.Clearpath setupFinished`, and pair with a second service with fresh state.
 4. Check light and dark through System Settings → Appearance. Writing `AppleInterfaceStyle` with `defaults` alone doesn't switch the running system.
-5. Check that `pairing.json` is mode 0600, and that `log show --predicate 'process == "Clearpath"'` holds neither owner key.
+5. Check that `pairing.json` is mode 0600, and that `/usr/bin/log show --predicate 'process == "Clearpath"'` holds neither owner key.
 
 Driving notes: Setup is taller than the guest screen, so scroll it with a posted scroll-wheel event. Pasting from the pasteboard works in these fields where `vm-typepw` didn't. Twice in the first run, clicks stopped registering until **Escape** was pressed.
 
@@ -162,7 +162,7 @@ Required for changes to how removal requests reach the partner service. Use the 
 6. **Unavailable.** Request removal of another site, stop the service and bring **Blocked sites** to the front: it shows **Waiting to reach the partner service** and stays blocked.
 7. **Another site's id.** With the service still stopped, read one adult-list rule from `policy.json`, type it into **Check a site** and request its removal. Quit the app, read the request's id from `site-removals.json`, start the service, and post that id with another domain to `/requests/site-removal` with the owner key. Reopen **Blocked sites**: it shows **The partner service has this request for another site** with **Close request**. Close it: it shows **Closed, still blocked**, the rule stays blocked and **Check a site** offers **Request removal** for it again.
 8. **Unknown request.** Request removal of another custom site, quit the app, delete its row from the service's `requests` table with `sqlite3 /tmp/<state>/pairing.sqlite3`, and reopen **Blocked sites**: it shows **The partner service doesn’t have this request**. Close it and check the site stays blocked.
-9. Check each screen in light and dark, that `log show --predicate 'process == "Clearpath"'` holds neither the owner key nor a decision token, and that the shipping build still pastes the loopback code as **That isn’t a pairing code**.
+9. Check each screen in light and dark, that `/usr/bin/log show --predicate 'process == "Clearpath"'` holds neither the owner key nor a decision token, and that the shipping build still pastes the loopback code as **That isn’t a pairing code**.
 
 ## Partner check-ins in the VM
 
@@ -187,7 +187,7 @@ Required for changes to how Clearpath quits, reopens or updates, or to the email
 7. **Turned off.** Turn Clearpath off under **Login Items & Extensions**: it ends. Move the clock two minutes ahead, open Clearpath by hand: the panel says **Protection is incomplete** and **Clearpath won’t reopen if it’s quit** with **Open Login Items Settings**, and partners get an email. Turn it on again: within about 10 seconds only macOS's copy runs and the line is gone.
 8. **Service unreachable.** Stop the service and choose Activity Monitor's **Quit**. Start the service again and quit once more: one **Clearpath stopped unexpectedly**.
 9. **Not in Applications.** Opened from the share, the panel shows **Quit Clearpath**, and it and ⌘Q quit Clearpath for good.
-10. Check the panel, the setup steps **Install** and **Done**, and **Settings → General** in light and dark, and that `log show --predicate 'process == "Clearpath"'` holds no owner key.
+10. Check the panel, the setup steps **Install** and **Done**, and **Settings → General** in light and dark, and that `/usr/bin/log show --predicate 'process == "Clearpath"'` holds no owner key. Use `/usr/bin/log`: in zsh, `log` is a built-in that prints nothing here.
 
 ## Leaving with a partner in the VM
 
