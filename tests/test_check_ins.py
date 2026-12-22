@@ -829,9 +829,10 @@ class CheckInTests(unittest.TestCase):
     def test_a_database_from_before_unexpected_stops_keeps_its_open_quit_and_queued_mail(self):
         self.partnered()
         self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
         self.stop()
         with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
-            before = db.execute("SELECT last_received, revision FROM check_in").fetchone()
+            before = db.execute("SELECT last_received, revision, quit_at FROM check_in").fetchone()
             # As the reopening email left it, with one waiting.
             db.execute("ALTER TABLE check_in DROP COLUMN stop_reported")
             db.execute("DROP TABLE check_in_mail")
@@ -851,8 +852,12 @@ class CheckInTests(unittest.TestCase):
                        " 'primary@example.test', 'reopened', 180, 1)")
         self.start(automatic=False)
         with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db:
-            self.assertEqual(db.execute("SELECT last_received, revision FROM check_in").fetchone(), before)
-        self.assertEqual(self.subjects(), {"Clearpath is running again": 1})
+            self.assertEqual(db.execute("SELECT last_received, revision, quit_at FROM check_in").fetchone(), before)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath is running again": 1})
         self.assertIn("3 minutes", plain(self.reopened()[0]))
+        # The first stop is the quit that was open. The next is told.
         self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
-        self.assertEqual(self.subjects(), {"Clearpath is running again": 1, "Clearpath stopped unexpectedly": 1})
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.subjects(), {
+            "Clearpath was quit": 1, "Clearpath is running again": 2, "Clearpath stopped unexpectedly": 1,
+        })

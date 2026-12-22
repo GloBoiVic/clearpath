@@ -170,6 +170,18 @@ final class QuitNoticeTests: XCTestCase {
                        ["Subject: Clearpath stopped unexpectedly", "Subject: Clearpath was quit"])
     }
 
+    func test_a_stop_that_cannot_be_reported_keeps_the_quit_from_being_sent() async throws {
+        let client = try await acceptedPartner()
+        try await client.checkIn(complete: true)
+        // The service refuses this id, so the check-in fails while a quit notice would succeed.
+        let refused = try XCTUnwrap(UUID(uuidString: "0B4F6A0E-3C2D-1E5F-8A9B-1C2D3E4F5A6B"))
+        let notice = await Quitting.send(store: try pairedStore(), allowLoopbackHTTP: true,
+                                         stop: (id: refused, complete: true))
+        XCTAssertEqual(notice, .notSent)
+        _ = try await client.status()
+        XCTAssertEqual(try checkInSubjects(), [], "The service would take the stop to be this quit.")
+    }
+
     func test_only_a_quit_the_user_chooses_tells_the_service() {
         let now = ContinuousClock.now
         // Quit Clearpath, Cmd-Q, or a quit request from another app with no reason.

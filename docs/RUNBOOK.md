@@ -37,7 +37,7 @@ Follow [DEPLOY.md](DEPLOY.md), Parts 1 and 2.
 
 You should see `The service is running at https://…`. The installer fetches each file from `raw.githubusercontent.com` at that commit, checks the Python compiles, switches `/opt/clearpath/current` and restarts the service. `github.com` itself can't be reached from the VM, because it has no IPv6 and the VM has no IPv4 route out.
 
-**Update the service before the app.** A newer Clearpath can send something an older service refuses, and its check-ins then fail until the service is updated.
+**Update the service before the app.** A newer Clearpath can send something an older service refuses, and its check-ins then fail until the service is updated. Quit Clearpath from its menu before replacing the app, so the partners hear of an ordinary quit and not an unexpected stop.
 
 **Roll back** the same way with the earlier commit's SHA. `sudo clearpath-admin status` shows the running one under `Release`.
 

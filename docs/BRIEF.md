@@ -83,7 +83,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - Force Quit, `kill`, a crash, a power loss, and a quit whose notice couldn't be sent tell nobody at the time. Clearpath's next check-in reports it, and each accepted partner gets one email: Clearpath stopped unexpectedly, is running again, and how long it was off at most.
   - The longest it can have been off is the time since the last check-in, on the service's clock, so editing files or the clock on the Mac can't shorten it.
   - Restarting the Mac afterwards doesn't excuse it. When Clearpath can't tell how its last run ended, it counts as an unexpected stop. The first run after installing doesn't.
-  - An ordinary logout, restart or shutdown, Leave Clearpath and moving to Applications report nothing. A quit the partners were already told of isn't told twice.
+  - An ordinary logout, restart or shutdown, Leave Clearpath and moving to Applications report nothing. A logout that was cancelled after Clearpath had quit does. A quit the partners were already told of isn't told twice.
 - **Leaving Clearpath with a partner** ([#22](https://github.com/GloBoiVic/clearpath/issues/22)).
   - Leave Clearpath stays immediate: the same sentence and 60-second wait, then the partner service emails each accepted partner that Clearpath was removed, and the uninstall goes ahead. Partners are told, not asked, because the user can quit Clearpath or move it to the Trash without asking anyone, and the missed-check-in alert covers those routes.
   - If the service can't be told, the uninstall still goes ahead, and partners hear through the missed-check-in alert after 24 hours.
@@ -105,8 +105,8 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
 
 ## Data
 
-- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded, which runs of Clearpath haven't ended normally (a random id, process number and start time each) and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
-- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, backing off to once an hour while the service's answers about it keep failing, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
+- **On the Mac:** the block list (adult list, the user's blocks, allow exceptions), removal requests, when the community list last loaded, which runs of Clearpath haven't ended normally (a random id, process number, start time and login session each) and, once paired, the partner service's address and owner key, in `~/Library/Application Support/Clearpath`. No history, log, counts, analytics or account.
+- **Sent today:** one anonymous request a week to download the community list. Once paired, the partner screens also ask the user's own partner service for partner status and send the invitations and changes the user makes, the app checks in with it hourly, adding a random id once after an unexpected stop, it tells it when the user quits Clearpath, it sends each removal request (its site and a random id) and asks for its outcome every minute until it is decided, backing off to once an hour while the service's answers about it keep failing, and Leave Clearpath tells it once that Clearpath is being removed. Nothing else.
 
 ## Done when
 

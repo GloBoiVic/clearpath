@@ -12,6 +12,9 @@ struct RunRecord: Codable, Equatable {
         let pid: Int32
         /// Microseconds since 1970, as the kernel recorded it.
         let started: UInt64
+        /// The login session this run quit in because macOS was ending it. A logout, restart or
+        /// shutdown excuses the run only once that session is over, since it can be cancelled.
+        var endedWithSession: String?
     }
 
     var runs: [Run] = []
@@ -20,8 +23,13 @@ struct RunRecord: Codable, Equatable {
 
     /// Adds `run`, and turns runs that ended unaccounted for into the stop to report. One report
     /// covers several, since the partner service measures from the last check-in.
-    mutating func begin(_ run: Run, isRunning: (Run) -> Bool) {
-        if let ended = runs.last(where: { !isRunning($0) }) { unreportedStop = ended.id }
+    mutating func begin(_ run: Run, session: String?, isRunning: (Run) -> Bool) {
+        let stopped = runs.last { run in
+            guard !isRunning(run) else { return false }
+            guard let ended = run.endedWithSession, let session else { return true }
+            return ended == session
+        }
+        if let stopped { unreportedStop = stopped.id }
         runs = runs.filter(isRunning) + [run]
     }
 
@@ -36,12 +44,24 @@ struct RunRecord: Codable, Equatable {
     static func isRunning(_ run: Run) -> Bool {
         startTime(of: run.pid) == run.started
     }
+
+    /// This login session: the boot, and the number the kernel gave the login. Nil when macOS doesn't say.
+    static func currentSession() -> String? {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var boot = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &boot, &size, nil, 0) == 0 else { return nil }
+        var audit = auditinfo_addr_t()
+        guard getaudit_addr(&audit, Int32(MemoryLayout<auditinfo_addr_t>.size)) == 0 else { return nil }
+        return "\(String(cString: boot))/\(audit.ai_asid)"
+    }
 }
 
 /// This run of Clearpath in the record, and the stop the next check-in reports.
 public final class RunTracker: @unchecked Sendable {
     private let store: RuleStore
     private let id: UUID
+    private let session: String?
     private let lock = NSLock()
     private var stop: UUID?
 
@@ -49,21 +69,26 @@ public final class RunTracker: @unchecked Sendable {
     /// but no record it can read has run Clearpath before, and how that run ended is unknown, so it
     /// counts as a stop to report. The first run after installing has neither.
     public convenience init(store: RuleStore) {
-        self.init(store: store, pid: getpid(), isRunning: RunRecord.isRunning)
+        self.init(store: store, pid: getpid(), session: RunRecord.currentSession(), isRunning: RunRecord.isRunning)
     }
 
-    init(store: RuleStore, pid: Int32, isRunning: (RunRecord.Run) -> Bool) {
+    init(store: RuleStore, pid: Int32, session: String?, isRunning: (RunRecord.Run) -> Bool) {
         self.store = store
+        self.session = session
         id = UUID()
         let run = RunRecord.Run(id: id, pid: pid, started: RunRecord.startTime(of: pid) ?? 0)
         var found: UUID?
         do {
             try store.withLock {
                 var record = store.runRecord() ?? RunRecord(unreportedStop: store.usedBefore ? UUID() : nil)
-                record.begin(run, isRunning: isRunning)
+                record.begin(run, session: session, isRunning: isRunning)
                 found = record.unreportedStop
-                // Without a record, the next start can't tell how this run ended and reports it.
-                do { try store.save(record) } catch { unlink(store.runsFile.path) }
+                do { try store.save(record) } catch {
+                    // Without a record, the next start can't tell how this run ended and reports it.
+                    // One that can't be deleted either, such as a locked file, says the same at every
+                    // start, so it can't be believed: each start reports a stop of its own.
+                    if unlink(store.runsFile.path) != 0, errno != ENOENT { found = UUID() }
+                }
             }
         } catch {
             found = UUID()  // The folder can't be used, so how the last run ended is unknown.
@@ -86,8 +111,17 @@ public final class RunTracker: @unchecked Sendable {
         edit { [id] record in record.runs.removeAll { $0.id == id } }
     }
 
-    /// A change that can't be saved leaves the record as it was. At worst the service gets the same
-    /// stop again, which it ignores, or an ordinary end is reported as a stop.
+    /// macOS is logging out, restarting or shutting down. If that is cancelled, this run ended
+    /// without the partners hearing of it, and the next start in the same login session reports it.
+    public func endWithSession() {
+        edit { [id, session] record in
+            guard let index = record.runs.firstIndex(where: { $0.id == id }) else { return }
+            record.runs[index].endedWithSession = session
+        }
+    }
+
+    /// A change that can't be saved leaves the record as it was, so an ordinary end may be reported as
+    /// a stop. The service ignores a stop it already has.
     private func edit(_ change: (inout RunRecord) -> Void) {
         try? store.withLock {
             guard var record = store.runRecord() else { return }

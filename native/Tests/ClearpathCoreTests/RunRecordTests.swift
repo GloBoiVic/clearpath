@@ -8,19 +8,21 @@ final class RunRecordTests: XCTestCase {
     private var store: RuleStore!
     /// The process numbers that count as running.
     private var running: Set<Int32> = []
+    private var session: String? = "boot/1"
 
     override func setUp() {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         addTeardownBlock { [folder] in try? FileManager.default.removeItem(at: folder!) }
         store = RuleStore(directory: folder)
         running = []
+        session = "boot/1"
     }
 
     /// Clearpath starting as process `pid`, as another process with its own store would.
     private func start(_ pid: Int32) -> RunTracker {
         running.insert(pid)
         let running = running
-        return RunTracker(store: RuleStore(directory: folder), pid: pid) { running.contains($0.pid) }
+        return RunTracker(store: RuleStore(directory: folder), pid: pid, session: session) { running.contains($0.pid) }
     }
 
     private func record() throws -> RunRecord { try XCTUnwrap(store.runRecord()) }
@@ -66,6 +68,51 @@ final class RunRecordTests: XCTestCase {
         running = []
         let next = try XCTUnwrap(start(3).unreportedStop)
         XCTAssertNotEqual(next, first)
+    }
+
+    func test_a_logout_is_excused_only_once_that_login_session_is_over() throws {
+        start(1).endWithSession()
+        running = []
+        session = "boot/2"
+        XCTAssertNil(start(2).unreportedStop, "logged in again")
+        XCTAssertEqual(try record().runs.map(\.pid), [2])
+
+        // The logout was cancelled, so Clearpath ended in a session that went on.
+        let second = start(3)
+        second.endWithSession()
+        running = [2]
+        XCTAssertNotNil(start(4).unreportedStop)
+    }
+
+    func test_a_session_macos_does_not_name_excuses_nothing() throws {
+        session = nil
+        start(1).endWithSession()
+        running = []
+        XCTAssertNotNil(start(2).unreportedStop)
+        XCTAssertNotNil(RunRecord.currentSession())
+        XCTAssertEqual(RunRecord.currentSession(), RunRecord.currentSession())
+    }
+
+    func test_a_record_that_can_be_neither_saved_nor_deleted_is_never_believed() throws {
+        let immutable: (Bool) -> Void = { [store] in _ = chflags(store!.runsFile.path, $0 ? UInt32(UF_IMMUTABLE) : 0) }
+        addTeardownBlock { [folder] in chmod(folder!.path, 0o700); immutable(false) }
+        // Locked while it holds no run, as after an ordinary quit, then while it holds one that ended.
+        for endsFirst in [true, false] {
+            let first = start(1)
+            if endsFirst { first.endAccountedFor() }
+            running = []
+            for lock in [{ immutable(true) }, { [folder] in _ = chmod(folder!.path, 0o500) }] {
+                lock()
+                let stops = ([2, 3, 4] as [Int32]).compactMap { pid -> UUID? in
+                    let stop = start(pid).unreportedStop
+                    running = []
+                    return stop
+                }
+                XCTAssertEqual(Set(stops).count, 3, "a stop of its own at every start")
+                immutable(false)
+                chmod(folder.path, 0o700)
+            }
+        }
     }
 
     func test_a_copy_that_is_still_running_is_not_a_stop() throws {
@@ -120,7 +167,7 @@ final class RunRecordTests: XCTestCase {
     }
 
     func test_after_leaving_nothing_recreates_the_folder() throws {
-        let tracker = RunTracker(store: store, pid: 1) { _ in true }
+        let tracker = RunTracker(store: store, pid: 1, session: nil) { _ in true }
         store.close()
         try FileManager.default.removeItem(at: folder)
         tracker.endAccountedFor()

@@ -60,8 +60,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var poweringOffSince: ContinuousClock.Instant?
     private var quitStarted = false
     private var quitAnswered = false
-    /// This quit is one the partners were told of or needn't be, so the next start doesn't report it.
-    private var quitAccountedFor = false
+    /// How this quit goes into the run record. Until it's set, the next start reports a stop.
+    private var recordQuit: ((RunTracker) -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         runs = protection.store.map { RunTracker(store: $0) }
@@ -136,7 +136,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         guard !quitStarted else { return .terminateCancel }
         guard Quitting.notifies(quitReason: Quitting.quitReason, poweringOffSince: poweringOffSince,
                                 now: .now, quietly: Quitting.quietly) else {
-            quitAccountedFor = true
+            recordQuit = Quitting.quietly ? { $0.endAccountedFor() } : { $0.endWithSession() }
             return .terminateNow
         }
         quitStarted = true
@@ -148,7 +148,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         Task {
             let notice = await Quitting.send(store: store, allowLoopbackHTTP: PartnerModel.loopbackForVMCheck, stop: stop)
             // A notice that wasn't sent leaves this run in the record, so the next start reports it.
-            quitAccountedFor = notice != .notSent
+            if notice != .notSent { recordQuit = { $0.endAccountedFor() } }
             answerQuit()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(5)) { [weak self] in
@@ -158,7 +158,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        if quitAccountedFor { runs?.endAccountedFor() }
+        if let runs { recordQuit?(runs) }
     }
 
     private func answerQuit() {
