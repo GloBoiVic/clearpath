@@ -138,7 +138,7 @@
   },
   "stopped": {
     "subject": "Clearpath stopped unexpectedly",
-    "body": "It's running again. It was off for at most {duration}, the time since it last checked in.\n{protection}\nNobody was told when it stopped, for example because it was force quit, it crashed, or the Mac lost power or its internet connection. Please check in with the person you support."
+    "body": "It's running again. It was off for at most {duration}, the time since it last checked in.\nIt may have stopped because it force quit, crashed, or the Mac lost power or its internet connection. Please check in with the person you support."
   },
   "change": {
     "subject": "Clearpath partner change request",

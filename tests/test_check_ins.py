@@ -717,9 +717,9 @@ class CheckInTests(unittest.TestCase):
         slots = json.loads(self.request("/partners")[1])
         self.assertEqual(slots["primary"]["status"], "accepted")
 
-    def check_in_stopped(self, stop, *, complete=True, revision=None):
+    def check_in_stopped(self, stop, *, revision=None):
         """A check-in from Clearpath whose run `stop` ended without telling the service."""
-        return self.request("/check-in", {"revision": revision or self.revision(), "complete": complete,
+        return self.request("/check-in", {"revision": revision or self.revision(), "complete": True,
                                           "stopped": stop})[0]
 
     def stops(self):
@@ -734,12 +734,10 @@ class CheckInTests(unittest.TestCase):
         mails = self.stops()
         self.assertCountEqual([mail["To"] for mail in mails], ["primary@example.test", "backup@example.test"])
         for mail in mails:
-            content = plain(mail)
-            self.assertTrue(content.startswith(
-                "It's running again. It was off for at most 47 minutes, the time since it last checked in."), content)
-            self.assertIn("It reports that protection is on.", content)
-            self.assertIn("force quit", content)
-            self.assertIn("check in with the person you support", content)
+            self.assertEqual(plain(mail).strip(),
+                "It's running again. It was off for at most 47 minutes, the time since it last checked in.\n"
+                "It may have stopped because it force quit, crashed, or the Mac lost power or its internet "
+                "connection. Please check in with the person you support.")
         # The answer was lost, so the app reports the same stop again. Nobody hears of it twice.
         self.now += 60 * 60
         self.assertEqual(self.check_in_stopped(stop), 204)
@@ -747,9 +745,8 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 2})
         # The next stop is told again.
         self.now += 5 * 60
-        self.assertEqual(self.check_in_stopped(str(uuid4()), complete=False), 204)
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
         self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 4})
-        self.assertEqual(sum("It reports that protection is incomplete" in plain(mail) for mail in self.stops()), 2)
 
     def test_a_stop_is_refused_unless_it_is_a_random_id_from_the_owner(self):
         self.partnered()

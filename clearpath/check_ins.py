@@ -96,7 +96,7 @@ class CheckIns:
             self.add_columns(db, "check_in_mail", {
                 "kind": self.KIND,
                 # For a reopening or unexpected-stop email: seconds since the quit or the last
-                # check-in, and whether the check-in that reported it was complete.
+                # check-in. For a reopening email: whether the check-in that reported it was complete.
                 "off_for": "REAL",
                 "complete": "INTEGER CHECK (complete IN (0, 1))",
             })
@@ -173,7 +173,7 @@ class CheckIns:
             # A recovering Mac can reach us before the next scheduled sweep.
             self.queue_due(db, now)
             if stopped not in (None, reported):
-                self.queue_stopped(db, now, complete)
+                self.queue_stopped(db, now)
                 db.execute("UPDATE check_in SET stop_reported = ?", (stopped,))
             self.queue_reopened(db, now, complete)
             # A check-in after an uninstall notice means Clearpath runs and is paired again, so the
@@ -215,10 +215,9 @@ class CheckIns:
         db.execute("DELETE FROM check_in_quit")
 
     @staticmethod
-    def queue_stopped(db, now, complete):
+    def queue_stopped(db, now):
         """Clearpath stopped without telling the service. The accepted partners hear that it's running
-        again, whether protection is on, and how long it was off at most: since the last check-in, on
-        this service's clock. After a quit the partners were told of, the reopening email covers it,
+        again and how long it was off at most: since the last check-in, on this service's clock. After a quit the partners were told of, the reopening email covers it,
         and after an uninstall notice Clearpath was installed again. Without an earlier check-in,
         the stop was before pairing."""
         last_received, quit_at, uninstalled_at = db.execute(
@@ -226,9 +225,9 @@ class CheckIns:
         if last_received is None or quit_at is not None or uninstalled_at is not None:
             return
         db.execute("""
-            INSERT INTO check_in_mail (window, role, email, kind, off_for, complete)
-            SELECT ?, MIN(role), email, 'stopped', ?, ? FROM invites WHERE token_hash IS NULL GROUP BY email
-        """, (str(uuid4()), max(0, now - last_received), int(bool(complete))))
+            INSERT INTO check_in_mail (window, role, email, kind, off_for)
+            SELECT ?, MIN(role), email, 'stopped', ? FROM invites WHERE token_hash IS NULL GROUP BY email
+        """, (str(uuid4()), max(0, now - last_received)))
 
     @staticmethod
     def queue_incomplete(db, now):
@@ -331,9 +330,11 @@ class CheckIns:
                 section, body = KINDS[kind]
                 copy = COPY[section]
                 content = copy[body]
-                if kind in ("reopened", "stopped"):
+                if kind == "reopened":
                     content = content.format(duration=duration(off_for),
-                                             protection=COPY["reopened"]["on" if complete else "incomplete"])
+                                             protection=copy["on" if complete else "incomplete"])
+                elif kind == "stopped":
+                    content = content.format(duration=duration(off_for))
                 # A replaced partner can no longer receive an undelivered alert.
                 recipients = db.execute("""
                     SELECT role, email FROM check_in_mail WHERE window = ?
