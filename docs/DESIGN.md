@@ -79,7 +79,7 @@ Use the system font throughout. Give the protection headline semibold weight at 
 
 ### Spacing and shape
 
-Use the spacing scale in the front matter. Use 8 pt between a symbol and its label, 12 pt between groups and 16 pt side insets. Navigation rows are about 30 pt tall. Inset groups have 12 pt corners and the light gray fill of the groups in Settings over a solid background, with an outline only under **Increase Contrast**. Glass buttons and surfaces take the system's shapes: capsule buttons and corners concentric with their window, not fixed radii. The menu-bar panel is the exception: it is its own borderless window, so its glass sets the shape, with 16 pt corners.
+Use the spacing scale in the front matter. Use 8 pt between a symbol and its label, 12 pt between groups and 16 pt side insets. Navigation rows are about 30 pt tall. Inset groups have 12 pt corners and the light gray fill of the groups in Settings, over a solid color in the glass panel, with an outline only under **Increase Contrast**. Glass buttons and surfaces take the system's shapes: capsule buttons and corners concentric with their window, not fixed radii. The menu-bar panel is the exception: it is its own borderless window, so its glass sets the shape, with 16 pt corners.
 
 ## App icon
 

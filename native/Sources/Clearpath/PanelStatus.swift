@@ -163,10 +163,11 @@ struct ProblemRow: View {
 struct QuickBlock: View {
     @ObservedObject var model: SiteBlockModel
     @State private var domain = ""
+    @State private var blocked = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            CapsuleField(label: "Block a site", prompt: "Block a site, like example.org", text: $domain, submit: add) {
+            CapsuleField(label: "Block a site", prompt: "Block a site, like example.org", text: $domain, used: blocked, submit: add) {
                 Button(action: add) { Image(systemName: "plus").fontWeight(.bold) }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.circle)
@@ -182,7 +183,9 @@ struct QuickBlock: View {
     private func add() {
         let input = domain
         Task {
-            if await model.add(input), domain == input { domain = "" }
+            guard await model.add(input), domain == input else { return }
+            domain = ""
+            blocked += 1
         }
     }
 }

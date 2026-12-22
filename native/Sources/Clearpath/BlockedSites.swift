@@ -300,12 +300,24 @@ struct CapsuleField<Action: View>: View {
     let label: String
     let prompt: String
     @Binding var text: String
+    /// Counts the times the text was used up. Each change starts an empty field, ready to type in: in a
+    /// window with the focus, macOS otherwise goes on showing what Return just sent.
+    var used = 0
     let submit: () -> Void
     @ViewBuilder let action: Action
+    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             TextField(label, text: $text, prompt: Text(prompt)).textFieldStyle(.plain).onSubmit(submit)
+                .focused($focused)
+                .onAppear {
+                    guard used > 0 else { return }
+                    // The field this one replaces still counts as focused, so that is let go first.
+                    focused = false
+                    Task { focused = true }
+                }
+                .id(used)
             action
         }
         .padding(.leading, 14)

@@ -154,7 +154,15 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
         panel = MenuBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: true)
-        panel.contentView = background
+        // Glass casts a shadow of its own that shows gray in the window's square corners, so it is cut to
+        // the round shape. The window's shadow then follows that shape too.
+        let shape = NSView()
+        shape.wantsLayer = true
+        shape.layer?.cornerRadius = background.cornerRadius
+        shape.layer?.masksToBounds = true
+        shape.addSubview(background)
+        background.autoresizingMask = [.width, .height]
+        panel.contentView = shape
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true

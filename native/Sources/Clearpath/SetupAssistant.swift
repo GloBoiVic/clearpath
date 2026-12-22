@@ -225,6 +225,8 @@ private struct StepDetail: View {
 extension EnvironmentValues {
     /// Off for the screenshots in `ScreenshotTests`: macOS draws glass only for a window on screen.
     @Entry var drawsGlass = true
+    /// The view sits on glass, as in the panel, so its groups need a solid color under their fill.
+    @Entry var onGlass = false
 }
 
 /// Glass buttons side by side, grouped so glass never sits on glass.
@@ -255,9 +257,10 @@ extension View {
     func glassButton(prominent: Bool = false) -> some View { modifier(GlassButton(prominent: prominent)) }
 }
 
-/// A group of rows on a solid background, filled like the groups in Settings.
+/// A group of rows, filled like the groups in Settings.
 struct RowGroup<Content: View>: View {
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.onGlass) private var onGlass
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -267,7 +270,7 @@ struct RowGroup<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 // The fill is see-through, so a solid color under it keeps text readable on glass.
-                shape.fill(Color(nsColor: .windowBackgroundColor))
+                if onGlass { shape.fill(Color(nsColor: .windowBackgroundColor)) }
                 shape.fill(Color(nsColor: .quaternarySystemFill))
             }
             .overlay { if contrast == .increased { shape.strokeBorder(Color(nsColor: .separatorColor)) } }

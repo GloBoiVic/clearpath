@@ -59,6 +59,7 @@ struct Panel: View {
         }
         .padding(16)
         .frame(width: 320)
+        .environment(\.onGlass, true)
     }
 
     /// An old community list still blocks everything on it, so it doesn't make protection incomplete.

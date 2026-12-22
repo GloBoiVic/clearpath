@@ -553,27 +553,65 @@ final class PanelWordingTests: XCTestCase {
 #if DEBUG
 @MainActor
 final class PanelKeysTests: XCTestCase {
-    func testEscapeClosesThePanelWhileTypingASite() throws {
+    private var folder: URL!
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// The panel, never shown, with its field being edited.
+    private func editing(_ model: SiteBlockModel) throws -> (panel: MenuBarPanel, hosting: NSView) {
         let panel = MenuBarPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 500),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
         let hosting = NSHostingView(rootView: Panel(
             protection: ProtectionModel(showing: ProtectionReport(problems: []), browsers: [:], communityList: nil),
-            siteBlocks: SiteBlockModel(store: nil), visibility: PanelVisibility(), openBlockedSites: {}, openPartners: {},
-            openSettings: {}, quit: nil))
+            siteBlocks: model, visibility: PanelVisibility(), openBlockedSites: {}, openPartners: {}, openSettings: {}, quit: nil))
         panel.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
-        func field(_ view: NSView) -> NSTextField? {
-            (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view.subviews.lazy.compactMap(field).first
-        }
         XCTAssertTrue(panel.makeFirstResponder(try XCTUnwrap(field(hosting))))
         XCTAssertTrue(panel.firstResponder is NSTextView, "the field is being edited")
-        var closed = false
-        panel.onClose = { closed = true }
+        return (panel, hosting)
+    }
+
+    private func field(_ view: NSView) -> NSTextField? {
+        (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view.subviews.lazy.compactMap(field).first
+    }
+
+    private func press(_ character: String, _ code: UInt16, in panel: NSPanel) throws {
         panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
-            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)))
+            characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)))
+    }
+
+    func testEscapeClosesThePanelWhileTypingASite() throws {
+        let (panel, _) = try editing(SiteBlockModel(store: nil))
+        var closed = false
+        panel.onClose = { closed = true }
+        try press("\u{1b}", 53, in: panel)
         XCTAssertTrue(closed)
+    }
+
+    func testTheFieldEmptiesOnceTheSiteIsBlockedAndKeepsWhatIsNotASite() async throws {
+        let model = SiteBlockModel(store: RuleStore(directory: folder))
+        let (panel, hosting) = try editing(model)
+        for (text, left) in [("notasite", "notasite"), ("example.net", ""), ("example.com", "")] {
+            let editor = try XCTUnwrap(panel.firstResponder as? NSTextView, "the field stays ready for the next site")
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: editor.selectedRange())
+            try press("\r", 36, in: panel)
+            for _ in 0..<100 where model.addResult?.text.contains(text) != true || model.busy {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await Task.sleep(for: .milliseconds(200))
+            hosting.layoutSubtreeIfNeeded()
+            XCTAssertEqual(field(hosting)?.stringValue, left, text)
+        }
+        XCTAssertEqual(model.rules?.custom, ["example.com", "example.net"])
     }
 }
 #endif
