@@ -55,6 +55,7 @@ final class KeepRunningTests: XCTestCase {
     @MainActor
     func test_a_build_outside_applications_never_registers_or_hands_over() async {
         // The tests don't run from /Applications, so this must change nothing on the Mac.
+        XCTAssertFalse(SetupInstaller.otherInstances().contains(getpid()))
         XCTAssertFalse(SetupInstaller.runningFromApplications)
         let handedOver = await KeepRunning.turnOnAndHandOver()
         XCTAssertFalse(handedOver)

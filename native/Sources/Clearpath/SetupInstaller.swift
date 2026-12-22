@@ -33,11 +33,15 @@ enum SetupInstaller {
     }
 
     @MainActor
-    static func reopenInApplications() async throws {
+    static func reopenInApplications(updated: Bool = false) async throws {
         guard location() == .reopenInstalledCopy else { throw CocoaError(.fileReadCorruptFile) }
         UserDefaults.standard.set(true, forKey: KeepRunning.continueSetupKey)
+        // After an update macOS starts the new build by itself, so give it a moment.
+        for _ in 0..<12 where updated && otherInstances().isEmpty {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
         if let installed = otherInstances().first {
-            installed.activate()
+            NSRunningApplication(processIdentifier: installed)?.activate()
         } else {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.createsNewApplicationInstance = true
@@ -49,13 +53,14 @@ enum SetupInstaller {
         NSApp.terminate(nil)
     }
 
-    /// Copies of Clearpath running from Applications, other than this process. Their place comes from
-    /// the kernel: right after an update, `bundleURL` can name another copy with the same identifier.
-    static func otherInstances() -> [NSRunningApplication] {
-        guard let identifier = Bundle.main.bundleIdentifier else { return [] }
-        return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).filter {
-            $0.processIdentifier != getpid()
-                && executable(of: $0.processIdentifier)?.hasPrefix(destination.path + "/") == true
+    /// Processes running from Clearpath in Applications, other than this one. They come from the
+    /// kernel: right after an update, `NSRunningApplication` can miss a copy that just started or
+    /// give it the place of another copy.
+    static func otherInstances() -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
+        let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+        return pids.prefix(max(0, count)).filter {
+            $0 != getpid() && executable(of: $0)?.hasPrefix(destination.path + "/") == true
         }
     }
 
@@ -76,13 +81,13 @@ enum SetupInstaller {
         }
         UserDefaults.standard.set(true, forKey: KeepRunning.continueSetupKey)
         // The old one tells the partner service it was quit, which takes a few seconds at most.
-        old.forEach { $0.terminate() }
-        let running = { old.filter { executable(of: $0.processIdentifier) != nil } }
+        old.forEach { NSRunningApplication(processIdentifier: $0)?.terminate() }
+        let running = { old.filter { executable(of: $0) != nil } }
         for _ in 0..<40 where !running().isEmpty {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        running().forEach { $0.forceTerminate() }
-        do { try await reopenInApplications() } catch {
+        running().forEach { kill($0, SIGKILL) }
+        do { try await reopenInApplications(updated: true) } catch {
             return "Clearpath was updated but couldn’t open. Open it from Applications."
         }
         return nil
