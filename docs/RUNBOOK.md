@@ -37,7 +37,7 @@ Follow [DEPLOY.md](DEPLOY.md), Parts 1 and 2.
 
 You should see `The service is running at https://…`. The installer fetches each file from `raw.githubusercontent.com` at that commit, checks the Python compiles, switches `/opt/clearpath/current` and restarts the service. `github.com` itself can't be reached from the VM, because it has no IPv6 and the VM has no IPv4 route out.
 
-**Update the service before the app.** A newer Clearpath can send something an older service refuses, and its check-ins then fail until the service is updated. Quit Clearpath from its menu before replacing the app, so the partners hear of an ordinary quit and not an unexpected stop.
+**Update the service before the app.** A newer Clearpath can send something an older service refuses, and its check-ins then fail until the service is updated. Then open the new app and click **Update** ([DEPLOY.md](DEPLOY.md#update-an-installed-clearpath)).
 
 **Roll back** the same way with the earlier commit's SHA. `sudo clearpath-admin status` shows the running one under `Release`.
 
@@ -99,7 +99,7 @@ The paired Mac trusts one address for good: `https://clearpath.<tailnet>.ts.net`
 - Don't rename the tailnet or the machine after pairing.
 - The installer refuses to continue when Tailscale reports a different address from the one recorded in `/etc/clearpath/clearpath.env`, so a changed address never goes unnoticed.
 
-If the address has changed for good, Clearpath on the Mac has to pair again: quit Clearpath, delete `~/Library/Application Support/Clearpath/pairing.json`, reopen it and pair with the new code. Before deleting it, make sure no removal request is open in **Blocked sites**: requests made while paired never apply once the pairing is gone ([ARCHITECTURE.md](ARCHITECTURE.md#known-limits)). Then delete `/etc/clearpath/clearpath.env`, rerun the installer and print the new pairing code.
+If the address has changed for good, Clearpath on the Mac has to pair again: delete `~/Library/Application Support/Clearpath/pairing.json`, quit Clearpath in Activity Monitor, and pair with the new code once it has reopened itself. Before deleting it, make sure no removal request is open in **Blocked sites**: requests made while paired never apply once the pairing is gone ([ARCHITECTURE.md](ARCHITECTURE.md#known-limits)). Then delete `/etc/clearpath/clearpath.env`, rerun the installer and print the new pairing code.
 
 ## Rotate the owner key
 
@@ -107,8 +107,8 @@ Rotate it if the pairing code or a backup may have been seen by someone else.
 
 1. On the Mac, check no removal request is open in **Blocked sites**.
 2. On the server: `sudo clearpath-admin rotate-owner-key` and type `rotate`. It makes a backup, writes a new key and restarts the service. The old key stops working at once.
-3. On the Mac, quit Clearpath and delete `~/Library/Application Support/Clearpath/pairing.json`. The app can't pair again while that file exists.
-4. Reopen Clearpath and pair with the new code: `sudo clearpath-admin pairing-code` ([DEPLOY.md](DEPLOY.md#part-3-pair-your-mac), Part 3).
+3. On the Mac, delete `~/Library/Application Support/Clearpath/pairing.json`, then quit Clearpath in Activity Monitor. The app can't pair again while that file exists.
+4. Clearpath reopens itself. Pair with the new code: `sudo clearpath-admin pairing-code` ([DEPLOY.md](DEPLOY.md#part-3-pair-your-mac), Part 3).
 
 Partners, their status and open partner changes stay as they were. Every backup made before the rotation, on the server and off it, still holds the old key: make a new off-server copy now and delete the older ones you keep.
 

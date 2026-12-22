@@ -89,7 +89,7 @@ The Finder icon uses a white shield with a winding blue path on a rounded blue t
 |---|---|
 | Check protection, add a site, see pending removals | Menu-bar panel |
 | First-run install, browsers, mixed sites, partners | Setup assistant |
-| Open at login, community list, version, browsers, partners, leaving | Settings window (General, Browsers, Partners) |
+| Keeping Clearpath running, community list, version, browsers, partners, leaving | Settings window (General, Browsers, Partners) |
 | Add a site | Block a site window |
 | See blocks, check a site, request and follow removals | Blocked sites window |
 | Leave Clearpath | Leave Clearpath window, opened from Settings → General |
@@ -118,7 +118,7 @@ The panel is a glass surface. It opens with **Clearpath**, then **Protection is 
 
 Below the headline, an inset group on a solid background holds one status row each for **Safari**, **Chrome**, **Brave**, **Edge** and **Vivaldi**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. **Pending removals** shows its count and a chevron, and opens **Blocked sites**.
 
-Below a divider, **Block a site** is the panel's one prominent glass button. Navigation rows follow: **Blocked sites**, **Partners**, which opens **Settings → Partners**, and **Settings**. Until setup is finished, **Settings** opens the setup assistant. **Leave Clearpath** isn't in the panel. A second divider separates **Quit Clearpath**, the last row, with a power symbol and a trailing secondary **⌘Q**. It has no chevron, since it opens nothing. ⌘Q also quits while the panel or a Clearpath window is focused.
+Below a divider, **Block a site** is the panel's one prominent glass button. Navigation rows follow: **Blocked sites**, **Partners**, which opens **Settings → Partners**, and **Settings**. Until setup is finished, **Settings** opens the setup assistant. **Leave Clearpath** isn't in the panel. Once Clearpath is in Applications there is no Quit, since it would only reopen. Before that, a second divider separates **Quit Clearpath**, the last row, with a power symbol and a trailing secondary **⌘Q**. When Clearpath won't reopen if it's quit, that line shows below the headline with **Open Login Items Settings**, or **Keep Clearpath running** when macOS only needs to be asked.
 
 ```
 ┌────────────────────────────────────┐
@@ -137,8 +137,6 @@ Below a divider, **Block a site** is the panel's one prominent glass button. Nav
 │   Blocked sites                  › │
 │   Partners                       › │
 │   Settings                       › │
-├────────────────────────────────────┤
-│ ⏻ Quit Clearpath               ⌘Q  │
 └────────────────────────────────────┘
 ```
 
@@ -152,7 +150,7 @@ A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Bl
 
 First run uses a short assistant: one fixed-size window, about 560 pt wide, with no scrolling. The top shows **Set up Clearpath** and the step, such as **Step 2 of 5**, counting only the steps this run shows. At the bottom, **Back** and the step's next action are glass buttons grouped in one glass container, with no bar behind them, so glass never sits on glass. The steps are **Install**, **Browsers**, **Sites**, **Partners** and **Done**. The assistant skips steps that are already done, for example after an update, so it can open straight on **Done**.
 
-**Install.** Skipped when Clearpath already runs from Applications and open at login is on. Outside Applications it says Clearpath runs from Applications and opens at login, and that no administrator password is needed, with **Move to Applications**. After the move, Clearpath reopens from Applications, turns on open at login and goes to **Browsers**. When macOS needs approval for open at login, the step shows **Open Login Items Settings** instead. Running from Applications with open at login off, the step shows **Turn on open at login**. When the item in Applications is an older Clearpath, the step says so and asks the user to quit it and move it to the Trash, then try again. The other install states keep their meaning: a copy already in Applications offers **Open Clearpath in Applications**, an item there that isn't Clearpath is named as a different item to move first, and a build that can't be verified is refused with the advice to build a fresh copy.
+**Install.** Skipped when Clearpath runs from Applications and macOS keeps it running. Outside Applications it says Clearpath opens at login from there and reopens if it's quit, and that no administrator password is needed, with **Move to Applications**. After the move, Clearpath reopens from Applications and goes to **Browsers**. When an older Clearpath is there, the step says **A newer Clearpath is ready** with both versions, that sites, requests and partners stay, and that partners get one email, with **Update** and **Not now**. When the installed one is newer, it says so, with **Replace it** for going back on purpose. When the user turned reopening off, the step shows **Open Login Items Settings**. The other install states keep their meaning: a copy already in Applications offers **Open Clearpath in Applications**, an item there that isn't Clearpath is named as a different item to move first, and a build that can't be verified is refused with the advice to build a fresh copy.
 
 **Browsers.** Asks the user to open each browser they use and click Allow when macOS asks.
 
@@ -188,7 +186,7 @@ The path is the same before and after pairing, so "not now" is always possible. 
   ! Protection is incomplete
     Chrome needs permission.               [ Allow… ]
 
-  ✓ Opens at login
+  ✓ Opens at login, and reopens if it’s quit
   ✓ Community blocklist loaded
   ✓ Invitation sent to alex@example.com
 
@@ -198,7 +196,7 @@ The path is the same before and after pairing, so "not now" is always possible. 
 ```
 
 - The headline is the panel's: **Protection is on**, **Protection is incomplete** or **Checking protection…**, with the panel's problem lines and their fix buttons.
-- A checklist of what is set: open at login, the community list, and the partner state (an invitation sent, a partner accepted, or continuing without a partner). A line that isn't true shows its fix instead of a check: open at login off shows **Turn on open at login** or **Open Login Items Settings**. When the community list hasn't loaded, its line says so and that only the sites the user adds are blocked until it does, with **Try again**; it says loading only while a download is running. An invitation counts as sent only once the service has sent its email: while the service's email isn't going out, the line says the invitation is waiting, and the **Partner email isn’t going out** lines show above the checklist.
+- A checklist of what is set: keeping Clearpath running, the community list, and the partner state (an invitation sent, a partner accepted, or continuing without a partner). A line that isn't true shows its fix instead of a check: a Clearpath that won't reopen shows **Keep Clearpath running** or **Open Login Items Settings**. When the community list hasn't loaded, its line says so and that only the sites the user adds are blocked until it does, with **Try again**; it says loading only while a download is running. An invitation counts as sent only once the service has sent its email: while the service's email isn't going out, the line says the invitation is waiting, and the **Partner email isn’t going out** lines show above the checklist.
 - One line on what removing a block now takes: seven days before pairing, and once paired, partner approval or seven days with no answer.
 - **Finish setup** is the prominent button. It ends the assistant and, once paired, records setup on the partner service.
 
@@ -210,7 +208,8 @@ A standard Mac settings window with **General**, **Browsers** and **Partners** t
 ┌ Settings ─────────────────────────────────────────────────┐
 │        [ General ]   [ Browsers ]   [ Partners ]          │
 ├───────────────────────────────────────────────────────────┤
-│  Open at login                                   On       │
+│  Keep Clearpath running                          On       │
+│  Opens at login, and reopens if it’s quit.                │
 │  Community blocklist            Updated 2 Dec 2026   ⓘ    │
 │  Version                                    0.2.152       │
 │                                                           │
@@ -219,7 +218,7 @@ A standard Mac settings window with **General**, **Browsers** and **Partners** t
 ```
 
 - **General.**
-  - **Open at login** shows **On**, or **Turn on open at login**, or **Open Login Items Settings** when macOS needs approval.
+  - **Keep Clearpath running**, with *Opens at login, and reopens if it’s quit.*, shows **On**, or the button **Keep Clearpath running**, or **Open Login Items Settings** when it was turned off there.
   - **Community blocklist** is one status line with when it last updated. Its version is behind **ⓘ**. When it hasn't loaded, the line says only the user's sites are blocked until it does. **Try again** appears when it hasn't loaded or the last update failed.
   - **Version** shows Clearpath's version.
   - **Leave Clearpath…** is at the bottom, when running from Applications. It opens the Leave Clearpath window.
@@ -299,11 +298,13 @@ The copy is in `clearpath/partner-copy.json`, which the build bundles with the a
 - **Unavailable.** When the service can't be reached, refuses the pairing or answers unexpectedly, the tab shows **Partner service unavailable** with an orange warning symbol, one line on why, and **Refresh**. No partner rows are shown empty.
 - **Email not going out.** When the service says its email isn't going out, a **Partner service** section above the rows shows **Partner email isn’t going out** with an orange warning symbol, then one line on why. When sending fails it says the service can't send email right now, that invitations, requests and alerts are waiting unsent, that a request's seven days start only once its email is sent, and that the service's log says why. Without an email account it says so in the same way. Nothing shows while email is going out.
 
-**Quit notice.** When the user quits Clearpath while paired, each accepted partner gets **Clearpath was quit**: *When it opens again, you'll get an email saying how long it was off. If it hasn't checked in for 24 hours, you'll also get notified about that. Please check in with the person you support.* Quitting shows nothing more in the app.
+**Quit notice.** When the user quits Clearpath while paired and it opens itself again within two minutes, each accepted partner gets **Clearpath was quit and reopened**: *It was quit, and opened itself again 8 seconds later. If this keeps happening, please check in with the person you support.* When it doesn't open again, they get **Clearpath was quit**: *When it opens again, you'll get an email saying how long it was off. If it hasn't checked in for 24 hours, you'll also get notified about that. Please check in with the person you support.* Quitting shows nothing more in the app.
 
 **Reopening notice.** Clearpath's first check-in after a quit sends the same partners **Clearpath is running again**: *Clearpath opened again 47 minutes after it was quit. The Mac may have been off for some of that time.* Then *It reports that protection is on.* or *It reports that protection is incomplete, for example because a browser's permission is off.*, and *If that's longer than you'd expect, please check in with the person you support.* The time reads to the nearest minute, as minutes, then hours and minutes, then from a day on as days and hours, and *less than a minute* below half a minute.
 
 **Unexpected-stop notice.** When Clearpath stopped without a quit notice reaching the partner service, such as after Force Quit or a crash, its next check-in sends each accepted partner **Clearpath stopped unexpectedly**: *It's running again. It was off for at most 47 minutes, the time since it last checked in.* Then *It may have stopped because it force quit, crashed, or the Mac lost power or its internet connection. Please check in with the person you support.* The time reads as in the reopening notice, but rounds up and is never below *1 minute*. The app shows nothing about it.
+
+**Repeated-stops notice.** Stops and quits in the hour after such an email, or after **Clearpath was quit and reopened**, are combined into **Clearpath stopped again**: *In the last hour, it stopped or was quit 6 more times, and opened again. It was off for at most 11 minutes in all. Please check in with the person you support.* One of them reads *once more*.
 
 **Emails.** A removal email includes the requested site and the decision deadline, and its link opens a confirmation page with the site. A partner-change email names the role and both addresses, and its link opens **Review partner change**. A partner-removal email names the role and the partner's address and says nobody takes their place, and its link opens **Review partner removal**.
 
@@ -394,8 +395,9 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | Panel opens below the menu bar, extending right from the shield, and flips left near the screen edge | Opens beside the shield rather than straight down, without covering the menu bar |
 | Settings windows close with Cmd-W, not Escape, and Escape is silent | Follows the Mac convention and avoids losing half-typed text |
 | **Clearpath was quit** email copy, as written above and in `clearpath/partner-copy.json` | Tells partners at once without alarming them, and says the reopening email and the 24-hour alert follow |
+| **Clearpath was quit and reopened** and **Clearpath stopped again** email copy, as written above and in `clearpath/partner-copy.json` | One email per event Clearpath recovers from, and one an hour when it keeps happening |
 | **Clearpath is running again** email copy, as written above and in `clearpath/partner-copy.json` | A partner can tell a one-minute quit from a long one, and sees whether protection came back |
 | **Clearpath stopped unexpectedly** email copy, as written above and in `clearpath/partner-copy.json` | Force Quit doesn't go unnoticed, and the email names innocent causes too, so it accuses nobody |
-| A visible **Quit Clearpath** row at the bottom of the panel | Hiding Quit protects nothing, since the user can stop Clearpath in other ways, and an owner who can't find Quit can't update the app safely |
+| No Quit once Clearpath is in Applications, **Update** in setup, and **Keep Clearpath running** in Settings | Quitting would only reopen it, updating needs no quitting, and the setting says what macOS does |
 | Any app macOS lists for web addresses is a browser, except reviewed link forwarders; Edge and Vivaldi are checked; an installed browser that isn't open is listed in setup only and never changes the shield | Protection is never shown while an unchecked browser is open, without a daily false alarm for one that is merely installed |
 | Browser status rows, **Protection is incomplete**, the problem lines in `native/Sources/ClearpathBrowser/Protection.swift`, the setup steps and the Leave Clearpath text above | Status for browser automation says per browser what is protected and how to fix what isn't |

@@ -22,7 +22,7 @@ Covenant Eyes and similar paid accountability services, which charge a subscript
 
 Clearpath is for personal use: one person, on their own Mac, who keeps their admin account. It passed a real-world trial on a daily-use Mac ([#54](https://github.com/GloBoiVic/clearpath/issues/54)). How it works is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**The promise.** Reasonable friction, not a wall. Clearpath doesn't fight an anti-tamper arms race: the user can quit it, turn off its permission or edit its list. When it can't confirm protection, it says so plainly.
+**The promise.** Reasonable friction, not a wall. Clearpath doesn't fight an anti-tamper arms race: the user can stop macOS from reopening it, turn off its permission or edit its list. When it can't confirm protection, it says so plainly.
 
 **What gets blocked**
 - A community adult blocklist ([HaGeZi NSFW](https://github.com/hagezi/dns-blocklists)), updated automatically every week, plus sites the user adds. A rule covers the domain and its subdomains.
@@ -35,9 +35,9 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 **The one-way lock.** Adding a block is instant. Removing one (an adult-list rule or the user's own site) applies seven days after the request, on the Mac's clock, until the app is paired with a partner service. Once paired, the service decides ([below](#in-development-partner-accountability)). Adding one of the user's own sites again cancels its request.
 
-**Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, its login item, its block list and its Automation permissions. No administrator password is needed. Once paired, it also tells the partner service, which emails the partners ([below](#in-development-partner-accountability)).
+**Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, what keeps it running, its block list and its Automation permissions. No administrator password is needed. Once paired, it also tells the partner service, which emails the partners ([below](#in-development-partner-accountability)).
 
-**The app.** A menu-bar app with no Dock icon. It runs as the signed-in user and opens at login. Its panel shows status per browser, pending removals and **Block a site**. It opens windows for setup and settings, Block a site, the blocked-sites list and Leave Clearpath.
+**The app.** A menu-bar app with no Dock icon. It runs as the signed-in user. Once it is in Applications, macOS opens it at login and again within seconds whenever it is quit or stops ([#150](https://github.com/GloBoiVic/clearpath/issues/150)), with or without a partner. There is no Quit there: **Leave Clearpath** is the way out. The user can still turn this off in macOS's Login Items; Clearpath then says protection is incomplete, and why. Its panel shows status per browser, pending removals and **Block a site**. It opens windows for setup and settings, Block a site, the blocked-sites list and Leave Clearpath.
 
 ## In development: partner accountability
 
@@ -64,7 +64,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - Removing the primary leaves the backup as the backup, and the empty slot takes a new invitation. Removing the only partner is allowed: afterwards, as without a partner, removal requests apply after seven days and nobody is told.
 - **Check-ins.**
   - While paired, the app checks in at start and then hourly with two facts only: Clearpath is running, and whether protection is complete, the same judgement as the shield. After Clearpath stopped without the partners being told, the next check-in adds that fact, once.
-  - Partners are alerted after 24 hours with no check-in, at once when the user quits Clearpath, and again when it opens after a quit, with how long it was off. When Clearpath stopped any other way, they hear when it opens again.
+  - Partners are alerted after 24 hours with no check-in, two minutes after the user quits Clearpath, and again when it opens after that, with how long it was off. When it reopens within the two minutes, one email says both. When Clearpath stopped any other way, they hear when it opens again.
   - Partners are alerted when every check-in for 24 hours reported incomplete protection, once per stretch of incomplete protection.
   - Partners get a weekly note that says only whether Clearpath checked in that week.
 - **Hosting.**
@@ -73,11 +73,13 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - A check-in reports what the app says. With the owner key from the Mac, they could also send check-ins that say protection is complete without Clearpath running.
 - **Without a partner service,** removals wait seven days on the Mac's clock. Without a partner, nobody is told when Clearpath is removed.
 - **Quitting Clearpath with a partner** ([#117](https://github.com/GloBoiVic/clearpath/issues/117)).
-  - When the user quits Clearpath (**Quit Clearpath**, ⌘Q, or a quit request from another app), the partner service emails each accepted partner at once that Clearpath was quit. Quitting can't be prevented, and this doesn't try to: it decides only how soon partners hear.
-  - Updating Clearpath starts with quitting it, so once a partner has accepted, an update emails the partners too; the update guide says to tell them first.
+  - Clearpath normally reopens itself within seconds of a quit, for example from Activity Monitor. The partner service waits two minutes, and each accepted partner then gets one email: Clearpath was quit, and opened itself again after so many seconds.
+  - When it doesn't open again in two minutes, the partners get an email that Clearpath was quit. Quitting can't be prevented, and this doesn't try to: it decides only how soon partners hear.
+  - The **Update** button quits the old version and opens the new one, so partners get the same one email.
   - Logging out, restarting or shutting down sends nothing.
   - One notice per quit, and none again until Clearpath has checked in since.
-  - Clearpath's first check-in after a quit emails the partners who got the quit notice and are still accepted: Clearpath is running again, how long since the quit on the service's clock, and whether protection is on. The Mac may have been off for part of that time, and the email says so. Without it, a short quit would look the same as a long one ([#148](https://github.com/GloBoiVic/clearpath/issues/148)).
+  - Clearpath's first check-in after a quit the partners were told of emails them, if they are still accepted: Clearpath is running again, how long since the quit on the service's clock, and whether protection is on. The Mac may have been off for part of that time, and the email says so. Without it, a short quit would look the same as a long one ([#148](https://github.com/GloBoiVic/clearpath/issues/148)).
+  - Quits and stops that Clearpath comes back from in the hour after the first are counted instead of emailed one by one. Once an hour while they go on, one email says how many there were and how long Clearpath was off in all, at most.
   - Quitting never waits on the network for more than a few seconds. A notice that can't be sent, Force Quit and a crash are told when Clearpath opens again (below), or by the missed-check-in alert after 24 hours, which is unchanged.
 - **Stopping without a notice** ([#149](https://github.com/GloBoiVic/clearpath/issues/149)).
   - Force Quit, `kill`, a crash, a power loss, and a quit whose notice couldn't be sent tell nobody at the time. Clearpath's next check-in reports it, and each accepted partner gets one email: Clearpath stopped unexpectedly, is running again, and how long it was off at most.
@@ -85,7 +87,7 @@ Tracked in the [Partner accountability milestone](https://github.com/GloBoiVic/c
   - Restarting the Mac afterwards doesn't excuse it. When Clearpath can't tell how its last run ended, it counts as an unexpected stop. The first run after installing doesn't.
   - An ordinary logout, restart or shutdown, Leave Clearpath and moving to Applications report nothing. A logout that was cancelled after Clearpath had quit does. A quit the partners were already told of isn't told twice.
 - **Leaving Clearpath with a partner** ([#22](https://github.com/GloBoiVic/clearpath/issues/22)).
-  - Leave Clearpath stays immediate: the same sentence and 60-second wait, then the partner service emails each accepted partner that Clearpath was removed, and the uninstall goes ahead. Partners are told, not asked, because the user can quit Clearpath or move it to the Trash without asking anyone, and the missed-check-in alert covers those routes.
+  - Leave Clearpath stays immediate: the same sentence and 60-second wait, then the partner service emails each accepted partner that Clearpath was removed, and the uninstall goes ahead. Partners are told, not asked, because the user can turn Clearpath off or move it to the Trash without asking anyone, and the missed-check-in alert covers those routes.
   - If the service can't be told, the uninstall still goes ahead, and partners hear through the missed-check-in alert after 24 hours.
   - After the notice the service sends no more check-in alerts or weekly notes, until Clearpath checks in again. Open removal requests and partner changes close with nothing applied and nobody replaced or removed.
 

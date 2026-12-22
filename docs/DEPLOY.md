@@ -391,11 +391,11 @@ Pairing needs a Clearpath built from the same commit you installed on the servic
 
 Your own blocks and, once paired, the pairing live in `~/Library/Application Support/Clearpath`, not in the app. Replacing the app keeps them.
 
-**Never delete, move or rename `~/Library/Application Support/Clearpath`**, not even to put it back later. While Clearpath is running it makes a new, empty folder within seconds, and putting the old one back then replaces or duplicates it. Your own blocks and the pairing are lost. If it has already happened, quit Clearpath, then put the folder back and choose **Replace** when Finder asks: that replaces the new, empty folder with yours. **Keep Both** leaves your blocks in a folder Clearpath never reads.
+**Never delete, move or rename `~/Library/Application Support/Clearpath`**, not even to put it back later. While Clearpath is running it makes a new, empty folder within seconds, and putting the old one back then replaces or duplicates it. Your own blocks and the pairing are lost. If it has already happened, turn Clearpath off in **System Settings → General → Login Items & Extensions**, put the folder back and choose **Replace** when Finder asks: that replaces the new, empty folder with yours. Then turn Clearpath on there again. **Keep Both** leaves your blocks in a folder Clearpath never reads.
 
-1. Quit Clearpath: open its menu from the shield in the menu bar and click **Quit Clearpath**. Once you're paired and a partner has accepted, quitting emails your partners **Clearpath was quit**, and reopening emails them **Clearpath is running again**, so tell them beforehand that you're updating. ⌘Q also works while that menu or a Clearpath window is open. Ctrl+Q doesn't.
-2. In Applications, move the old **Clearpath** to the Trash. If you drag the new app in while the old one is still there, or still running, macOS refuses it.
-3. Open the new build from `artifacts/Clearpath.app` and use **Move to Applications** in its setup assistant. Clearpath reopens from Applications, and the assistant shows only what still needs something, then **Done**. If it says **An older Clearpath is in Applications**, quit the old one, move it to the Trash and click **Try again**.
+1. Update the service first, if its version is older than the app's ([RUNBOOK.md](RUNBOOK.md#update)).
+2. Open the new build from `artifacts/Clearpath.app`. Its setup says **A newer Clearpath is ready**. Click **Update**. The old version goes to the Trash and the new one opens in its place. Partners get one email, **Clearpath was quit and reopened**.
+3. If setup says **Move to Applications** instead, no Clearpath was there: click it.
 4. A build you made yourself isn't notarized, so macOS may refuse to open it the first time. Right after opening the build you just made, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** beside the line about Clearpath, then confirm. Only do this for the Clearpath you built from `artifacts/`, never for an app you don't recognise.
 5. Check that **Version** in **Settings → General** is the new one, and that **Your sites** in **Blocked sites** still shows the count of your sites.
 
@@ -431,9 +431,9 @@ Some checks take real time, up to seven days, so start them together and tick th
 | Approve | Block `example.com`, then ask to remove it. Approve from one of the emails. | The block is removed. |
 | Deny | Block `example.net`, ask to remove it, and deny. | The block stays, and the request closes. |
 | Timeout | Block `example.org`, ask to remove it, and answer neither email. | After seven days, the block is removed and both partners get a notice. |
-| Quit notice | Click **Quit Clearpath** in the menu. Reopen Clearpath from Applications a few minutes later. | Both partners get **Clearpath was quit** within a minute or two, then **Clearpath is running again** within a minute or two of reopening, saying it was off for a few minutes and protection is on. |
-| Unexpected stop | In Activity Monitor, select Clearpath and choose **Force Quit**. Reopen Clearpath from Applications a few minutes later. | Nothing at first. Within a minute or two of reopening, both partners get **Clearpath stopped unexpectedly**, saying it was off for at most the time since its last check-in, up to about an hour. |
-| Missed check-in | Quit Clearpath for 25 hours. | Both partners get **Clearpath was quit** at once, then a missed check-in alert about 24 hours after the last check-in. Reopen Clearpath afterwards: both get **Clearpath is running again**, saying it was off for a day and about an hour. |
+| Quit notice | In Activity Monitor, select Clearpath and choose **Quit**. | Clearpath is back in the menu bar within seconds. Within a few minutes, both partners get one email, **Clearpath was quit and reopened**. |
+| Unexpected stop | More than an hour after the quit check, choose **Force Quit** there instead. | Clearpath is back within seconds. Within a minute or two, both partners get **Clearpath stopped unexpectedly**, saying it was off for at most the time since its last check-in, up to about an hour. |
+| Missed check-in | Shut the Mac down for 25 hours. | Both partners get a missed check-in alert about 24 hours after the last check-in. |
 | Incomplete protection | Leave Clearpath running with protection incomplete for 25 hours, for example with Firefox open. | Both partners get an incomplete-protection alert. |
 | Weekly note | Wait a week from acceptance. | Both partners get the weekly note. |
 | Restart | While the `example.org` request is waiting, run `sudo systemctl restart clearpath`, and on another day `sudo reboot`. | The request, its links and the partner list are unchanged. |

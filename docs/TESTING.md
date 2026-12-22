@@ -19,6 +19,7 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
   - which apps are browsers Clearpath can't check, from fake Launch Services answers: supported browsers, unsupported ones, link forwarders, none, and an unreadable bundle or answer, which fails closed;
   - the stale-status check and the status report;
   - panel placement, the uninstall confirmation and the uninstall notice;
+  - whether macOS keeps Clearpath running, and the launch agent's settings. No test registers it;
   - which ends of a run count as an unexpected stop, with a record in a temporary folder and stand-in processes: accounted for, gone, still running, reported once, a logout that went ahead or was cancelled, a missing, unreadable, linked or locked record, a folder that can't be used, and a really killed process;
   - partner pairing codes, and the saved pairing in a temporary folder: private to the user, saved once, never replaced, and failing closed when it can't be read;
   - the partner client against a loopback fixture that redirects or answers with oversized, malformed or implausible data, and the exact check-in it sends;
@@ -109,7 +110,7 @@ Use a lab folder `artifacts/<lab>` for the share and for evidence, and name the 
 Required for changes to browser automation, install, uninstall or permissions (`AGENTS.md` → Verification). Use synthetic blocks only: `example.org` and `example.net` are blocked through **Block a site**, and `example.com` is the allowed control. No adult site is visited, even though the community list is loaded.
 
 1. Build the app on the host with `./build.sh --build-only`, copy `artifacts/Clearpath.app` into the lab folder, and record `sw_vers` and the browser versions in the guest. Save `scutil --dns`. `clearpath-83-browsers` has no Edge or Vivaldi: when the plan names it, download each in the guest from its maker's site (`microsoft.com/edge`, `vivaldi.com`), check its signature (`pkgutil --check-signature`, `spctl -a -vv`), install it into `/Applications` and open it once before Clearpath runs. The guest disk has only a few GB free: delete the installers and `~/Library/Caches/Homebrew` afterwards. A full disk makes `screencapture` fail with "cannot write file" and stops Clearpath creating its folder.
-2. Open the app from the share. Choose **Move to Applications**, and check that Clearpath reopens from Applications and **Open at login** turns on. Check that the community list loads (**Settings → General → Community blocklist**).
+2. Open the app from the share. Choose **Move to Applications**, and check that Clearpath reopens from Applications and **Settings → General → Keep Clearpath running** says **On**. Check that the community list loads (**Settings → General → Community blocklist**).
 3. Open each browser. Allow the Automation prompt as the plan names it, and check that the row reads **Protected**. In one browser, choose **Don't Allow** instead and check that the shield says protection is incomplete and offers **Open Settings…**. To allow it afterwards, turn it on in System Settings → Privacy & Security → Automation, or run `tccutil reset AppleEvents io.clearpath.Clearpath` in the guest and reopen Clearpath to be asked again. On macOS 27.2, System Settings sometimes opens on Login Items instead of Automation when it was already open, or right after a login item was added.
 4. Add `example.org` and `example.net` with **Block a site**. Serve the link and countdown test pages from a loopback server in the guest (`python3 -m http.server --bind 127.0.0.1`), not from `file://`: Safari asks before a local page opens another local file, which hides the block page. In a normal and a private window of each browser, check each of these:
    - a typed URL, a link click, Back and Forward, a new tab, and a subdomain;
@@ -124,7 +125,8 @@ Required for changes to browser automation, install, uninstall or permissions (`
 6. Type `example.net` into **Check a site** and choose **Request removal…**: the confirmation says **It’s unblocked in 7 days.**, and after **Request removal** **Blocked sites** shows the date it applies. Re-add it and check the request is gone.
 7. Choose **Settings → General → Leave Clearpath…**, type the sentence and wait 60 seconds while the button counts down. Check that:
    - the app is in the Trash, and the Clearpath folder stays gone while the "uninstalled" alert is left open for over a minute;
-   - `~/Library/Application Support/Clearpath` is gone;
+   - `~/Library/Application Support/Clearpath` and `~/Library/Preferences/io.clearpath.Clearpath.plist` are gone;
+   - no Clearpath runs or opens again, also after a restart, and `launchctl list` has no Clearpath job;
    - Login Items and Automation no longer list Clearpath;
    - `scutil --dns` matches step 1.
 8. Record the results, with versions, in the PR. Then stop and delete the clone.
@@ -172,21 +174,20 @@ Required for changes to check-ins and the email they drive. It uses the loopback
 4. Open the app again. Its check-in at start reports incomplete protection, and the incomplete-protection alert reaches the outbox.
 5. Move the offset past seven days and check the weekly note. Check that the mail and the app's log hold no tab address, site name or owner key.
 
-## Quitting with a partner in the VM
+## Quitting and updating in the VM
 
-Required for changes to the quit notice or to how Clearpath quits. Use the loopback build and the fixture service and mail sink from [Partner removals in the VM](#partner-removals-in-the-vm), with a synthetic primary partner accepted with `curl`, and check that a check-in arrived (`last_received` in `pairing.sqlite3`).
+Required for changes to how Clearpath quits, reopens or updates, or to the emails about it. Use the loopback build and the fixture service and mail sink from [Partner removals in the VM](#partner-removals-in-the-vm), with a synthetic primary partner accepted with `curl`, and check that a check-in arrived (`last_received` in `pairing.sqlite3`). Move the service's clock more than an hour ahead between steps, because stops within an hour are combined. After every step exactly one Clearpath runs, and `launchctl print gui/$(id -u)/io.clearpath.Clearpath.keep-running` shows its process number.
 
-1. **Quit Clearpath.** Click **Quit Clearpath** in the panel. Clearpath is gone within a few seconds, and `/tmp/<state>/mail/check-in-*/primary.eml` says **Clearpath was quit**. Reopen it from Applications: after its check-in, `/tmp/<state>/mail/check-in-*/primary.eml` adds **Clearpath is running again**, saying it was off for a few minutes and protection is on (or incomplete, if a check is still settling).
-2. **⌘Q.** Open the panel, press ⌘Q: a second **Clearpath was quit**.
-3. **Not paired.** With the shipping build, unpaired, Quit Clearpath quits at once.
-4. **Service unreachable.** Stop the service, then Quit Clearpath: it quits within about 5 seconds. Start the service again and move the clock 25 hours past the last check-in: the missed-check-in alert reaches the outbox.
-5. **Logout.** Reopen Clearpath, let it check in, then log out of the guest and back in: no **Clearpath was quit** is added, and Clearpath opens again at login.
-6. **Unexpected stops.** Let Clearpath check in, then end it with Activity Monitor's **Force Quit**, `kill -9 <pid>` and `kill -SEGV <pid>` (a simulated crash), reopening it from Applications after each. Each time the outbox adds exactly one **Clearpath stopped unexpectedly** after the check-in, saying it was off for at most the time since the last one, and `runs.json` holds only the running process.
-7. **A notice that wasn't sent.** Stop the service, Quit Clearpath, start the service and reopen Clearpath: one **Clearpath stopped unexpectedly** and no **Clearpath was quit**.
-8. **Restart after Force Quit.** Force quit Clearpath, restart the guest and log in: one **Clearpath stopped unexpectedly** once the service runs again and Clearpath checks in.
-9. **No false reports.** None of these adds **Clearpath stopped unexpectedly**: an ordinary quit and reopen, a logout, a restart, a shutdown, **Move to Applications** from a fresh copy, and Leave Clearpath followed by installing and pairing again.
-10. **Cancelled logout.** Run `sleep 1000` in Terminal, log out, and choose **Cancel** when Terminal asks about it. If Clearpath has quit, reopen it: one **Clearpath stopped unexpectedly**. If it hasn't, quit it from its panel within two minutes and reopen it: either that, or **Clearpath was quit** and **Clearpath is running again**, depending on whether macOS announced the logout to Clearpath. No email at all is a failure. Record which happened.
-11. Check the panel's **Quit Clearpath** row in light and dark, and that `log show --predicate 'process == "Clearpath"'` holds no owner key.
+1. **Quit.** Choose Activity Monitor's **Quit** for Clearpath. It is back within seconds, and the outbox adds one **Clearpath was quit and reopened**. In the panel there is no **Quit Clearpath**, and ⌘Q does nothing.
+2. **Force Quit and crash.** Use Activity Monitor's **Force Quit**, `kill -9 <pid>` and `kill -SEGV <pid>`. Each time Clearpath is back within seconds, and the outbox adds one **Clearpath stopped unexpectedly**. Several within an hour add one, and an hour later one **Clearpath stopped again** with their number.
+3. **Browser permission.** Allow Clearpath to control Safari and load a blocked site: the block page shows. Force quit Clearpath: the next blocked site is blocked without a new prompt.
+4. **Update.** Install and pair the previous release's loopback build, then open the new one from the share and click **Update**. The new version runs from Applications, the old one is in the Trash, sites and pairing are kept, and one email is added. Restart the guest: one Clearpath opens. Opening an older build offers **Replace it** instead.
+5. **Logout, restart and shutdown.** After each, Clearpath opens again at login and no email is added. Log back in at the login window through `tart run --vnc-experimental`, since the guest agent only runs while someone is logged in.
+6. **Cancelled logout.** Run `sleep 1000` in Terminal, log out, and choose **Cancel** when Terminal asks about it. Clearpath runs, at the latest two minutes later. If it had quit, the outbox adds one **Clearpath stopped unexpectedly**.
+7. **Turned off.** Turn Clearpath off under **Login Items & Extensions**: it ends. Move the clock two minutes ahead, open Clearpath by hand: the panel says **Protection is incomplete** and **Clearpath won’t reopen if it’s quit** with **Open Login Items Settings**, and partners get an email. Turn it on again: within about 10 seconds only macOS's copy runs and the line is gone.
+8. **Service unreachable.** Stop the service and choose Activity Monitor's **Quit**. Start the service again and quit once more: one **Clearpath stopped unexpectedly**.
+9. **Not in Applications.** Opened from the share, the panel shows **Quit Clearpath**, and it and ⌘Q quit Clearpath for good.
+10. Check the panel, the setup steps **Install** and **Done**, and **Settings → General** in light and dark, and that `log show --predicate 'process == "Clearpath"'` holds no owner key.
 
 ## Leaving with a partner in the VM
 
@@ -201,7 +202,7 @@ Required for changes to Leave Clearpath's uninstall notice. Use the loopback bui
 Clearpath installs no services and changes no network settings. On a Mac, **Leave Clearpath** is the rollback. If the app is gone and its pieces are left, remove them as the signed-in user:
 
 1. Delete `~/Library/Application Support/Clearpath`.
-2. Remove Clearpath under System Settings → General → Login Items.
+2. Turn off Clearpath under System Settings → General → Login Items & Extensions.
 3. Run `tccutil reset AppleEvents io.clearpath.Clearpath`.
 
 In a VM, deleting the clone undoes everything.
