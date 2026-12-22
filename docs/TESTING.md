@@ -32,6 +32,17 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.
 
+### Pictures of the screens
+
+`ScreenshotTests` draws the panel, setup, **Settings → General** and **Blocked sites** with made-up data into PNG files, in light and dark. Normal test runs skip it. Name a folder to draw them:
+
+```sh
+CLEARPATH_SCREENSHOTS="$PWD/artifacts/screenshots" swift test --package-path native \
+  --scratch-path artifacts/native-build --parallel --filter ScreenshotTests
+```
+
+It draws in windows that are never shown, doesn't run Clearpath, registers nothing and uses a temporary block list. macOS draws Liquid Glass only for a window on screen, so the panel has a plain background there and glass buttons are plain. A supported browser that isn't installed shows a globe. The pictures don't replace checking the running app.
+
 ## Working in the VM
 
 How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) macOS VM. The **host** is the developer's Mac and the **guest** is the VM. Only `tart` and the host-side helpers run on the host, and nothing here changes the host's settings. When Tart is installed as an app in `~/Applications`, it is not on `PATH`, so start with `export PATH="$HOME/Applications/tart.app/Contents/MacOS:$PATH"`.

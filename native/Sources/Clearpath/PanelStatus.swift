@@ -13,7 +13,13 @@ enum PanelSummary {
             return "\(names.formatted(.list(type: .and))) \(names.count == 1 ? "is" : "are") being checked."
         }
         let count = report.problems.filter { if case .checking = $0 { return false } else { return true } }.count
-        return count == 1 ? "One thing needs you." : "\(count) things need you."
+        return count == 1 ? "One thing needs you." : "\(number(count)) things need you."
+    }
+
+    /// Small numbers as words, as sentences write them.
+    private static func number(_ count: Int) -> String {
+        let words = ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+        return words.indices.contains(count - 2) ? words[count - 2] : count.formatted()
     }
 
     /// The status word under a browser's icon.
@@ -40,7 +46,7 @@ struct BrowserStrip: View {
                     ForEach(shown, id: \.bundleIdentifier) { browser in
                         HStack(spacing: 8) {
                             icon(browser)
-                            VStack(alignment: .leading, spacing: 0) { words(browser) }
+                            VStack(alignment: .leading, spacing: 0) { words(browser, size: 11) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityElement(children: .combine)
@@ -51,19 +57,23 @@ struct BrowserStrip: View {
                     ForEach(shown, id: \.bundleIdentifier) { browser in
                         VStack(spacing: 2) {
                             icon(browser).padding(.bottom, 2)
-                            words(browser)
+                            // Five browsers leave room for a smaller word, on two lines if it needs them.
+                            words(browser, size: shown.count > 4 ? 10 : 11)
                         }
                         .frame(maxWidth: .infinity)
                         .accessibilityElement(children: .combine)
                     }
                 }
+                // The columns are wider than their icons, so they can reach into the group's side insets.
+                .padding(.horizontal, -8)
             }
         }
     }
 
-    @ViewBuilder private func words(_ browser: Browser) -> some View {
+    @ViewBuilder private func words(_ browser: Browser, size: CGFloat) -> some View {
         Text(browser.name).lineLimit(1)
-        Text(PanelSummary.word(browsers[browser])).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        Text(PanelSummary.word(browsers[browser])).font(.system(size: size)).foregroundStyle(.secondary)
+            .lineLimit(2).multilineTextAlignment(.center)
     }
 
     private func icon(_ browser: Browser) -> some View {
@@ -97,18 +107,53 @@ struct BrowserStrip: View {
     }
 }
 
-/// One thing that needs the user, with the button that fixes it when Clearpath can offer one.
-struct FixRow<Action: View>: View {
-    let text: String
-    @ViewBuilder let action: Action
+/// One thing that needs the user, with the button that fixes it when Clearpath can offer one. The
+/// panel and setup's last step show the same rows.
+struct ProblemRow: View {
+    let problem: ProtectionReport.Problem
+    @ObservedObject var protection: ProtectionModel
+    /// Outside Applications the fix for a Clearpath that won't reopen is moving there, which setup offers.
+    var installed = SetupInstaller.runningFromApplications
 
     var body: some View {
+        switch problem {
+        case .checking:
+            // A first check still under way isn't a problem.
+            EmptyView()
+        case .needsPermission(let browser):
+            row("\(browser.name) needs your permission.") {
+                Button("Allow…") { protection.requestPermission(browser) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel("Allow Clearpath to check \(browser.name)")
+            }
+        case .denied(let browser):
+            row("\(browser.name)’s permission is off.") {
+                Button("Open Settings…", action: protection.openAutomationSettings)
+                    .accessibilityLabel("Open Automation settings for \(browser.name)")
+            }
+        case .communityListMissing:
+            row(problem.message) {
+                if protection.updatingList {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("Try again") { Task { await protection.updateCommunityList(asked: true) } }
+                        .accessibilityLabel("Try loading the community blocklist again")
+                }
+            }
+        case .notKeptRunning:
+            row(problem.message) { if installed { KeepRunningButton(short: true) } }
+        default:
+            row(problem.message) { EmptyView() }
+        }
+    }
+
+    private func row(_ text: String, @ViewBuilder action: () -> some View) -> some View {
         RowGroup {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange).accessibilityHidden(true)
                 Text(text).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                action
+                action().fixedSize()
             }
         }
     }
@@ -118,33 +163,18 @@ struct FixRow<Action: View>: View {
 struct QuickBlock: View {
     @ObservedObject var model: SiteBlockModel
     @State private var domain = ""
-    @State private var saved = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                TextField("Block a site", text: $domain, prompt: Text("Block a site, like example.org"))
-                    .textFieldStyle(.plain)
-                    .onSubmit(add)
+            CapsuleField(label: "Block a site", prompt: "Block a site, like example.org", text: $domain, submit: add) {
                 Button(action: add) { Image(systemName: "plus").fontWeight(.bold) }
                     .buttonStyle(.borderedProminent)
                     .buttonBorderShape(.circle)
                     .accessibilityLabel("Block this site")
                     .disabled(model.busy || domain.isEmpty)
             }
-            .padding(.leading, 14)
-            .padding(4)
-            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
-            if let message = model.addMessage {
-                Label {
-                    Text(message).fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: saved ? "checkmark.circle" : "exclamationmark.circle")
-                        .foregroundStyle(saved ? .green : .orange)
-                }
-                .font(.system(size: 11))
-                .padding(.leading, 14)
+            if let result = model.addResult {
+                AddResultLine(result: result).font(.system(size: 11)).padding(.leading, 14)
             }
         }
     }
@@ -152,8 +182,7 @@ struct QuickBlock: View {
     private func add() {
         let input = domain
         Task {
-            saved = await model.add(input)
-            if saved, domain == input { domain = "" }
+            if await model.add(input), domain == input { domain = "" }
         }
     }
 }

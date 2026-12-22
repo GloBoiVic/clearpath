@@ -2,10 +2,17 @@ import AppKit
 import ClearpathBrowser
 import SwiftUI
 
+/// Whether the panel is open. Its view lives on while the panel is closed.
+@MainActor
+final class PanelVisibility: ObservableObject {
+    @Published var isOpen = false
+}
+
 /// The menu-bar panel: is it working, what needs the user, block a site, then the other windows.
 struct Panel: View {
     @ObservedObject var protection: ProtectionModel
     @ObservedObject var siteBlocks: SiteBlockModel
+    @ObservedObject var visibility: PanelVisibility
     let openBlockedSites: () -> Void
     let openPartners: () -> Void
     let openSettings: () -> Void
@@ -16,7 +23,7 @@ struct Panel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                ShieldMark(mark: .init(protection.report))
+                ShieldMark(mark: .init(protection.report), visible: visibility.isOpen)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(protection.report.headline).font(.system(size: 17, weight: .semibold))
                     if let sentence = PanelSummary.sentence(protection.report, browsers: protection.browsers) {
@@ -26,7 +33,9 @@ struct Panel: View {
             }
             .accessibilityElement(children: .combine)
             .padding(.bottom, 2)
-            ForEach(Array(protection.report.problems.enumerated()), id: \.offset) { _, problem in fix(problem) }
+            ForEach(Array(protection.report.problems.enumerated()), id: \.offset) { _, problem in
+                ProblemRow(problem: problem, protection: protection, installed: quit == nil)
+            }
             if let staleList { Text(staleList).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             // Status is content: a group on a solid background inside the glass panel.
             RowGroup { BrowserStrip(browsers: protection.browsers) }
@@ -50,30 +59,6 @@ struct Panel: View {
         }
         .padding(16)
         .frame(width: 320)
-    }
-
-    /// One row per problem, with its fix. First checks still under way aren't a problem.
-    @ViewBuilder private func fix(_ problem: ProtectionReport.Problem) -> some View {
-        switch problem {
-        case .checking:
-            EmptyView()
-        case .needsPermission(let browser):
-            FixRow(text: "\(browser.name) needs your permission.") {
-                Button("Allow…") { protection.requestPermission(browser) }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityLabel("Allow Clearpath to check \(browser.name)")
-            }
-        case .denied(let browser):
-            FixRow(text: "\(browser.name)’s permission is off.") {
-                Button("Open Settings…", action: protection.openAutomationSettings)
-                    .accessibilityLabel("Open Automation settings for \(browser.name)")
-            }
-        case .notKeptRunning:
-            // Outside Applications the fix is moving there, which Settings offers.
-            FixRow(text: problem.message) { if quit == nil { KeepRunningButton(short: true) } }
-        default:
-            FixRow(text: problem.message) { EmptyView() }
-        }
     }
 
     /// An old community list still blocks everything on it, so it doesn't make protection incomplete.

@@ -14,17 +14,28 @@ struct ShieldMark: View {
 
     let mark: Mark
     var height: CGFloat = 50
+    /// Whether the user can see it. Protection usually comes on while the panel is closed, so the path
+    /// draws itself the next time the panel opens.
+    var visible = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// How much of the path is drawn. It draws itself once when protection comes on.
-    @State private var drawn: CGFloat = 1
+    /// Protection came on and the path hasn't drawn itself since.
+    @State private var due = false
+    /// Counts the drawings; each change starts one.
+    @State private var drawings = 0
 
     var body: some View {
         ZStack {
             ShieldShape().fill(fill)
             switch mark {
             case .on:
-                WindingPath().trim(from: 0, to: drawn)
-                    .stroke(.white, style: StrokeStyle(lineWidth: height * 0.085, lineCap: .round))
+                // At rest the path is whole, so it is never missing when nothing animates.
+                KeyframeAnimator(initialValue: CGFloat(1), trigger: drawings) { drawn in
+                    WindingPath().trim(from: 0, to: drawn)
+                        .stroke(.white, style: StrokeStyle(lineWidth: height * 0.085, lineCap: .round))
+                } keyframes: { _ in
+                    MoveKeyframe(0)
+                    LinearKeyframe(1, duration: 0.9, timingCurve: .easeOut)
+                }
             case .attention:
                 Text("!").font(.system(size: height * 0.5, weight: .bold, design: .rounded)).foregroundStyle(.white)
             case .checking:
@@ -33,11 +44,20 @@ struct ShieldMark: View {
         }
         .frame(width: height * 0.86, height: height)
         .accessibilityHidden(true)
-        .onChange(of: mark) { _, mark in
-            guard mark == .on, !reduceMotion else { return }
-            drawn = 0
-            withAnimation(.easeOut(duration: 0.9)) { drawn = 1 }
-        }
+        .onAppear { protectionCameOn() }
+        .onChange(of: mark) { protectionCameOn() }
+        .onChange(of: visible) { drawIfDue() }
+    }
+
+    private func protectionCameOn() {
+        due = mark == .on
+        drawIfDue()
+    }
+
+    private func drawIfDue() {
+        guard due, visible else { return }
+        due = false
+        if !reduceMotion { drawings += 1 }
     }
 
     private var fill: LinearGradient {

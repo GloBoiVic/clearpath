@@ -59,53 +59,51 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 /// Settings → General: keeping Clearpath running, the community list, the version, and Leave Clearpath.
 struct GeneralSettings: View {
     @ObservedObject var protection: ProtectionModel
+    var installed = SetupInstaller.runningFromApplications
+    var version = Self.version
     let openUninstall: () -> Void
 
     var body: some View {
         Form {
             Section {
                 LabeledContent {
-                    if !SetupInstaller.runningFromApplications {
+                    if !installed {
                         Text("Off")
                     } else if protection.report.problems.contains(.notKeptRunning) {
-                        KeepRunningButton()
+                        KeepRunningButton(short: true)
                     } else {
-                        Text("On")
+                        done("On")
                     }
                 } label: {
                     Text("Keep Clearpath running")
-                    Text(SetupInstaller.runningFromApplications
-                         ? "Opens at login, and reopens if it’s quit."
-                         : "Turns on once Clearpath is in Applications.")
+                    Text(installed ? "Opens at login, and reopens if it’s quit." : "Turns on once Clearpath is in Applications.")
                 }
-            }
-            Section {
-                LabeledContent("Community blocklist") {
+                LabeledContent {
                     HStack(spacing: 8) {
-                        Text(listSummary)
+                        if listLoaded { done("Loaded") } else { Text("Not loaded") }
                         InfoButton(label: "About the community blocklist", text: listDetails)
                     }
-                }
-                if protection.communityList == nil {
-                    Text("Only the sites you add are blocked until it loads.").foregroundStyle(.secondary)
+                } label: {
+                    Text("Community blocklist")
+                    Text(listSummary)
                 }
                 if let error = protection.listError {
                     FieldError(text: error)
                 }
                 if protection.updatingList {
                     ProgressView("Downloading the community blocklist…").controlSize(.small)
-                } else if protection.communityList == nil || protection.listError != nil {
+                } else if !listLoaded || protection.listError != nil {
                     Button("Try again") { Task { await protection.updateCommunityList(asked: true) } }
                 }
+                LabeledContent("Version", value: version)
             }
-            Section {
-                LabeledContent("Version", value: Self.version)
-            }
-            if SetupInstaller.runningFromApplications {
+            if installed {
                 Section {
-                    HStack {
-                        Spacer()
+                    LabeledContent {
                         Button("Leave Clearpath…", action: openUninstall)
+                    } label: {
+                        Text("Leave Clearpath")
+                        Text("Removes the app and everything it added.")
                     }
                 }
             }
@@ -113,9 +111,24 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 
+    /// The symbol carries the color; the word reads the same without it.
+    private func done(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.green)
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
+    /// The shield's own condition, so this never says more than the panel does.
+    private var listLoaded: Bool {
+        DoneLines.listLoaded(statusPresent: protection.communityList != nil, report: protection.report)
+    }
+
     private var listSummary: String {
-        guard let list = protection.communityList else { return "Not loaded yet" }
-        return "Updated \(list.lastSuccess.formatted(date: .abbreviated, time: .omitted))"
+        guard listLoaded, let list = protection.communityList else { return "Only the sites you add are blocked until it loads." }
+        return "Updated \(updateDay(list.lastSuccess))"
     }
 
     private var listDetails: String {
