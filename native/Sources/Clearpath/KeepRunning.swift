@@ -39,19 +39,26 @@ enum KeepRunning {
         !installed || (startedByMacOS && state == .on)
     }
 
-    /// Turns it on and lets the copy macOS then starts take over from this one. Returns false when
-    /// macOS refused or didn't start one, and this copy stays.
+    /// Turns it on. A copy macOS didn't start then quits once the one macOS starts is running. Returns
+    /// false when macOS refused or didn't start one, and this copy stays.
     static func turnOnAndHandOver() async -> Bool {
         guard SetupInstaller.runningFromApplications else { return false }
         if startedByMacOS {
             if state != .on { try? agent.register() }
             return state == .on
         }
-        if state == .on, await takenOver(within: .seconds(8)) { return true }
+        if state == .on, await takenOver(within: .seconds(8)) { return makeWay() }
         // Registered but not started, for example after the app was replaced: register again.
         if state == .on { try? await agent.unregister() }
         do { try agent.register() } catch { return false }
-        return await takenOver(within: .seconds(8))
+        return await takenOver(within: .seconds(8)) ? makeWay() : false
+    }
+
+    /// The copy macOS started carries on, so this isn't the user quitting Clearpath.
+    private static func makeWay() -> Bool {
+        Quitting.quietly = true
+        NSApp.terminate(nil)
+        return true
     }
 
     /// Waits for another copy from Applications to run. That one is macOS's.
@@ -107,15 +114,7 @@ struct KeepRunningButton: View {
         working = true
         failed = false
         Task {
-            if await KeepRunning.turnOnAndHandOver() {
-                // The copy macOS started carries on, so this isn't the user quitting Clearpath.
-                if !KeepRunning.startedByMacOS {
-                    Quitting.quietly = true
-                    NSApp.terminate(nil)
-                }
-            } else {
-                failed = KeepRunning.state != .needsApproval
-            }
+            if await !KeepRunning.turnOnAndHandOver() { failed = KeepRunning.state != .needsApproval }
             state = KeepRunning.state
             working = false
         }

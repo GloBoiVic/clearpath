@@ -143,6 +143,11 @@ enum Uninstaller {
             }
         }
         UserDefaults.standard.removePersistentDomain(forName: bundleID)
+        // macOS keeps an empty file for the emptied preferences, so it goes too, once they are written.
+        CFPreferencesAppSynchronize(bundleID as CFString)
+        if let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first {
+            try? FileManager.default.removeItem(at: library.appendingPathComponent("Preferences/\(bundleID).plist"))
+        }
         if !resetAutomation(bundleID) {
             problems.append("Turn off Clearpath in System Settings → Privacy & Security → Automation.")
         }

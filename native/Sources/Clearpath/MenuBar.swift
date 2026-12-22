@@ -72,14 +72,22 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         guard SetupInstaller.runningFromApplications, !KeepRunning.startedByMacOS,
               KeepRunning.state != .needsApproval else { return launch() }
         Task {
-            guard await KeepRunning.turnOnAndHandOver() else { return launch() }
-            Quitting.quietly = true
-            NSApp.terminate(nil)
+            if await !KeepRunning.turnOnAndHandOver() { launch() }
         }
     }
 
     private func launch() {
-        if KeepRunning.startedByMacOS { Task.detached(priority: .utility) { KeepRunning.removeOldLoginItem() } }
+        if KeepRunning.startedByMacOS {
+            Task.detached(priority: .utility) { KeepRunning.removeOldLoginItem() }
+        } else if SetupInstaller.runningFromApplications {
+            // Turned on again in Login Items, macOS starts its own copy, so this one makes way for it.
+            Task {
+                while true {
+                    try? await Task.sleep(for: .seconds(10))
+                    if KeepRunning.state == .on, await KeepRunning.turnOnAndHandOver() { return }
+                }
+            }
+        }
         runs = protection.store.map { RunTracker(store: $0) }
         siteBlocks.onPolicyChange = { [unowned self] in protection.reloadPolicy() }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
