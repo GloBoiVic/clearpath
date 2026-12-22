@@ -10,6 +10,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
+from uuid import uuid1, uuid4
 
 from clearpath.decisions import publish_batch
 from clearpath.partners import Pairing, PairingServer
@@ -715,3 +716,148 @@ class CheckInTests(unittest.TestCase):
         self.assertEqual(self.subjects(), {"Clearpath weekly note": 1, "Clearpath was quit": 1})
         slots = json.loads(self.request("/partners")[1])
         self.assertEqual(slots["primary"]["status"], "accepted")
+
+    def check_in_stopped(self, stop, *, revision=None):
+        """A check-in from Clearpath whose run `stop` ended without telling the service."""
+        return self.request("/check-in", {"revision": revision or self.revision(), "complete": True,
+                                          "stopped": stop})[0]
+
+    def stops(self):
+        return [mail for mail in self.alerts() if mail["Subject"] == "Clearpath stopped unexpectedly"]
+
+    def test_an_unexpected_stop_tells_the_partners_once_with_how_long_it_was_off_at_most(self):
+        self.partnered("primary", "backup")
+        self.assertEqual(self.check_in(), 204)
+        self.now += 47 * 60
+        stop = str(uuid4())
+        self.assertEqual(self.check_in_stopped(stop), 204)
+        mails = self.stops()
+        self.assertCountEqual([mail["To"] for mail in mails], ["primary@example.test", "backup@example.test"])
+        for mail in mails:
+            self.assertEqual(plain(mail).strip(),
+                "It's running again. It was off for at most 47 minutes, the time since it last checked in.\n"
+                "It may have stopped because it force quit, crashed, or the Mac lost power or its internet "
+                "connection. Please check in with the person you support.")
+        # The answer was lost, so the app reports the same stop again. Nobody hears of it twice.
+        self.now += 60 * 60
+        self.assertEqual(self.check_in_stopped(stop), 204)
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 2})
+        # The next stop is told again.
+        self.now += 5 * 60
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 4})
+
+    def test_the_longest_it_was_off_rounds_up(self):
+        from clearpath.check_ins import at_most
+        for seconds, text in [
+            (0, "1 minute"), (3, "1 minute"), (60, "1 minute"), (61, "2 minutes"), (47 * 60, "47 minutes"),
+            (59 * 60 + 1, "1 hour"), (DAY - 20, "1 day"), (DAY, "1 day"), (DAY + 1, "1 day and 1 hour"),
+            (3 * DAY + 2 * 3600 + 60, "3 days and 3 hours"),
+        ]:
+            self.assertEqual(at_most(seconds), text, seconds)
+
+    def test_a_stop_is_refused_unless_it_is_a_random_id_from_the_owner(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        for stop in (None, True, "", "force quit", str(uuid1()), str(uuid4()).upper(), [str(uuid4())]):
+            self.assertEqual(self.check_in_stopped(stop), 400, stop)
+        body = {"revision": self.revision(), "complete": True, "stopped": str(uuid4())}
+        self.assertEqual(self.request("/check-in", body, owner=False)[0], 401)
+        self.assertEqual(self.request("/check-in", {**body, "app": "Safari"})[0], 400)
+        self.assertEqual(self.request("/check-in", {"revision": body["revision"], "stopped": body["stopped"]})[0], 400)
+        self.assertEqual(self.alerts(), [])
+
+    def test_a_superseded_check_in_keeps_its_stop_for_the_next_one(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        stop, stale = str(uuid4()), self.revision()
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.check_in_stopped(stop, revision=stale), 409)
+        self.assertEqual(self.alerts(), [])
+        self.assertEqual(self.check_in_stopped(stop), 204)
+        self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 1})
+        # Once it is recorded, a replay is as harmless as any other.
+        self.assertEqual(self.check_in_stopped(stop, revision=stale), 204)
+        self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 1})
+
+    def test_a_stop_after_a_quit_the_partners_heard_of_is_covered_by_the_reopening_email(self):
+        # The quit notice arrived but its answer was lost, so the app counts the quit as untold.
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.now += 20 * 60
+        stop = str(uuid4())
+        self.assertEqual(self.check_in_stopped(stop), 204)
+        self.assertEqual(self.check_in_stopped(stop), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath is running again": 1})
+
+    def test_a_stop_told_before_a_quit_keeps_both(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.now += 5 * 60 * 60
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.quit(), 204)
+        self.assertEqual(self.subjects(), {"Clearpath stopped unexpectedly": 1, "Clearpath was quit": 1})
+        self.assertIn("5 hours", plain(self.stops()[0]))
+
+    def test_a_stop_before_pairing_without_a_partner_or_after_an_uninstall_emails_nobody(self):
+        self.partnered()
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.alerts(), [])
+        self.assertEqual(self.request("/uninstall", {})[0], 204)
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.subjects(), {"Clearpath was removed": 1})
+
+    def test_a_stop_without_an_accepted_partner_is_not_told_to_one_who_accepts_later(self):
+        self.invite("primary")
+        self.assertEqual(self.check_in(), 204)
+        stop = str(uuid4())
+        self.assertEqual(self.check_in_stopped(stop), 204)
+        self.accept("primary")
+        self.assertEqual(self.check_in_stopped(stop), 204)
+        self.assertEqual(self.alerts(), [])
+
+    def test_a_stop_longer_than_a_day_follows_the_missed_check_in_alert(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.now += DAY + 60 * 60
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.subjects(), {"Clearpath hasn't checked in": 1, "Clearpath stopped unexpectedly": 1})
+        self.assertIn("at most 1 day and 1 hour", plain(self.stops()[0]))
+
+    def test_a_database_from_before_unexpected_stops_keeps_its_open_quit_and_queued_mail(self):
+        self.partnered()
+        self.assertEqual(self.check_in(), 204)
+        self.assertEqual(self.quit(), 204)
+        self.stop()
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db, db:
+            before = db.execute("SELECT last_received, revision, quit_at FROM check_in").fetchone()
+            # As the reopening email left it, with one waiting.
+            db.execute("ALTER TABLE check_in DROP COLUMN stop_reported")
+            db.execute("DROP TABLE check_in_mail")
+            db.execute("""
+                CREATE TABLE check_in_mail (
+                    window TEXT NOT NULL,
+                    role TEXT NOT NULL CHECK (role IN ('primary', 'backup')),
+                    email TEXT NOT NULL,
+                    kind TEXT NOT NULL DEFAULT 'missed' CHECK (kind IN
+                        ('missed', 'incomplete', 'weekly', 'weekly-missed', 'uninstalled', 'quit', 'reopened')),
+                    off_for REAL,
+                    complete INTEGER CHECK (complete IN (0, 1)),
+                    PRIMARY KEY (window, role)
+                )
+            """)
+            db.execute("INSERT INTO check_in_mail VALUES ('5f0c6c8e-2a8a-4c47-9d0b-2a0bbd3c3f1e', 'primary',"
+                       " 'primary@example.test', 'reopened', 180, 1)")
+        self.start(automatic=False)
+        with closing(sqlite3.connect(self.state / "pairing.sqlite3")) as db:
+            self.assertEqual(db.execute("SELECT last_received, revision, quit_at FROM check_in").fetchone(), before)
+        self.assertEqual(self.subjects(), {"Clearpath was quit": 1, "Clearpath is running again": 1})
+        self.assertIn("3 minutes", plain(self.reopened()[0]))
+        # The first stop is the quit that was open. The next is told.
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.check_in_stopped(str(uuid4())), 204)
+        self.assertEqual(self.subjects(), {
+            "Clearpath was quit": 1, "Clearpath is running again": 2, "Clearpath stopped unexpectedly": 1,
+        })

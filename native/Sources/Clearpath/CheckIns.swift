@@ -8,21 +8,26 @@ import Foundation
 final class PartnerCheckIns {
     static let interval: Duration = .seconds(60 * 60)
     /// How long a check-in waits for the first protection checks to settle.
-    static let settle = 60
+    nonisolated static let settle = 60
 
     private let store: RuleStore?
     private let allowLoopbackHTTP: Bool
     private let protection: ProtectionModel
+    private let runs: RunTracker?
+    private let settle: Int
     private var sending = false
     /// Leave Clearpath stopped check-ins before telling the partner service.
     private var stopped = false
     /// A check-in was asked for while one was being sent, for example right after pairing.
     private var again = false
 
-    init(store: RuleStore?, allowLoopbackHTTP: Bool, protection: ProtectionModel) {
+    init(store: RuleStore?, allowLoopbackHTTP: Bool, protection: ProtectionModel, runs: RunTracker?,
+         settle: Int = PartnerCheckIns.settle) {
         self.store = store
         self.allowLoopbackHTTP = allowLoopbackHTTP
         self.protection = protection
+        self.runs = runs
+        self.settle = settle
     }
 
     func start() {
@@ -54,8 +59,9 @@ final class PartnerCheckIns {
         stopped = true
     }
 
-    /// Sends one check-in if paired. A failure is retried at the next hour; the partners hear
-    /// only after 24 hours without one. Nothing about it is stored or logged.
+    /// Sends one check-in if paired, with an unexpected stop the service doesn't have yet. A failure
+    /// is retried at the next hour; the partners hear only after 24 hours without one. Nothing about
+    /// it is logged, and only that the service has the stop is stored.
     func checkIn() async {
         guard let store, !stopped else { return }
         guard !sending else {
@@ -72,7 +78,7 @@ final class PartnerCheckIns {
 
     private func send(_ store: RuleStore) async {
         var waited = 0
-        while protection.report.isChecking && waited < Self.settle && !stopped {
+        while protection.report.isChecking && waited < settle && !stopped {
             try? await Task.sleep(for: .seconds(1))
             waited += 1
         }
@@ -82,6 +88,12 @@ final class PartnerCheckIns {
             try? store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP)
         }.value
         guard let pairing else { return }
-        try? await PartnerClient(pairing: pairing).checkIn(complete: Self.complete(protection.report))
+        let stop = runs?.unreportedStop
+        do {
+            try await PartnerClient(pairing: pairing).checkIn(complete: Self.complete(protection.report), stopped: stop)
+        } catch {
+            return
+        }
+        if let stop, let runs { await Task.detached(priority: .utility) { runs.confirm(stop) }.value }
     }
 }

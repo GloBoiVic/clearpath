@@ -108,7 +108,7 @@ final class UninstallNoticeTests: XCTestCase {
         let store = RuleStore(directory: folder)
         try store.savePartnerPairing(try service.pairing())
         // Protection is still being checked, so this check-in waits to settle when it is stopped.
-        let checkIns = PartnerCheckIns(store: store, allowLoopbackHTTP: true, protection: ProtectionModel())
+        let checkIns = PartnerCheckIns(store: store, allowLoopbackHTTP: true, protection: ProtectionModel(), runs: nil)
         let waiting = Task { await checkIns.checkIn() }
         try await Task.sleep(for: .milliseconds(200))
         let start = ContinuousClock.now

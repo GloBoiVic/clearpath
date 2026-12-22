@@ -1,10 +1,12 @@
-"""Status-only check-ins, the partner alerts they drive, the weekly note, and the quit, reopening and
-uninstall notices.
+"""Status-only check-ins, the partner alerts they drive, the weekly note, and the quit, reopening,
+unexpected-stop and uninstall notices.
 
-A check-in says that Clearpath is running, by arriving, and whether protection is complete.
+A check-in says that Clearpath is running, by arriving, and whether protection is complete. It can
+also say that Clearpath stopped before this without telling the service.
 """
 
 from contextlib import closing
+from math import ceil
 from uuid import uuid4
 
 from .decisions import COPY, message, publish_batch
@@ -21,6 +23,7 @@ KINDS = {
     "uninstalled": ("uninstalled", "body"),
     "quit": ("quit", "body"),
     "reopened": ("reopened", "body"),
+    "stopped": ("stopped", "body"),
 }
 MINUTE = 60
 HOUR = 60 * MINUTE
@@ -42,6 +45,12 @@ def duration(seconds):
         return count(hours, "hour") + (f" and {count(rest, 'minute')}" if rest else "")
     days, rest = divmod(int(seconds / HOUR + 0.5), 24)
     return count(days, "day") + (f" and {count(rest, 'hour')}" if rest else "")
+
+
+def at_most(seconds):
+    """The longest Clearpath can have been off, in words. Rounded up, so it is never too short."""
+    unit = HOUR if seconds > DAY else MINUTE
+    return duration(max(1, ceil(seconds / unit)) * unit)
 
 
 class CheckIns:
@@ -87,10 +96,14 @@ class CheckIns:
                 # When the user last quit Clearpath, if no check-in has arrived since. Until one
                 # does, a repeated quit notice emails nobody again.
                 "quit_at": "REAL",
+                # The last unexpected stop a check-in reported, so one reported again, for example
+                # because the answer was lost, isn't told twice.
+                "stop_reported": "TEXT",
             })
             self.add_columns(db, "check_in_mail", {
                 "kind": self.KIND,
-                # For a reopening email: seconds since the quit, and whether that check-in was complete.
+                # For a reopening or unexpected-stop email: seconds since the quit or the last
+                # check-in. For a reopening email: whether the check-in that reported it was complete.
                 "off_for": "REAL",
                 "complete": "INTEGER CHECK (complete IN (0, 1))",
             })
@@ -155,14 +168,20 @@ class CheckIns:
                 SELECT ?, role, email, 'uninstalled' FROM invites WHERE role = ? AND token_hash IS NULL
             """, (str(uuid4()), role))
 
-    def receive(self, revision, complete):
+    def receive(self, revision, complete, stopped=None):
+        """`stopped` is the id of a run of Clearpath that ended without telling the service. Returns
+        False when it wasn't recorded because the check-in was superseded, so the app keeps it."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT revision FROM check_in").fetchone()[0] != revision:
-                return  # A repeated or superseded check-in cannot reset the clock.
+            current, reported = db.execute("SELECT revision, stop_reported FROM check_in").fetchone()
+            if current != revision:
+                return stopped in (None, reported)  # A repeated or superseded check-in cannot reset the clock.
             now = self.clock()
             # A recovering Mac can reach us before the next scheduled sweep.
             self.queue_due(db, now)
+            if stopped not in (None, reported):
+                self.queue_stopped(db, now)
+                db.execute("UPDATE check_in SET stop_reported = ?", (stopped,))
             self.queue_reopened(db, now, complete)
             # A check-in after an uninstall notice means Clearpath runs and is paired again, so the
             # service expects check-ins again from now on, and the weekly note's week starts again.
@@ -178,6 +197,7 @@ class CheckIns:
                 db.execute("UPDATE check_in SET incomplete_since = NULL, incomplete_alerted = 0")
             else:
                 self.queue_incomplete(db, now)
+            return True
 
     @staticmethod
     def queue(db, kind, window=None):
@@ -200,6 +220,21 @@ class CheckIns:
                 WHERE token_hash IS NULL AND email IN (SELECT email FROM check_in_quit) GROUP BY email
             """, (str(uuid4()), max(0, now - quit_at), int(bool(complete))))
         db.execute("DELETE FROM check_in_quit")
+
+    @staticmethod
+    def queue_stopped(db, now):
+        """Clearpath stopped without telling the service. The accepted partners hear that it's running
+        again and how long it was off at most: since the last check-in, on this service's clock.
+        After a quit the partners were told of, the reopening email covers it, and after an uninstall
+        notice Clearpath was installed again. Without an earlier check-in, the stop was before pairing."""
+        last_received, quit_at, uninstalled_at = db.execute(
+            "SELECT last_received, quit_at, uninstalled_at FROM check_in").fetchone()
+        if last_received is None or quit_at is not None or uninstalled_at is not None:
+            return
+        db.execute("""
+            INSERT INTO check_in_mail (window, role, email, kind, off_for)
+            SELECT ?, MIN(role), email, 'stopped', ? FROM invites WHERE token_hash IS NULL GROUP BY email
+        """, (str(uuid4()), max(0, now - last_received)))
 
     @staticmethod
     def queue_incomplete(db, now):
@@ -305,6 +340,8 @@ class CheckIns:
                 if kind == "reopened":
                     content = content.format(duration=duration(off_for),
                                              protection=copy["on" if complete else "incomplete"])
+                elif kind == "stopped":
+                    content = content.format(duration=at_most(off_for))
                 # A replaced partner can no longer receive an undelivered alert.
                 recipients = db.execute("""
                     SELECT role, email FROM check_in_mail WHERE window = ?

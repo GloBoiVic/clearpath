@@ -497,12 +497,12 @@ class Handler(BaseHTTPRequestHandler):
             '<script src="/decision.js" defer></script>',
         )
 
-    def json_form(self, keys):
+    def json_form(self, keys, optional=frozenset()):
         try:
             form = json.loads(self.body("application/json"))
         except RecursionError:
             raise ValueError from None
-        if not isinstance(form, dict) or set(form) != keys:
+        if not isinstance(form, dict) or set(form) - optional != keys:
             raise ValueError
         return form
 
@@ -634,12 +634,17 @@ class Handler(BaseHTTPRequestHandler):
                 revision = check_ins.revision()
             else:
                 # Only two facts: the check-in itself says Clearpath is running, and
-                # `complete` says whether protection is complete.
-                form = self.json_form({"revision", "complete"})
+                # `complete` says whether protection is complete. After Clearpath stopped without
+                # telling us, `stopped` adds that, as the random id of the run that ended.
+                form = self.json_form({"revision", "complete"}, optional={"stopped"})
                 revision, complete = form["revision"], form["complete"]
                 if not valid_id(revision) or type(complete) is not bool:
                     raise ValueError
-                check_ins.receive(revision, complete)
+                if "stopped" in form and not valid_id(form["stopped"]):
+                    raise ValueError
+                if not check_ins.receive(revision, complete, form.get("stopped")):
+                    self.respond(HTTPStatus.CONFLICT)
+                    return
         except ValueError:
             self.respond(HTTPStatus.BAD_REQUEST)
         except (OSError, sqlite3.Error):

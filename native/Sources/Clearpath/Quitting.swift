@@ -3,8 +3,9 @@ import ClearpathCore
 
 /// When the user quits Clearpath, the partner service is told and emails the accepted partners at
 /// once. Logging out, restarting or shutting down sends nothing, and neither does a quit Clearpath
-/// makes for its own reasons. Force Quit and crashes can't send anything; the missed-check-in alert
-/// after 24 hours covers them, and a notice that can't be sent.
+/// makes for its own reasons. Force Quit and crashes can't send anything: the next start reports them,
+/// and a notice that couldn't be sent (see `RunTracker`), and the missed-check-in alert follows 24 hours
+/// after the last check-in.
 @MainActor
 enum Quitting {
     /// Set before Clearpath quits for its own reasons: after Leave Clearpath, which told the service
@@ -33,13 +34,14 @@ enum Quitting {
 
     /// Reads the pairing, then makes the one bounded attempt. Without a store the pairing can't
     /// be read, which counts as not sent.
-    nonisolated static func send(store: RuleStore?, allowLoopbackHTTP: Bool) async -> QuitNotice {
+    nonisolated static func send(store: RuleStore?, allowLoopbackHTTP: Bool,
+                                 stop: (id: UUID, complete: Bool)? = nil) async -> QuitNotice {
         let pairing = await Task.detached(priority: .userInitiated) {
             Result<PartnerPairing?, Error> {
                 guard let store else { throw ClearpathError.failed("Clearpath can’t find its folder.") }
                 return try store.partnerPairing(allowLoopbackHTTP: allowLoopbackHTTP)
             }
         }.value
-        return await QuitNotice.send(pairing)
+        return await QuitNotice.send(pairing, stop: stop)
     }
 }

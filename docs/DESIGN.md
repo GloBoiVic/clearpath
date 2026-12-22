@@ -303,6 +303,8 @@ The copy is in `clearpath/partner-copy.json`, which the build bundles with the a
 
 **Reopening notice.** Clearpath's first check-in after a quit sends the same partners **Clearpath is running again**: *Clearpath opened again 47 minutes after it was quit. The Mac may have been off for some of that time.* Then *It reports that protection is on.* or *It reports that protection is incomplete, for example because a browser's permission is off.*, and *If that's longer than you'd expect, please check in with the person you support.* The time reads to the nearest minute, as minutes, then hours and minutes, then from a day on as days and hours, and *less than a minute* below half a minute.
 
+**Unexpected-stop notice.** When Clearpath stopped without a quit notice reaching the partner service, such as after Force Quit or a crash, its next check-in sends each accepted partner **Clearpath stopped unexpectedly**: *It's running again. It was off for at most 47 minutes, the time since it last checked in.* Then *It may have stopped because it force quit, crashed, or the Mac lost power or its internet connection. Please check in with the person you support.* The time reads as in the reopening notice, but rounds up and is never below *1 minute*. The app shows nothing about it.
+
 **Emails.** A removal email includes the requested site and the decision deadline, and its link opens a confirmation page with the site. A partner-change email names the role and both addresses, and its link opens **Review partner change**. A partner-removal email names the role and the partner's address and says nobody takes their place, and its link opens **Review partner removal**.
 
 ### Partner web pages
@@ -393,6 +395,7 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | Settings windows close with Cmd-W, not Escape, and Escape is silent | Follows the Mac convention and avoids losing half-typed text |
 | **Clearpath was quit** email copy, as written above and in `clearpath/partner-copy.json` | Tells partners at once without alarming them, and says the reopening email and the 24-hour alert follow |
 | **Clearpath is running again** email copy, as written above and in `clearpath/partner-copy.json` | A partner can tell a one-minute quit from a long one, and sees whether protection came back |
+| **Clearpath stopped unexpectedly** email copy, as written above and in `clearpath/partner-copy.json` | Force Quit doesn't go unnoticed, and the email names innocent causes too, so it accuses nobody |
 | A visible **Quit Clearpath** row at the bottom of the panel | Hiding Quit protects nothing, since the user can stop Clearpath in other ways, and an owner who can't find Quit can't update the app safely |
 | Any app macOS lists for web addresses is a browser, except reviewed link forwarders; Edge and Vivaldi are checked; an installed browser that isn't open is listed in setup only and never changes the shield | Protection is never shown while an unchecked browser is open, without a daily false alarm for one that is merely installed |
 | Browser status rows, **Protection is incomplete**, the problem lines in `native/Sources/ClearpathBrowser/Protection.swift`, the setup steps and the Leave Clearpath text above | Status for browser automation says per browser what is protected and how to fix what isn't |
