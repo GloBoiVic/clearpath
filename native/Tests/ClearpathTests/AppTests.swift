@@ -135,6 +135,8 @@ final class PartnerActionsTests: XCTestCase {
 }
 
 final class BlockedSitesTests: XCTestCase {
+    override class func setUp() { HangWatchdog.start }
+
     private func rules() throws -> SiteRules {
         SiteRules(try Policy(data: Data(#"""
         {"adult":["adult-site.test","video.test","clips.video.test","allowed.test"],
