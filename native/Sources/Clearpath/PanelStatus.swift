@@ -37,9 +37,11 @@ enum PanelSummary {
 /// The installed supported browsers with their own icons, a badge and a status word each.
 struct BrowserStrip: View {
     let browsers: [Browser: BrowserStatus]
+    @ObservedObject private var icons = BrowserIcons.shared
+
+    private var shown: [Browser] { Browser.supported.filter { browsers[$0] != .notInstalled } }
 
     var body: some View {
-        let shown = Browser.supported.filter { browsers[$0] != .notInstalled }
         Group {
             if shown.count <= 2 {
                 HStack(spacing: 12) {
@@ -68,6 +70,7 @@ struct BrowserStrip: View {
                 .padding(.horizontal, -8)
             }
         }
+        .onChange(of: shown, initial: true) { icons.load(shown) }
     }
 
     @ViewBuilder private func words(_ browser: Browser, size: CGFloat) -> some View {
@@ -78,7 +81,7 @@ struct BrowserStrip: View {
 
     private func icon(_ browser: Browser) -> some View {
         let status = browsers[browser]
-        return Image(nsImage: Self.icon(browser)).resizable().frame(width: 34, height: 34)
+        return (icons.images[browser].map(Image.init(nsImage:)) ?? Image(systemName: "globe")).resizable().frame(width: 34, height: 34)
             .opacity(status == .notRunning ? 0.55 : 1)
             .overlay(alignment: .bottomTrailing) {
                 switch status {
@@ -97,13 +100,29 @@ struct BrowserStrip: View {
             .background(Color(nsColor: .controlBackgroundColor), in: Circle().inset(by: -1.5))
             .offset(x: 4, y: 3)
     }
+}
 
-    /// The icon macOS shows for the installed browser, so Clearpath carries no logos of its own.
-    private static func icon(_ browser: Browser) -> NSImage {
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleIdentifier) {
-            return NSWorkspace.shared.icon(forFile: url.path)
+/// The icons macOS shows for the installed browsers, so Clearpath carries no logos of its own. macOS
+/// answers from another process, so they load on their own queue: nothing in Clearpath waits for them,
+/// and a globe stands in until they are there.
+@MainActor
+final class BrowserIcons: ObservableObject {
+    static let shared = BrowserIcons()
+    @Published private(set) var images: [Browser: NSImage] = [:]
+    private var asked: Set<Browser> = []
+    private let queue = DispatchQueue(label: "io.clearpath.browser-icons", qos: .userInitiated)
+
+    func load(_ browsers: [Browser]) {
+        for browser in browsers where asked.insert(browser).inserted {
+            queue.async {
+                let image = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleIdentifier)
+                    .map { NSWorkspace.shared.icon(forFile: $0.path) }
+                DispatchQueue.main.async {
+                    // One that wasn't found is asked for again the next time it shows.
+                    if let image { self.images[browser] = image } else { self.asked.remove(browser) }
+                }
+            }
         }
-        return NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage()
     }
 }
 
