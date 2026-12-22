@@ -188,6 +188,18 @@ final class CommunityListTests: XCTestCase {
         XCTAssertEqual(store.communityListGrowth()?.seen, 1)
     }
 
+    func test_a_block_list_that_lost_the_community_rules_does_not_wait_after_a_refusal() throws {
+        let http = try CommunityHTTP(list(common, version: firstVersion))
+        defer { http.stop() }
+        try store.refreshCommunityList(from: http.source, now: { self.firstCheck })
+        let due = firstCheck.addingTimeInterval(week)
+        http.respond(list(grown(0), version: nextVersion))
+        XCTAssertEqual(refresh(http, at: due), .failure(CommunityListGrowth.waiting))
+        try FileManager.default.removeItem(at: store.policyFile)
+        XCTAssertEqual(refresh(http, at: due.addingTimeInterval(60)), .success(true))
+        XCTAssertEqual(try store.policy().adult, Set(grown(0)))
+    }
+
     func test_an_unreadable_status_is_reported_without_a_download() throws {
         let http = try CommunityHTTP(list(common, version: firstVersion))
         defer { http.stop() }
@@ -260,12 +272,16 @@ final class CommunityListTests: XCTestCase {
         }
         let oversized = Data(repeating: 65, count: CommunityListSource.maximumBytes + 1)
         http.respond(oversized)
-        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due }))
+        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due })) {
+            XCTAssertEqual($0 as? ClearpathError, CommunityListSource.invalid, "refused, so not downloaded again every hour")
+        }
         try expectUnchanged()
         let chunked = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
         http.setResponse(Data((chunked + String(oversized.count, radix: 16) + "\r\n").utf8) +
                          oversized + Data("\r\n0\r\n\r\n".utf8))
-        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due }))
+        XCTAssertThrowsError(try store.refreshCommunityList(from: http.source, asked: true, now: { due })) {
+            XCTAssertEqual($0 as? ClearpathError, CommunityListSource.invalid)
+        }
         try expectUnchanged()
 
         let redirectTarget = try CommunityHTTP(list(good, version: nextVersion))

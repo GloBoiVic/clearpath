@@ -69,7 +69,10 @@ struct Panel: View {
             }
         }
         guard let list = protection.communityList, list.isStale(at: .now) else { return problems }
-        return problems + ["The community blocklist hasn’t updated since \(list.lastSuccess.formatted(date: .abbreviated, time: .omitted)). Newer sites on it aren’t blocked."]
+        // A date in the future comes from a clock that was wrong, so it isn't shown.
+        let since = list.lastSuccess > .now ? "recently"
+            : "since \(list.lastSuccess.formatted(date: .abbreviated, time: .omitted))"
+        return problems + ["The community blocklist hasn’t updated \(since). Newer sites on it aren’t blocked."]
     }
 
     /// A row that opens a window, with an optional trailing value before its chevron.
