@@ -24,10 +24,14 @@ KINDS = {
     "quit": ("quit", "body"),
     "reopened": ("reopened", "body"),
     "stopped": ("stopped", "body"),
+    "quit-reopened": ("quitReopened", "body"),
+    "repeated": ("repeated", "body"),
 }
 MINUTE = 60
 HOUR = 60 * MINUTE
 DAY = 24 * HOUR
+# How long a quit waits for Clearpath to open again by itself before the partners hear of it.
+QUIT_HOLD = 2 * MINUTE
 
 
 def duration(seconds):
@@ -51,6 +55,12 @@ def at_most(seconds):
     """The longest Clearpath can have been off, in words. Rounded up, so it is never too short."""
     unit = HOUR if seconds > DAY else MINUTE
     return duration(max(1, ceil(seconds / unit)) * unit)
+
+
+def quick(seconds):
+    """How soon Clearpath opened again by itself, in words, to the second."""
+    seconds = max(1, int(seconds + 0.5))
+    return f"{seconds} second" + ("" if seconds == 1 else "s")
 
 
 class CheckIns:
@@ -99,6 +109,13 @@ class CheckIns:
                 # The last unexpected stop a check-in reported, so one reported again, for example
                 # because the answer was lost, isn't told twice.
                 "stop_reported": "TEXT",
+                # Whether the partners were told of the open quit. One from before quits were held was.
+                "quit_told": "INTEGER NOT NULL DEFAULT 1 CHECK (quit_told IN (0, 1))",
+                # When the partners last got an email about Clearpath stopping and opening again. The
+                # ones in the hour after it are counted, with how long they were off in all.
+                "interruption_told": "REAL",
+                "interruptions": "INTEGER NOT NULL DEFAULT 0",
+                "interrupted_for": "REAL NOT NULL DEFAULT 0",
             })
             self.add_columns(db, "check_in_mail", {
                 "kind": self.KIND,
@@ -106,6 +123,8 @@ class CheckIns:
                 # check-in. For a reopening email: whether the check-in that reported it was complete.
                 "off_for": "REAL",
                 "complete": "INTEGER CHECK (complete IN (0, 1))",
+                # For an email about repeated stops: how many.
+                "times": "INTEGER",
             })
             self.allow_every_kind(db)
             db.execute("INSERT OR IGNORE INTO check_in (singleton, revision) VALUES (1, ?)", (str(uuid4()),))
@@ -134,12 +153,13 @@ class CheckIns:
                 kind {CheckIns.KIND},
                 off_for REAL,
                 complete INTEGER CHECK (complete IN (0, 1)),
+                times INTEGER,
                 PRIMARY KEY (window, role)
             )
         """)
         db.execute("""
-            INSERT INTO check_in_mail (window, role, email, kind, off_for, complete)
-            SELECT window, role, email, kind, off_for, complete FROM check_in_mail_before
+            INSERT INTO check_in_mail (window, role, email, kind, off_for, complete, times)
+            SELECT window, role, email, kind, off_for, complete, times FROM check_in_mail_before
         """)
         db.execute("DROP TABLE check_in_mail_before")
 
@@ -179,6 +199,7 @@ class CheckIns:
             now = self.clock()
             # A recovering Mac can reach us before the next scheduled sweep.
             self.queue_due(db, now)
+            self.queue_quit(db, now)
             if stopped not in (None, reported):
                 self.queue_stopped(db, now)
                 db.execute("UPDATE check_in SET stop_reported = ?", (stopped,))
@@ -210,10 +231,14 @@ class CheckIns:
     @staticmethod
     def queue_reopened(db, now, complete):
         """The first check-in after a quit: the partners who got the quit email and are still
-        accepted hear how long Clearpath was off and whether protection is on. A check-in after
-        an uninstall notice comes from Clearpath installed again, so nobody hears of a reopening."""
-        quit_at, uninstalled_at = db.execute("SELECT quit_at, uninstalled_at FROM check_in").fetchone()
-        if quit_at is not None and uninstalled_at is None:
+        accepted hear how long Clearpath was off and whether protection is on. When it opened again
+        before they were told of the quit, one email says both. A check-in after an uninstall
+        notice comes from Clearpath installed again, so nobody hears of a reopening."""
+        quit_at, told, uninstalled_at = db.execute(
+            "SELECT quit_at, quit_told, uninstalled_at FROM check_in").fetchone()
+        if quit_at is not None and uninstalled_at is None and not told:
+            CheckIns.interrupted(db, now, "quit-reopened", max(0, now - quit_at))
+        elif quit_at is not None and uninstalled_at is None:
             db.execute("""
                 INSERT INTO check_in_mail (window, role, email, kind, off_for, complete)
                 SELECT ?, MIN(role), email, 'reopened', ?, ? FROM invites
@@ -231,10 +256,56 @@ class CheckIns:
             "SELECT last_received, quit_at, uninstalled_at FROM check_in").fetchone()
         if last_received is None or quit_at is not None or uninstalled_at is not None:
             return
-        db.execute("""
+        CheckIns.interrupted(db, now, "stopped", max(0, now - last_received))
+
+    @staticmethod
+    def interrupted(db, now, kind, off_for):
+        """Clearpath stopped or was quit, and is running again. The partners get one email at once.
+        Any more in the next hour are counted instead, so Clearpath reopening itself over and over
+        doesn't flood them, and one email then says how many and how long it was off in all."""
+        CheckIns.queue_repeated(db, now)
+        if db.execute("SELECT interruption_told FROM check_in").fetchone()[0] is not None:
+            db.execute("""
+                UPDATE check_in SET interruptions = interruptions + 1, interrupted_for = interrupted_for + ?
+            """, (off_for,))
+            return
+        # Partners who accepted after a quit aren't told of it.
+        heard = "AND email IN (SELECT email FROM check_in_quit)" if kind == "quit-reopened" else ""
+        if db.execute(f"""
             INSERT INTO check_in_mail (window, role, email, kind, off_for)
-            SELECT ?, MIN(role), email, 'stopped', ? FROM invites WHERE token_hash IS NULL GROUP BY email
-        """, (str(uuid4()), max(0, now - last_received)))
+            SELECT ?, MIN(role), email, ?, ? FROM invites WHERE token_hash IS NULL {heard} GROUP BY email
+        """, (str(uuid4()), kind, off_for)).rowcount > 0:
+            db.execute("UPDATE check_in SET interruption_told = ?", (now,))
+
+    @staticmethod
+    def queue_repeated(db, now):
+        """An hour after the last email about a stop, one email for those counted since. While they
+        go on, the partners hear once an hour."""
+        told, times, off_for = db.execute(
+            "SELECT interruption_told, interruptions, interrupted_for FROM check_in").fetchone()
+        if told is None or now < told + HOUR:
+            return
+        if times:
+            db.execute("""
+                INSERT INTO check_in_mail (window, role, email, kind, off_for, times)
+                SELECT ?, MIN(role), email, 'repeated', ?, ? FROM invites WHERE token_hash IS NULL GROUP BY email
+            """, (str(uuid4()), off_for, times))
+        db.execute("UPDATE check_in SET interruption_told = ?, interruptions = 0, interrupted_for = 0",
+                   (now if times else None,))
+
+    @staticmethod
+    def queue_quit(db, now):
+        """Clearpath didn't open again by itself soon after a quit, so the partners hear of the quit."""
+        quit_at, told, uninstalled_at = db.execute(
+            "SELECT quit_at, quit_told, uninstalled_at FROM check_in").fetchone()
+        if quit_at is None or told or uninstalled_at is not None or now < quit_at + QUIT_HOLD:
+            return
+        db.execute("""
+            INSERT INTO check_in_mail (window, role, email, kind)
+            SELECT ?, MIN(role), email, 'quit' FROM invites
+            WHERE token_hash IS NULL AND email IN (SELECT email FROM check_in_quit) GROUP BY email
+        """, (str(uuid4()),))
+        db.execute("UPDATE check_in SET quit_told = 1")
 
     @staticmethod
     def queue_incomplete(db, now):
@@ -296,17 +367,20 @@ class CheckIns:
             return False
         db.execute("""
             UPDATE check_in SET uninstalled_at = ?, revision = ?, alerted = 0,
-                incomplete_since = NULL, incomplete_alerted = 0
+                incomplete_since = NULL, incomplete_alerted = 0,
+                interruption_told = NULL, interruptions = 0, interrupted_for = 0
         """, (self.clock(), str(uuid4())))
         db.execute("DELETE FROM check_in_quit")
         self.queue(db, "uninstalled")
         return True
 
     def quit(self, db):
-        """The user quit Clearpath. Emails the accepted partners at once, unless a quit since the
-        last check-in already did or Clearpath was uninstalled. Returns whether it queued the notice.
+        """The user quit Clearpath. Unless a quit is already open or Clearpath was uninstalled,
+        the accepted partners hear of it once `QUIT_HOLD` has passed without a check-in. Returns
+        whether this notice was the first.
 
-        The next check-in tells the same partners that Clearpath opened again. Nothing else changes:
+        A check-in before then means Clearpath opened again by itself, and one email says so. A later
+        one tells the same partners that Clearpath opened again. Nothing else changes:
         the missed-check-in alert still follows 24 hours after the last check-in.
 
         A new revision means a check-in that started before the quit can't land after it and tell the
@@ -315,9 +389,9 @@ class CheckIns:
         quit_at, uninstalled_at = db.execute("SELECT quit_at, uninstalled_at FROM check_in").fetchone()
         if quit_at is not None or uninstalled_at is not None:
             return False
-        db.execute("UPDATE check_in SET quit_at = ?, revision = ?", (self.clock(), str(uuid4())))
+        db.execute("UPDATE check_in SET quit_at = ?, quit_told = 0, revision = ?", (self.clock(), str(uuid4())))
+        db.execute("DELETE FROM check_in_quit")
         db.execute("INSERT OR IGNORE INTO check_in_quit SELECT DISTINCT email FROM invites WHERE token_hash IS NULL")
-        self.queue(db, "quit")
         return True
 
     def advance(self):
@@ -325,14 +399,16 @@ class CheckIns:
             db.execute("BEGIN IMMEDIATE")
             now = self.clock()
             self.queue_due(db, now)
+            self.queue_quit(db, now)
+            self.queue_repeated(db, now)
             self.queue_weekly(db, now)
         self.deliver()
 
     def deliver(self):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            for window, kind, off_for, complete in db.execute(
-                "SELECT DISTINCT window, kind, off_for, complete FROM check_in_mail"
+            for window, kind, off_for, complete, times in db.execute(
+                "SELECT DISTINCT window, kind, off_for, complete, times FROM check_in_mail"
             ).fetchall():
                 section, body = KINDS[kind]
                 copy = COPY[section]
@@ -342,6 +418,11 @@ class CheckIns:
                                              protection=copy["on" if complete else "incomplete"])
                 elif kind == "stopped":
                     content = content.format(duration=at_most(off_for))
+                elif kind == "quit-reopened":
+                    content = content.format(duration=quick(off_for))
+                elif kind == "repeated":
+                    content = content.format(duration=at_most(off_for),
+                                             times="once more" if times == 1 else f"{times} more times")
                 # A replaced partner can no longer receive an undelivered alert.
                 recipients = db.execute("""
                     SELECT role, email FROM check_in_mail WHERE window = ?

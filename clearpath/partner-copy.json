@@ -140,6 +140,14 @@
     "subject": "Clearpath stopped unexpectedly",
     "body": "It's running again. It was off for at most {duration}, the time since it last checked in.\nIt may have stopped because it force quit, crashed, or the Mac lost power or its internet connection. Please check in with the person you support."
   },
+  "quitReopened": {
+    "subject": "Clearpath was quit and reopened",
+    "body": "It was quit, and opened itself again {duration} later.\nIf this keeps happening, please check in with the person you support."
+  },
+  "repeated": {
+    "subject": "Clearpath stopped again",
+    "body": "In the last hour, it stopped or was quit {times}, and opened again. It was off for at most {duration} in all.\nPlease check in with the person you support."
+  },
   "change": {
     "subject": "Clearpath partner change request",
     "request": "Clearpath received a request to replace the {role} partner {current} with {email}.\nOpen the link to confirm your decision within seven days. If nobody responds, Clearpath will apply the change.",
