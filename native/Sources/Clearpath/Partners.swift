@@ -75,6 +75,17 @@ final class PartnerModel: ObservableObject {
         self.allowLoopbackHTTP = allowLoopbackHTTP
     }
 
+    #if DEBUG
+    /// A model that shows a fixed state and asks no service, for the screenshots in `ScreenshotTests`.
+    init(showing phase: Phase) {
+        store = nil
+        allowLoopbackHTTP = false
+        self.phase = phase
+        fixed = true
+    }
+    #endif
+    private var fixed = false
+
     var status: PartnerStatus? {
         if case .ready(let status) = phase { return status }
         return nil
@@ -176,7 +187,7 @@ final class PartnerModel: ObservableObject {
     /// accepted it. A conflict or a refused address keeps what is shown with a note; any other
     /// failure shows the unavailable state.
     private func perform(_ action: @escaping (PartnerClient) async throws -> Void) async -> Bool {
-        guard !busy else { return false }
+        guard !busy, !fixed else { return false }
         busy = true
         defer { busy = false }
         guard case .ready = phase, let client = await client() else {
@@ -534,7 +545,7 @@ struct PairingFields: View {
             }
         }
         Button(copy[.connect]) { Task { await model.pair() } }
-            .buttonStyle(.glassProminent)
+            .glassButton(prominent: true)
             .disabled(model.busy || model.code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }

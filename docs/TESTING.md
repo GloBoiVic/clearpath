@@ -32,6 +32,17 @@ Run them from the repo root. The scratch path keeps Swift's caches in the ignore
 
 No test sends Apple Events to a real browser. That happens only in the VM procedure below.
 
+### Pictures of the screens
+
+`ScreenshotTests` draws the panel, setup, **Settings → General** and **Blocked sites** with made-up data into PNG files, in light and dark. Normal test runs skip it. Name a folder to draw them:
+
+```sh
+CLEARPATH_SCREENSHOTS="$PWD/artifacts/screenshots" swift test --package-path native \
+  --scratch-path artifacts/native-build --parallel --filter ScreenshotTests
+```
+
+It draws in windows that are never shown, doesn't run Clearpath, registers nothing and uses a temporary block list. macOS draws Liquid Glass only for a window on screen, so the panel has a plain background there and glass buttons are plain. A supported browser that isn't installed shows a globe. The pictures don't replace checking the running app.
+
 ## Working in the VM
 
 How a session drives a disposable [Tart](https://github.com/cirruslabs/tart) macOS VM. The **host** is the developer's Mac and the **guest** is the VM. Only `tart` and the host-side helpers run on the host, and nothing here changes the host's settings. When Tart is installed as an app in `~/Applications`, it is not on `PATH`, so start with `export PATH="$HOME/Applications/tart.app/Contents/MacOS:$PATH"`.
@@ -184,7 +195,7 @@ Required for changes to how Clearpath quits, reopens or updates, or to the email
 4. **Update.** Install and pair the previous release's loopback build, then open the new one from the share and click **Update**. The new version runs from Applications, the old one is in the Trash, sites and pairing are kept, and one email is added. Restart the guest: one Clearpath opens. Opening an older build offers **Replace it** instead. Update back and forth between two builds at least five times, then force quit Clearpath with both builds still on the disk: each time one Clearpath runs, from Applications. Repeat the force quit and a restart with the previous release still in the Trash.
 5. **Logout, restart and shutdown.** Restart at least three times, since macOS ends Clearpath at a slightly different moment each time. After each, Clearpath opens again at login and no email is added. Log back in at the login window through `tart run --vnc-experimental`, since the guest agent only runs while someone is logged in.
 6. **Cancelled logout.** Run `sleep 1000` in Terminal, log out, and choose **Cancel** when Terminal asks about it. Clearpath runs, at the latest two minutes later. If it had quit, the outbox adds one **Clearpath stopped unexpectedly**.
-7. **Turned off.** Turn Clearpath off under **Login Items & Extensions**: it ends. Move the clock two minutes ahead: the outbox adds one **Clearpath was quit**. Open Clearpath by hand: the panel says **Protection is incomplete** and **Clearpath won’t reopen if it’s quit** with **Open Login Items Settings**, and partners get **Clearpath is running again**. Turn it on again: within about 10 seconds only macOS's copy runs and the line is gone.
+7. **Turned off.** Turn Clearpath off under **Login Items & Extensions**: it ends. Move the clock two minutes ahead: the outbox adds one **Clearpath was quit**. Open Clearpath by hand: the panel says **Protection is incomplete** and **Clearpath won’t reopen if it’s quit** with **Turn on…**, and partners get **Clearpath is running again**. Turn it on again: within about 10 seconds only macOS's copy runs and the line is gone.
 8. **Service unreachable.** Stop the service and choose Activity Monitor's **Quit**. Start the service again and quit once more: one **Clearpath stopped unexpectedly**.
 9. **Not in Applications.** Opened from the share, the panel shows **Quit Clearpath**, and it and ⌘Q quit Clearpath for good.
 10. Check the panel, the setup steps **Install** and **Done**, and **Settings → General** in light and dark, and that `/usr/bin/log show --predicate 'process == "Clearpath"'` holds no owner key. Use `/usr/bin/log`: in zsh, `log` is a built-in that prints nothing here.

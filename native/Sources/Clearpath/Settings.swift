@@ -1,5 +1,6 @@
 import AppKit
 import ClearpathBrowser
+import ClearpathCore
 import ServiceManagement
 import SwiftUI
 
@@ -59,53 +60,51 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 /// Settings → General: keeping Clearpath running, the community list, the version, and Leave Clearpath.
 struct GeneralSettings: View {
     @ObservedObject var protection: ProtectionModel
+    var installed = SetupInstaller.runningFromApplications
+    var version = Self.version
     let openUninstall: () -> Void
 
     var body: some View {
         Form {
             Section {
                 LabeledContent {
-                    if !SetupInstaller.runningFromApplications {
+                    if !installed {
                         Text("Off")
                     } else if protection.report.problems.contains(.notKeptRunning) {
-                        KeepRunningButton()
+                        KeepRunningButton(short: true)
                     } else {
-                        Text("On")
+                        done("On")
                     }
                 } label: {
                     Text("Keep Clearpath running")
-                    Text(SetupInstaller.runningFromApplications
-                         ? "Opens at login, and reopens if it’s quit."
-                         : "Turns on once Clearpath is in Applications.")
+                    Text(installed ? "Opens at login, and reopens if it’s quit." : "Turns on once Clearpath is in Applications.")
                 }
-            }
-            Section {
-                LabeledContent("Community blocklist") {
+                LabeledContent {
                     HStack(spacing: 8) {
-                        Text(listSummary)
+                        if listLoaded { done("Loaded") } else { Text("Not loaded") }
                         InfoButton(label: "About the community blocklist", text: listDetails)
                     }
-                }
-                if protection.communityList == nil {
-                    Text("Only the sites you add are blocked until it loads.").foregroundStyle(.secondary)
+                } label: {
+                    Text("Community blocklist")
+                    Text(listSummary)
                 }
                 if let error = protection.listError {
                     FieldError(text: error)
                 }
                 if protection.updatingList {
                     ProgressView("Downloading the community blocklist…").controlSize(.small)
-                } else if protection.communityList == nil || protection.listError != nil {
+                } else if protection.listError != nil || !listLoaded && !unreadable {
                     Button("Try again") { Task { await protection.updateCommunityList(asked: true) } }
                 }
+                LabeledContent("Version", value: version)
             }
-            Section {
-                LabeledContent("Version", value: Self.version)
-            }
-            if SetupInstaller.runningFromApplications {
+            if installed {
                 Section {
-                    HStack {
-                        Spacer()
+                    LabeledContent {
                         Button("Leave Clearpath…", action: openUninstall)
+                    } label: {
+                        Text("Leave Clearpath")
+                        Text("Removes the app and everything it added.")
                     }
                 }
             }
@@ -113,10 +112,36 @@ struct GeneralSettings: View {
         .formStyle(.grouped)
     }
 
-    private var listSummary: String {
-        guard let list = protection.communityList else { return "Not loaded yet" }
-        return "Updated \(list.lastSuccess.formatted(date: .abbreviated, time: .omitted))"
+    /// The symbol carries the color; the word reads the same without it.
+    private func done(_ text: String) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.green)
+        }
+        .labelStyle(.titleAndIcon)
     }
+
+    /// The shield's own condition, so this never says more than the panel does.
+    private var listLoaded: Bool {
+        DoneLines.listLoaded(statusPresent: protection.communityList != nil, report: protection.report)
+    }
+
+    private var listSummary: String {
+        Self.listSummary(protection.communityList, report: protection.report)
+    }
+
+    /// With an unreadable block list even the user's own sites may not be blocked, so it says that instead.
+    static func listSummary(_ list: CommunityListStatus?, report: ProtectionReport, now: Date = .now) -> String {
+        if report.problems.contains(.blockListUnreadable) { return ProtectionReport.Problem.blockListUnreadable.message }
+        guard DoneLines.listLoaded(statusPresent: list != nil, report: report), let list else {
+            return "Only the sites you add are blocked until it loads."
+        }
+        return "Updated \(updateDay(list.lastSuccess, now: now))"
+    }
+
+    /// Downloading the community list again can't repair it.
+    private var unreadable: Bool { protection.report.problems.contains(.blockListUnreadable) }
 
     private var listDetails: String {
         var lines = ["Clearpath downloads the HaGeZi NSFW list once a week, or once a day while an update is waiting or was refused. Reddit, X and Tumblr stay open unless you block them."]
@@ -131,7 +156,7 @@ struct GeneralSettings: View {
     }
 }
 
-/// Settings → Browsers: the same rows as the panel, with Open for a browser that isn't open.
+/// Settings → Browsers: a row per supported browser, with Open for a browser that isn't open.
 struct BrowserSettings: View {
     @ObservedObject var protection: ProtectionModel
 

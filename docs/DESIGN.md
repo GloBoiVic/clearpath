@@ -17,6 +17,7 @@ materials:
   glass: "System Liquid Glass, regular variant, on the controls layer only"
   content: "Solid system backgrounds for lists, status rows, fields and text"
 typography:
+  setup-title: {fontFamily: "macOS system", fontSize: 20, fontWeight: 700}
   display: {fontFamily: "macOS system", fontSize: 17, fontWeight: 600}
   body: {fontFamily: "macOS system", fontSize: 13, lineHeight: 1.4}
   label: {fontFamily: "macOS system", fontSize: 13}
@@ -24,9 +25,10 @@ typography:
   web-body: {fontFamily: "system-ui", fontSize: 17, lineHeight: 1.45}
   web-title: {fontFamily: "system-ui", fontSize: 28, fontWeight: 700}
 spacing: {xs: 4pt, sm: 8pt, md: 12pt, lg: 16pt, xl: 24pt}
-rounded: {group: 10pt, glass: "system shapes (capsule buttons, concentric corners)"}
+rounded: {group: 12pt, glass: "system shapes (capsule buttons, concentric corners)"}
 components:
   primary-action: "One prominent glass button per screen, system accent"
+  shield: "The large shield mark: path when on, ! when incomplete, ? while checking"
   status-row: "Leading symbol and label, trailing status word, on a solid background"
   navigation-row: "Leading symbol, destination title and disclosure chevron"
   info-button: "ⓘ opens reference text in a popover; the text keeps its meaning"
@@ -39,7 +41,7 @@ This document describes the design every Clearpath screen follows. Interface pul
 
 ## Principles
 
-Clearpath feels quiet, familiar and reassuring. The menu-bar panel takes its status rows from Control Center. Settings follow System Settings and the standard Mac settings window.
+Clearpath feels quiet, familiar and reassuring. The menu-bar panel takes its groups and rows from Control Center. Settings follow System Settings and the standard Mac settings window.
 
 - **One job per window, one obvious next step.** The main button is the next step. Everything else is secondary.
 - **Status, tasks and reference are separate.** Status (is it working?) is short and at the top. Tasks (do something) get their own step or sheet. Reference (how it works) sits behind an **ⓘ** button: the text keeps its meaning but isn't shown all the time.
@@ -63,7 +65,7 @@ Clearpath targets macOS 26 and later, with one look and no fallback for older sy
 
 **Increase Contrast.** Use the system's high-contrast colors and borders, which native controls apply on their own. Custom separators and outlines use `separatorColor`, never a fixed hex. Status still reads from symbol and word with no color at all.
 
-**Reduce Motion.** Glass transitions and morphing come from the system and follow the setting. Clearpath adds no motion of its own.
+**Reduce Motion.** Glass transitions and morphing come from the system and follow the setting. Clearpath's one animation of its own, the shield's path (see [The shield](#the-shield)), is off.
 
 **Checks.** Every interface pull request is checked in light and dark appearance, with **Reduce Transparency** on, with **Increase Contrast** on, and with the **Tinted** Liquid Glass appearance where the system offers it.
 
@@ -73,70 +75,81 @@ Follow the Mac's light or dark appearance and accent preference. The app uses na
 
 ### Typography
 
-Use the system font throughout. Give the protection headline semibold weight at 17 pt and secondary values regular weight. Body, labels and data are 13 pt. Allow long status text to wrap. The web pages use the system font at 17 px, with 28 px bold titles.
+Use the system font throughout. Give the protection headline semibold weight at 17 pt and secondary values regular weight. Under the large shield in setup it is bold at 20 pt. Counts in **Blocked sites** are bold at 22 pt. Body, labels and data are 13 pt; the words under the panel's browser icons and its answer line are 11 pt, or 10 pt with five browsers. Allow long status text to wrap. The web pages use the system font at 17 px, with 28 px bold titles.
 
 ### Spacing and shape
 
-Use the spacing scale in the front matter. Use 8 pt between a symbol and its label, 12 pt between groups and 16 pt side insets. Status and navigation rows are about 32 pt tall. Inset groups have 10 pt corners. Glass buttons and surfaces take the system's shapes: capsule buttons and corners concentric with their window, not fixed radii. The menu-bar panel is the exception: it is its own borderless window, so its glass sets the shape, with 16 pt corners.
+Use the spacing scale in the front matter. Use 8 pt between a symbol and its label, 12 pt between groups and 16 pt side insets. Navigation rows are about 30 pt tall. Inset groups have 12 pt corners and the light gray fill of the groups in Settings, over a solid color in the glass panel, with an outline only under **Increase Contrast**. Glass buttons and surfaces take the system's shapes: capsule buttons and corners concentric with their window, not fixed radii. The menu-bar panel is the exception: it is its own borderless window, so its glass sets the shape, with 16 pt corners.
 
 ## App icon
 
 The Finder icon uses a white shield with a winding blue path on a rounded blue tile. The app bundle uses `app/AppIcon.icns`. The partner pages show the same icon at the top.
 
+## The shield
+
+The large shield leads the panel, the update screen and setup's **Done** step. It is the app icon's shield, drawn by the app: blue with the white winding path when protection is on, orange with **!** when it is incomplete, and gray with **?** while checking. The headline beside or under it always says the same in words, and VoiceOver reads the headline, not the shield. On the update screen the blue shield stands for the app and says nothing about protection.
+
+**Its one animation.** When protection comes on, the path draws itself once, in about a second. Protection usually comes on while the panel is closed, so the path then draws the next time the panel opens. In setup it draws when the shield appears. Under **Reduce Motion** the path is simply there. Nothing else in Clearpath animates by itself.
+
 ## Screens
 
 | Job | Surface |
 |---|---|
-| Check protection, add a site, see pending removals | Menu-bar panel |
+| Check protection, block a site, see pending removals | Menu-bar panel |
 | First-run install, browsers, mixed sites, partners | Setup assistant |
 | Keeping Clearpath running, community list, version, browsers, partners, leaving | Settings window (General, Browsers, Partners) |
-| Add a site | Block a site window |
-| See blocks, check a site, request and follow removals | Blocked sites window |
+| Check a site, see how much is blocked, request and follow removals, block a list or a mixed site | Blocked sites window |
 | Leave Clearpath | Leave Clearpath window, opened from Settings → General |
 | Partners accept invitations and decide requests | Partner service web pages |
 
 ~~~mermaid
 flowchart LR
     Launch["First launch"] --> Setup["Setup assistant"]
-    Panel["Menu-bar panel"] --> Add["Block a site"]
-    Panel --> Sites["Blocked sites"]
-    Panel -->|"Pending removals"| Sites
+    Panel["Menu-bar panel"] --> Sites["Blocked sites"]
     Panel -->|"Partners: opens the Partners tab"| Settings["Settings: General, Browsers, Partners"]
     Panel -->|"Settings, setup finished"| Settings
     Panel -->|"Settings, setup not finished"| Setup
+    Panel -->|"Settings, after a partly failed leave"| Leave
     Settings -->|"General: Leave Clearpath…"| Leave["Leave Clearpath"]
     Settings -->|"Partners: Finish partner setup"| Setup
 ~~~
 
-The setup assistant, Settings, Block a site, Blocked sites and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows. The Settings window can always be reached through the panel's **Partners** row, even before setup is finished, and so can **Leave Clearpath…** in it when Clearpath runs from Applications.
+The setup assistant, Settings, Blocked sites and Leave Clearpath open as their own windows. Cmd-W closes them. Escape does nothing there and makes no sound, as in other Mac settings windows. The Settings window can always be reached through the panel's **Partners** row, even before setup is finished, and so can **Leave Clearpath…** in it when Clearpath runs from Applications.
 
 ## Menu-bar panel
 
 The menu-bar mark is a monochrome path inside a shield when protection is on, and an empty shield with **!** when it isn't (**?** while the first checks run). Give it an accessibility label with the headline.
 
-The panel is a glass surface. It opens with **Clearpath**, then **Protection is on** with a green check when every open supported browser is being checked and the community list has loaded. Otherwise it shows **Protection is incomplete** with an orange warning symbol, or **Checking protection…** at launch. Problems the browser rows don't show appear as secondary text below the headline, for example **Firefox is open, and Clearpath can’t check it.** When the community list hasn't updated for three weeks, the last line says since when and that newer sites on it aren't blocked; the headline doesn't change. When macOS can't say which apps are browsers, the line is **Clearpath can’t tell which browsers are open.** An installed browser that isn't open never changes the headline.
+The panel is a glass surface. The answer comes first: the large shield, the headline and one sentence.
 
-Below the headline, an inset group on a solid background holds one status row each for **Safari**, **Chrome**, **Brave**, **Edge** and **Vivaldi**, then **Pending removals**. A browser row shows **Protected**, **Not open**, **Not installed**, **Checking…** or **Can’t check**. When the browser needs permission it shows an **Allow…** button instead; when the permission is off it shows **Open Settings…**. **Pending removals** shows its count and a chevron, and opens **Blocked sites**.
+- **Protection is on**, when every open supported browser is being checked, the community list has loaded and macOS will reopen Clearpath. The sentence names the browsers being checked, such as **Safari and Edge are being checked.**, or says **No supported browser is open.**
+- **Protection is incomplete** otherwise, with how many things need the user, such as **Two things need you.**
+- **Checking protection…** at launch, with no sentence.
 
-Below a divider, **Block a site** is the panel's one prominent glass button. Navigation rows follow: **Blocked sites**, **Partners**, which opens **Settings → Partners**, and **Settings**. Until setup is finished, **Settings** opens the setup assistant. **Leave Clearpath** isn't in the panel. Once Clearpath is in Applications there is no Quit, since it would only reopen. Before that, a second divider separates **Quit Clearpath**, the last row, with a power symbol and a trailing secondary **⌘Q**. When Clearpath won't reopen if it's quit, that line shows below the headline with **Open Login Items Settings**, or **Keep Clearpath running** when macOS only needs to be asked.
+**One row per problem** follows, each with an orange symbol, one line and its fix when Clearpath has one: **Allow…** for a browser's permission, **Open Settings…** when the permission is off, **Try again** when the community list hasn't loaded, and **Turn on** or **Turn on…** (which opens Login Items) when Clearpath won't reopen if it's quit. **Allow…** is prominent. A problem the user fixes elsewhere has no button, for example **Firefox is open, and Clearpath can’t check it.** and **Clearpath can’t tell which browsers are open.** When the community list hasn't updated for three weeks, a line without a symbol says since when and that newer sites on it aren't blocked; the headline doesn't change.
+
+**Browsers** sit in one group: the icon macOS shows for each installed supported browser, a green check or orange **!** badge, the name and a status word: **Protected**, **Not open**, **Checking…** or **Not checked**. A browser that isn't open is dimmed and never changes the headline. Browsers that aren't installed are left out. One or two browsers stand side by side with their words beside the icon; from three on, the words go below. Clearpath carries no browser logos of its own.
+
+**Blocking a site** happens in place: a field, **Block a site, like example.org**, with a round **+** button. The answer shows under it, such as **example.net is blocked.**, and goes when the panel closes.
+
+Navigation rows follow: **Blocked sites**, with the number of open removal requests such as **1 pending** when there are any, **Partners**, which opens **Settings → Partners**, and **Settings**. Until setup is finished, **Settings** opens the setup assistant. When Leave Clearpath left steps for the user, it opens those steps. **Leave Clearpath** isn't in the panel. Once Clearpath is in Applications there is no Quit, since it would only reopen. Before that, a divider separates **Quit Clearpath**, the last row, with a power symbol and a trailing secondary **⌘Q**.
 
 ```
 ┌────────────────────────────────────┐
-│ Clearpath                          │
-│ ✓ Protection is on                 │
+│ ┌──┐  Protection is on             │
+│ │ S│  Safari and Edge are being    │
+│ └\/┘  checked.                     │
 │ ┌────────────────────────────────┐ │
-│ │ ✓ Safari          Protected    │ │
-│ │ – Chrome          Not open     │ │
-│ │ – Brave           Not installed│ │
-│ │ ✓ Edge            Protected    │ │
-│ │ – Vivaldi         Not open     │ │
-│ │   Pending removals       1   › │ │
+│ │  [S]✓    [C]     [B]     [E]✓  │ │
+│ │ Safari  Chrome  Brave   Edge   │ │
+│ │Protected Not    Not   Protected│ │
+│ │          open   open           │ │
 │ └────────────────────────────────┘ │
-├────────────────────────────────────┤
-│ (       +  Block a site          ) │
-│   Blocked sites                  › │
-│   Partners                       › │
-│   Settings                       › │
+│ ( Block a site, like example.org + )│
+│   ✓ example.net is blocked.        │
+│   Blocked sites       (1 pending) ›│
+│   Partners                        ›│
+│   Settings                        ›│
 └────────────────────────────────────┘
 ```
 
@@ -148,18 +161,18 @@ A blocked tab shows a static page bundled with the app, `app/blocked.html`: **Bl
 
 ## Setup assistant
 
-First run uses a short assistant: one fixed-size window, about 560 pt wide, with no scrolling. The top shows **Set up Clearpath** and the step, such as **Step 2 of 5**, counting only the steps this run shows. At the bottom, **Back** and the step's next action are glass buttons grouped in one glass container, with no bar behind them, so glass never sits on glass. The steps are **Install**, **Browsers**, **Sites**, **Partners** and **Done**. The assistant skips steps that are already done, for example after an update, so it can open straight on **Done**.
+First run uses a short assistant: one fixed-size window, about 560 pt wide, with no scrolling. Its title is **Set up Clearpath**, and dots at the end of the title bar show the step, counting only the steps this run shows. VoiceOver reads them as **Step 2 of 5** and announces each new step. A run with one step has no dots. At the bottom, **Back** and the step's next action are glass buttons grouped in one glass container, with no bar behind them, so glass never sits on glass. The steps are **Install**, **Browsers**, **Sites**, **Partners** and **Done**. The assistant skips steps that are already done, for example after an update, so it can open straight on **Done**.
 
-**Install.** Skipped when Clearpath runs from Applications and macOS keeps it running. Outside Applications it says Clearpath opens at login from there and reopens if it's quit, and that no administrator password is needed, with **Move to Applications**. After the move, Clearpath reopens from Applications and goes to **Browsers**. When an older Clearpath is there, the step says **A newer Clearpath is ready** with both versions, that sites, requests and partners stay, and that partners get one email, with **Update** and **Not now**, which closes the window. When the installed Clearpath is running, this copy also quits; otherwise it keeps running, so the Mac stays protected. When the installed one is newer, it says so, with **Replace it** for going back on purpose. When the user turned reopening off, the step shows **Open Login Items Settings**. The other install states keep their meaning: a copy already in Applications offers **Open Clearpath in Applications**, an item there that isn't Clearpath is named as a different item to move first, and a build that can't be verified is refused with the advice to build a fresh copy.
+**Install.** Skipped when Clearpath runs from Applications and macOS keeps it running. Outside Applications it says Clearpath opens at login from there and reopens if it's quit, and that no administrator password is needed, with **Move to Applications**. After the move, Clearpath reopens from Applications and goes to **Browsers**. When an older Clearpath is there, the window is titled **Update Clearpath** and shows the large shield, **A newer Clearpath is ready**, both versions as **0.2.80 → 0.2.96**, that sites, requests and partners stay, and that partners get one email, with **Update** and **Not now**, which closes the window. When the installed Clearpath is running, this copy also quits; otherwise it keeps running, so the Mac stays protected. When the installed one is newer, it says so, with **Replace it** for going back on purpose. When the user turned reopening off, the step shows **Open Login Items Settings**. The other install states keep their meaning: a copy already in Applications offers **Open Clearpath in Applications**, an item there that isn't Clearpath is named as a different item to move first, and a build that can't be verified is refused with the advice to build a fresh copy.
 
 **Browsers.** Asks the user to open each browser they use and click Allow when macOS asks.
 
-- The same rows as the panel, for Safari, Chrome, Brave, Edge and Vivaldi. A browser that is installed but not open shows **Open** with its name, such as **Open Brave**, which opens it so macOS asks at the right moment. **Allow…** and **Open Settings…** work as in the panel.
+- One status row each for Safari, Chrome, Brave, Edge and Vivaldi. A browser that is installed but not open shows **Open** with its name, such as **Open Brave**, which opens it so macOS asks at the right moment. **Allow…** and **Open Settings…** work as in the panel.
 - **Other browsers on this Mac** comes below the rows. It lists each installed browser Clearpath can't check by name as **Not checked** ([#123](https://github.com/GloBoiVic/clearpath/issues/123)), from `LaunchServices.uncheckedInstalled()`. With none, it says so. When macOS can't say which browsers are installed, it says Clearpath couldn't check, never that there are none. Being listed here doesn't change the shield.
 - **What Clearpath checks ⓘ** holds the reference text: which browsers Clearpath checks, that a blocked site can show for a moment first, that private windows and Brave's Tor windows are checked too, that Firefox, Arc, Opera and other browsers aren't checked and make protection incomplete while open, and that addresses are never saved or sent.
 - **Continue** always works. **Done** says honestly what isn't protected yet.
 
-**Sites.** Optional. It offers the same one-click blocks as **Block a site**: Reddit, X and Tumblr under **Mixed sites**, Brave Search and Startpage under **Other search engines**, each showing the domain it covers and **Added** once saved. It carries Block a site's note that removing a block later takes seven days or a partner's approval. The bar offers **Skip** until a site is added, then **Continue**.
+**Sites.** Optional. It offers the same one-click blocks as **Blocked sites**: Reddit, X and Tumblr under **Mixed sites**, Brave Search and Startpage under **Other search engines**, each showing the domain it covers and **Added** once saved. It says that removing a block later takes seven days or a partner's approval. The bar offers **Skip** until a site is added, then **Continue**.
 
 **Partners.** First one choice, then one short screen.
 
@@ -180,11 +193,14 @@ First run uses a short assistant: one fixed-size window, about 560 pt wide, with
 
 The path is the same before and after pairing, so "not now" is always possible. Setup can't finish with no invited or accepted partner unless the user checked the box in 3c.
 
-**Done.** Says what's true now, never more than the shield.
+**Done.** Says what's true now, never more than the panel. The large shield stands above a centered headline.
 
 ```
-  ! Protection is incomplete
-    Chrome needs permission.               [ Allow… ]
+                      [ shield ! ]
+               Protection is incomplete
+                  One thing needs you.
+
+  ! Chrome needs your permission.          [ Allow… ]
 
   ✓ Opens at login, and reopens if it’s quit
   ✓ Community blocklist loaded
@@ -195,8 +211,9 @@ The path is the same before and after pairing, so "not now" is always possible. 
                               [ Back ]  [ Finish setup ]
 ```
 
-- The headline is the panel's: **Protection is on**, **Protection is incomplete** or **Checking protection…**, with the panel's problem lines and their fix buttons.
-- A checklist of what is set: keeping Clearpath running, the community list, and the partner state (an invitation sent, a partner accepted, or continuing without a partner). A line that isn't true shows its fix instead of a check: a Clearpath that won't reopen shows **Keep Clearpath running** or **Open Login Items Settings**. When the community list hasn't loaded, its line says so and that only the sites the user adds are blocked until it does, with **Try again**; it says loading only while a download is running. An invitation counts as sent only once the service has sent its email: while the service's email isn't going out, the line says the invitation is waiting, and the **Partner email isn’t going out** lines show above the checklist.
+- The shield and headline are the panel's. When protection is on, the line under it is **Find Clearpath any time at the shield in your menu bar.** Otherwise it is the panel's sentence, and the panel's problem rows follow with their fix buttons, except the two the checklist already shows.
+- When the problems don't fit, the header becomes the panel's smaller one, and only when that isn't enough does the content scroll. **Back** and **Finish setup** always stay in place.
+- A checklist of what is set: keeping Clearpath running, the community list, and the partner state (an invitation sent, a partner accepted, or continuing without a partner). A line that isn't true shows its fix instead of a check: a Clearpath that won't reopen shows **Turn on** or **Turn on…**. When the community list hasn't loaded, its line says so and that only the sites the user adds are blocked until it does, with **Try again**; it says loading only while a download is running. An invitation counts as sent only once the service has sent its email: while the service's email isn't going out, the line says the invitation is waiting, and the **Partner email isn’t going out** lines show above the checklist.
 - One line on what removing a block now takes: seven days before pairing, and once paired, partner approval or seven days with no answer.
 - **Finish setup** is the prominent button. It ends the assistant and, once paired, records setup on the partner service.
 
@@ -208,58 +225,57 @@ A standard Mac settings window with **General**, **Browsers** and **Partners** t
 ┌ Settings ─────────────────────────────────────────────────┐
 │        [ General ]   [ Browsers ]   [ Partners ]          │
 ├───────────────────────────────────────────────────────────┤
-│  Keep Clearpath running                          On       │
+│  Keep Clearpath running                        ✓ On       │
 │  Opens at login, and reopens if it’s quit.                │
-│  Community blocklist            Updated 2 Dec 2026   ⓘ    │
+│  Community blocklist                       ✓ Loaded  ⓘ    │
+│  Updated today                                            │
 │  Version                                    0.2.152       │
 │                                                           │
-│                                   [ Leave Clearpath… ]    │
+│  Leave Clearpath                     [ Leave Clearpath… ] │
+│  Removes the app and everything it added.                 │
 └───────────────────────────────────────────────────────────┘
 ```
 
 - **General.**
-  - **Keep Clearpath running**, with *Opens at login, and reopens if it’s quit.*, shows **On**, or the button **Keep Clearpath running**, or **Open Login Items Settings** when it was turned off there.
-  - **Community blocklist** is one status line with when it last updated. Its version is behind **ⓘ**. When it hasn't loaded, the line says only the user's sites are blocked until it does. **Try again** appears when it hasn't loaded or the last update failed. When the list grew a lot, the line under it says Clearpath is checking it for a few days before using it.
+  - **Keep Clearpath running**, with *Opens at login, and reopens if it’s quit.*, shows **✓ On**, or the button **Turn on**, or **Turn on…**, which opens Login Items, when it was turned off there.
+  - **Community blocklist** shows **✓ Loaded** with when it last updated under it: *Updated today*, *yesterday* or the date. Its version is behind **ⓘ**. It follows the shield: when the list hasn't loaded, it shows **Not loaded** and that only the user's sites are blocked until it does. When the block list can't be read, it says that blocking may be out of date or off instead. **Try again** appears when it hasn't loaded or the last update failed. When the list grew a lot, the line under it says Clearpath is checking it for a few days before using it.
   - **Version** shows Clearpath's version.
-  - **Leave Clearpath…** is at the bottom, when running from Applications. It opens the Leave Clearpath window.
+  - **Leave Clearpath**, with *Removes the app and everything it added.* and the button **Leave Clearpath…**, is a group of its own at the bottom, when running from Applications. The button opens the Leave Clearpath window.
 - **Browsers.** The same rows, **Other browsers on this Mac** and **ⓘ** as the assistant's **Browsers** step.
 - **Partners.** See [Partner screens](#partner-screens).
-
-## Block a site
-
-**Block a site** opens a grouped form with a domain field and one-click shortcuts. Reddit, X and Tumblr appear under **Mixed sites**. Brave Search and Startpage appear under **Other search engines**. Each shortcut shows the domain it covers. Show the result of the addition under the field and mark saved shortcuts as **Added**. The footer adds one line: *Removing a block later takes 7 days or a partner's approval.*
 
 ## Blocked sites
 
 ```
 ┌ Blocked sites ────────────────────────────────────────────┐
+│ ( example.org                                    [Check] )│
+│  ✓ example.org is blocked             [ Request removal… ]│
+│    It’s one of your sites.                                │
+│ ┌ 12 ───────────────────┐ ┌ 82,413 ─────────────────────┐ │
+│ │ Your sites            │ │ Adult list · updated today  │ │
+│ └───────────────────────┘ └─────────────────────────────┘ │
 │  Removal requests                                         │
-│   example.org     Your site · Waiting for a partner       │
+│   example.net     Your site · Waiting for a partner       │
 │   ▸ History (3)                                           │
-│                                                           │
-│  Your sites                                               │
-│   12 sites                                                │
-│                                                           │
-│  Adult list                                               │
-│   82,413 sites · updated 2 Dec 2026                       │
-│                                                           │
-│  Check a site                                             │
-│   Site  [ adult-site.test                    ]            │
-│   adult-site.test is on the adult list.                   │
-│                                    [ Request removal… ]   │
+│  Block more sites                                         │
+│   [ Paste a list, one site per line            ] [Block]  │
+│   Reddit  reddit.com                             [Block]  │
+│   …                                                       │
 └───────────────────────────────────────────────────────────┘
 ```
 
+The window scrolls. From the top:
+
+- **Check a site** covers both lists with one field. It answers in two lines: whether the domain is blocked, then why, naming the rule that covers it when that is a parent domain: one of your sites, on the adult list, or an exception to it. When another rule would still block it, the answer says so and offers no removal: one of your sites that is also on the adult list *stays blocked*, because a site you blocked yourself is never given an exception to the adult list, and one covered by a broader site of yours says to *Remove that first.* For a blocked site it offers **Request removal…** for that one rule only, and only when removing it would unblock the site, or **Requested** when that rule already has an open request; the confirmation names the rule. A pasted address is checked by its host. Changing the text clears the answer.
+- **Two counts** as tiles: **Your sites**, and **Adult list** with when it updated. Neither is ever listed site by site. Exceptions to the adult list show as a short list below, only when there are any.
 - **Removal requests** lists open requests with their status in the row. Finished ones (removed, denied, cancelled or closed) move under **History**.
-- **Your sites** shows the user's own blocks as a count, such as **12 sites**, or **No sites added yet.**, never site by site.
-- **Adult list** shows the community list as a count with when it updated, never domain by domain. Exceptions to the adult list show as a short list only when there are any.
-- **Check a site** covers both lists with one field. It answers whether one domain is one of your sites, is on the adult list, is an exception or isn't blocked, naming the rule that blocks it when that is a parent domain. When another rule would still block it, the answer says so and offers no removal: one of your sites that is also on the adult list *stays blocked*, because a site you blocked yourself is never given an exception to the adult list, and one covered by a broader site of yours says to *Remove that first.* For a blocked site it offers **Request removal…** for that one rule only, and only when removing it would unblock the site, or **Requested** when that rule already has an open request; the confirmation names the rule. A pasted address is checked by its host.
+- **Block more sites** takes a pasted list, one site per line, with the result under the field. Below it are the one-click blocks: Reddit, X and Tumblr under **Mixed sites**, Brave Search and Startpage under **Other search engines**, each showing the domain it covers and **Added** once saved. One line says that a block covers the domain and its subdomains and that *Removing a block later takes 7 days or a partner’s approval.* A single site is quicker to block in the panel.
 
 **Request removal…** opens a confirmation, **Request removal of** the site, that says what happens next before anything is sent: once paired, *Your partners are emailed the site's name and decide. With no answer, it's unblocked after 7 days.*; paired with no accepted partner, that nobody is emailed and it's unblocked after 7 days; before pairing, *It's unblocked in 7 days.* **Request removal…** reads partner status again before the confirmation opens, showing a small progress indicator in its place meanwhile; when the status can't be read, the line says partners are emailed if there are any. It has **Cancel** and **Request removal**. When Clearpath can't reach the service, the result says Clearpath will send the request when it can.
 
 **Request statuses.** Before pairing, a pending request shows **Applies** with the date and time its seven days end. Once paired, it shows **Waiting for a partner**, or **Waiting to reach the partner service** until the service has it; a denied one shows **Denied, still blocked**, and a request cancelled by pairing shows **Cancelled when you paired**. An applied one shows **Removed**. When the service says it doesn't have the request, it shows **The partner service doesn’t have this request**, and when the service has its id for another site, **The partner service has this request for another site**. Those two show a **Close request** button at the end of the row; a closed one shows **Closed, still blocked**, and the line under that row says **Closed the request for** the site, **It stays blocked, and you can request removal again.** If the request can no longer be closed, it says **This request can’t be closed.**
 
-The panel's **Pending removals** count reflects requests that haven't applied, been denied, been cancelled or been closed. Refresh the rules when the window opens or comes to the front, and after a successful change.
+The panel's pending count reflects requests that haven't applied, been denied, been cancelled or been closed. Refresh the rules when the window opens or comes to the front, and after a successful change.
 
 ## Leave Clearpath
 
@@ -387,7 +403,11 @@ Who decided and when is recorded in the pull requests with the [`decision` label
 | **Leave Clearpath** moves from the panel to Settings → General, retitled, with the countdown in the button | Rare and irreversible, so out of the daily panel, with its friction unchanged |
 | **Blocked sites** shows your sites and the adult list as counts with one **Check a site**, finished requests under History, and **Request removal…** confirms first | Doesn't show a directory of tempting sites, the user's own included, to the person avoiding them, and says what happens next before an irreversible request |
 | **Check a site** offers a removal only when it would unblock the site; one of your sites that is also on the adult list stays blocked | Never promises an unblock that won't happen, and never adds an exception to the community list for a site the user blocked themselves |
-| **Pending removals** opens Blocked sites; Block a site notes that removal takes time | The count leads to its detail, and a mistaken block isn't a surprise |
+| **Blocked sites** carries the pending count and opens its detail; the places with one-click blocks note that removal takes time | The count leads to its detail, and a mistaken block isn't a surprise |
+| The panel leads with a large shield, one sentence and a fix per problem, and blocks a site in place; the Block a site window is gone | The answer and the most common task take no reading and no extra window |
+| Installed browsers show with the icon macOS has for them; browsers that aren't installed are left out | Recognized at a glance, without carrying other companies' logos |
+| The shield's path draws itself once when protection comes on, never under Reduce Motion | One moment of reassurance, with no motion the user has to put up with |
+| **Check a site** leads **Blocked sites**, the counts are tiles, and one-click blocks and pasted lists are at the bottom | Checking a site is what people open the window for |
 | Partner web pages share a stylesheet, start with the app icon, keep **Deny** and **Approve** apart, say the answer is final and say what happens next | A partner's answer is final, so a phone tap must be deliberate and its result clear |
 | Partner emails send plain text and an HTML version styled like the partner pages on the mail app's own background: the icon, carried inside the email, above the subject as the title with no repeated name, and one accent button labelled with the page it opens; the text doesn't repeat the subject, and **Review invitation** labels the invitation's button | A partner recognises Clearpath from the email to the page, plain-text readers lose nothing, and opening an email tells nobody anything |
 | Pairing fields, the unavailable state and the panel's **Partners** row, as written above and in `clearpath/partner-copy.json` | Pairs once without showing the owner key, and says plainly when the service can't be used instead of showing empty sections |

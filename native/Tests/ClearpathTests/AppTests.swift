@@ -1,6 +1,7 @@
 import CoreGraphics
 @testable import ClearpathCore
 import Foundation
+import SwiftUI
 import ClearpathBrowser
 import XCTest
 @testable import Clearpath
@@ -161,10 +162,45 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(rules.check("not a domain"), .invalid)
     }
 
-    func testYourSitesIsACountNeverAList() {
-        XCTAssertEqual(SiteRules.yourSitesSummary(0), "No sites added yet.")
-        XCTAssertEqual(SiteRules.yourSitesSummary(1), "1 site")
-        XCTAssertEqual(SiteRules.yourSitesSummary(1_234), "\(1_234.formatted()) sites")
+    func testTheAdultListsTileSaysWhenItLastUpdated() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 0, minute: 30)))
+        XCTAssertEqual(SiteRules.adultListLabel(updated: nil, now: now), "Adult list")
+        XCTAssertEqual(SiteRules.adultListLabel(updated: now.addingTimeInterval(-60), now: now), "Adult list · updated today")
+        // An hour ago can be yesterday: the day counts, not the hours.
+        XCTAssertEqual(updateDay(now.addingTimeInterval(-60 * 60), now: now), "yesterday")
+        let earlier = now.addingTimeInterval(-19 * 24 * 60 * 60)
+        XCTAssertEqual(updateDay(earlier, now: now), earlier.formatted(date: .abbreviated, time: .omitted))
+        // A date in the future comes from a clock that was wrong, so it isn't called today.
+        let later = now.addingTimeInterval(3 * 24 * 60 * 60)
+        XCTAssertEqual(updateDay(later, now: now), later.formatted(date: .abbreviated, time: .omitted))
+    }
+
+    @MainActor
+    func testBlockingASiteSaysWhatIsBlockedAndWhatIsNot() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = SiteBlockModel(store: RuleStore(directory: folder))
+        func add(_ text: String) async -> SiteBlockModel.AddResult? {
+            let saved = await model.add(text)
+            XCTAssertEqual(saved, model.addResult?.saved, text)
+            return model.addResult
+        }
+        var result = await add("example.net")
+        XCTAssertEqual(result, .init(text: "example.net is blocked.", saved: true))
+        result = await add("example.org\nexample.com")
+        XCTAssertEqual(result, .init(text: "2 sites are blocked.", saved: true))
+        // One bad line keeps the field's text and never shows as done.
+        result = await add("a.example\nnot_a_domain")
+        XCTAssertEqual(result, .init(text: "a.example is blocked. not_a_domain isn’t a domain, so it isn’t blocked.", saved: false))
+        result = await add("two_words here_too")
+        XCTAssertEqual(result, .init(text: "Not blocked, because these aren’t domains: two_words, here_too.", saved: false))
+        result = await add("# a comment")
+        XCTAssertEqual(result, .init(text: "Enter a domain such as example.com.", saved: false))
+        model.clearAddResult()
+        XCTAssertNil(model.addResult)
+        XCTAssertEqual(model.rules?.custom, ["a.example", "example.com", "example.net", "example.org"])
     }
 
     func testCheckASiteOffersRemovalOfTheRuleThatBlocksIt() throws {
@@ -218,12 +254,16 @@ final class BlockedSitesTests: XCTestCase {
         XCTAssertEqual(rules.check("allowed.test").removal, RemovalTarget(domain: "allowed.test", rule: .custom))
         XCTAssertEqual(rules.check("example.org").removal, RemovalTarget(domain: "example.org", rule: .custom))
 
-        XCTAssertEqual(rules.check("adult-site.test").message,
-                       "adult-site.test is one of your sites. It’s also on the adult list, so it stays blocked.")
-        XCTAssertEqual(rules.check("a.sub.video.test").message,
-                       "a.sub.video.test is blocked by sub.video.test, one of your sites. It’s also blocked by video.test on the adult list, so it stays blocked.")
-        XCTAssertEqual(rules.check("news.example.org").message,
-                       "news.example.org is one of your sites. It’s also blocked by example.org, another of your sites. Remove that first.")
+        for site in ["adult-site.test", "a.sub.video.test", "news.example.org"] {
+            XCTAssertEqual(rules.check(site).title, "\(site) is blocked")
+            XCTAssertEqual(rules.check(site).blocked, true)
+        }
+        XCTAssertEqual(rules.check("adult-site.test").detail,
+                       "It’s one of your sites. It’s also on the adult list, so it stays blocked.")
+        XCTAssertEqual(rules.check("a.sub.video.test").detail,
+                       "It’s covered by sub.video.test, one of your sites. It’s also covered by video.test on the adult list, so it stays blocked.")
+        XCTAssertEqual(rules.check("news.example.org").detail,
+                       "It’s one of your sites. It’s also covered by example.org, another of your sites. Remove that first.")
     }
 
     func testNoRemovalPointsOnlyAtARuleThatCanBeRemoved() throws {
@@ -234,21 +274,29 @@ final class BlockedSitesTests: XCTestCase {
         """#.utf8)))
         XCTAssertEqual(rules.check("news.example.org"),
                        .custom("news.example.org", rule: "news.example.org", still: .adult("example.org")))
-        XCTAssertEqual(rules.check("news.example.org").message,
-                       "news.example.org is one of your sites. It’s also blocked by example.org on the adult list, so it stays blocked.")
+        XCTAssertEqual(rules.check("news.example.org").detail,
+                       "It’s one of your sites. It’s also covered by example.org on the adult list, so it stays blocked.")
         XCTAssertNil(rules.check("example.org").removal)
         // Your rule and the adult rule are the same domain, so the rule isn't named twice.
-        XCTAssertEqual(rules.check("a.example.org").message,
-                       "a.example.org is blocked by example.org, one of your sites. It’s also on the adult list, so it stays blocked.")
+        XCTAssertEqual(rules.check("a.example.org").detail,
+                       "It’s covered by example.org, one of your sites. It’s also on the adult list, so it stays blocked.")
     }
 
     func testCheckASiteSaysWhichRuleBlocksIt() {
-        XCTAssertEqual(SiteCheck.adult("adult-site.test", rule: "adult-site.test").message,
-                       "adult-site.test is on the adult list.")
-        XCTAssertEqual(SiteCheck.adult("a.video.test", rule: "video.test").message,
-                       "a.video.test is blocked by video.test on the adult list.")
-        XCTAssertEqual(SiteCheck.custom("example.org", rule: "example.org").message, "example.org is one of your sites.")
-        XCTAssertEqual(SiteCheck.notBlocked("example.com").message, "example.com isn’t blocked.")
+        let answers: [(SiteCheck, blocked: Bool?, title: String, detail: String?)] = [
+            (.adult("adult-site.test", rule: "adult-site.test"), true, "adult-site.test is blocked", "It’s on the adult list."),
+            (.adult("a.video.test", rule: "video.test"), true, "a.video.test is blocked", "It’s covered by video.test on the adult list."),
+            (.custom("example.org", rule: "example.org"), true, "example.org is blocked", "It’s one of your sites."),
+            (.excepted("ok.test", rule: "ok.test"), false, "ok.test isn’t blocked", "It’s an exception to the adult list."),
+            (.excepted("a.ok.test", rule: "ok.test"), false, "a.ok.test isn’t blocked", "It’s covered by ok.test, an exception to the adult list."),
+            (.notBlocked("example.com"), false, "example.com isn’t blocked", nil),
+            (.invalid, nil, "Enter a domain such as example.com.", nil),
+        ]
+        for (answer, blocked, title, detail) in answers {
+            XCTAssertEqual(answer.blocked, blocked, title)
+            XCTAssertEqual(answer.title, title)
+            XCTAssertEqual(answer.detail, detail, title)
+        }
     }
 
     func testTheConfirmationSaysWhatHappensNext() {
@@ -358,8 +406,10 @@ final class SetupFlowTests: XCTestCase {
     func testTheStepCountMovesWithBackAndContinue() {
         let flow = SetupFlow(steps: [.browsers, .sites, .done])
         XCTAssertFalse(flow.canGoBack)
+        XCTAssertEqual(flow.progress, "Step 1 of 3")
         flow.next(); flow.next(); flow.next()
         XCTAssertEqual(flow.step, .done)
+        XCTAssertEqual(flow.progress, "Step 3 of 3")
         flow.back()
         XCTAssertEqual(flow.step, .sites)
         XCTAssertEqual(SetupFlow(steps: []).steps, [.done])
@@ -444,6 +494,17 @@ final class SetupFinishTests: XCTestCase {
         XCTAssertFalse(DoneLines.listLoaded(statusPresent: true, report: ProtectionReport(problems: [.blockListUnreadable])))
     }
 
+    func testSettingsNeverSaysYourSitesAreBlockedWhenTheListCantBeRead() {
+        let list = CommunityListStatus(lastSuccess: Date(), sourceVersion: "2026.1221.1200.00")
+        for status in [list, nil] {
+            XCTAssertEqual(GeneralSettings.listSummary(status, report: ProtectionReport(problems: [.blockListUnreadable])),
+                           "Clearpath can’t read your block list, so blocking may be out of date or off.")
+            XCTAssertEqual(GeneralSettings.listSummary(status, report: ProtectionReport(problems: [.communityListMissing])),
+                           "Only the sites you add are blocked until it loads.")
+        }
+        XCTAssertEqual(GeneralSettings.listSummary(list, report: ProtectionReport(problems: [])), "Updated today")
+    }
+
     func testUnknownBrowserStatusNeverSkipsTheBrowsersStep() {
         XCTAssertTrue(SetupFlow.browsersNeedAttention([nil, nil]))
         XCTAssertTrue(SetupFlow.browsersNeedAttention([.protected, .checking]))
@@ -452,3 +513,116 @@ final class SetupFinishTests: XCTestCase {
         XCTAssertFalse(SetupFlow.browsersNeedAttention([.protected, .notRunning, .notInstalled]))
     }
 }
+
+final class PanelWordingTests: XCTestCase {
+    private let safari = Browser.supported[0], chrome = Browser.supported[1], edge = Browser.supported[3]
+
+    func testTheSentenceNamesTheBrowsersBeingChecked() {
+        let on = ProtectionReport(problems: [])
+        XCTAssertEqual(PanelSummary.sentence(on, browsers: [safari: .protected, edge: .protected, chrome: .notRunning]),
+                       "Safari and Edge are being checked.")
+        XCTAssertEqual(PanelSummary.sentence(on, browsers: [safari: .protected]), "Safari is being checked.")
+        XCTAssertEqual(PanelSummary.sentence(on, browsers: [safari: .notRunning]), "No supported browser is open.")
+    }
+
+    func testTheSentenceCountsWhatNeedsTheUser() {
+        func sentence(_ problems: [ProtectionReport.Problem]) -> String? {
+            PanelSummary.sentence(ProtectionReport(problems: problems), browsers: [:])
+        }
+        XCTAssertNil(sentence([.checking(safari)]))
+        XCTAssertEqual(sentence([.needsPermission(chrome)]), "One thing needs you.")
+        // A browser still being checked isn't something the user can fix.
+        XCTAssertEqual(sentence([.needsPermission(chrome), .notKeptRunning, .checking(safari)]), "Two things need you.")
+        XCTAssertEqual(sentence((1...12).map { .unsupported("Browser \($0)") }), "12 things need you.")
+    }
+
+    func testOnlyACheckedBrowserSaysProtected() {
+        XCTAssertEqual(PanelSummary.word(.protected), "Protected")
+        let others: [(BrowserStatus?, String)] = [
+            (.notRunning, "Not open"), (.notInstalled, "Not installed"), (.checking, "Checking…"), (nil, "Checking…"),
+            (.needsPermission, "Not checked"), (.denied, "Not checked"), (.failing("it stopped answering"), "Not checked"),
+        ]
+        for (status, word) in others { XCTAssertEqual(PanelSummary.word(status), word) }
+    }
+
+    func testTheShieldFollowsTheHeadline() {
+        XCTAssertEqual(ShieldMark.Mark(ProtectionReport(problems: [])), .on)
+        XCTAssertEqual(ShieldMark.Mark(ProtectionReport(problems: [.checking(safari)])), .checking)
+        XCTAssertEqual(ShieldMark.Mark(ProtectionReport(problems: [.checking(safari), .notKeptRunning])), .attention)
+    }
+
+    func testSettingsOpensTheStepsLeftAfterAPartlyFailedLeave() {
+        // Leaving deletes the preferences that say setup is finished, so the steps left come first.
+        XCTAssertEqual(SettingsDestination(stepsLeft: true, installed: true, setUp: false), .leaving)
+        XCTAssertEqual(SettingsDestination(stepsLeft: true, installed: false, setUp: false), .leaving)
+        XCTAssertEqual(SettingsDestination(stepsLeft: false, installed: true, setUp: true), .settings)
+        XCTAssertEqual(SettingsDestination(stepsLeft: false, installed: true, setUp: false), .setup)
+        XCTAssertEqual(SettingsDestination(stepsLeft: false, installed: false, setUp: true), .setup)
+    }
+}
+
+#if DEBUG
+@MainActor
+final class PanelKeysTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// The panel, never shown, with its field being edited.
+    private func editing(_ model: SiteBlockModel) throws -> (panel: MenuBarPanel, hosting: NSView) {
+        let panel = MenuBarPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 500),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        let hosting = NSHostingView(rootView: Panel(
+            protection: ProtectionModel(showing: ProtectionReport(problems: []), browsers: [:], communityList: nil),
+            siteBlocks: model, visibility: PanelVisibility(), openBlockedSites: {}, openPartners: {}, openSettings: {}, quit: nil))
+        panel.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        XCTAssertTrue(panel.makeFirstResponder(try XCTUnwrap(field(hosting))))
+        XCTAssertTrue(panel.firstResponder is NSTextView, "the field is being edited")
+        return (panel, hosting)
+    }
+
+    private func field(_ view: NSView) -> NSTextField? {
+        (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view.subviews.lazy.compactMap(field).first
+    }
+
+    private func press(_ character: String, _ code: UInt16, in panel: NSPanel) throws {
+        panel.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+            characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)))
+    }
+
+    func testEscapeClosesThePanelWhileTypingASite() throws {
+        let (panel, _) = try editing(SiteBlockModel(store: nil))
+        var closed = false
+        panel.onClose = { closed = true }
+        try press("\u{1b}", 53, in: panel)
+        XCTAssertTrue(closed)
+    }
+
+    func testTheFieldEmptiesOnceTheSiteIsBlockedAndKeepsWhatIsNotASite() async throws {
+        let model = SiteBlockModel(store: RuleStore(directory: folder))
+        let (panel, hosting) = try editing(model)
+        for (text, left) in [("notasite", "notasite"), ("example.net", ""), ("example.com", "")] {
+            let editor = try XCTUnwrap(panel.firstResponder as? NSTextView, "the field stays ready for the next site")
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: editor.selectedRange())
+            try press("\r", 36, in: panel)
+            for _ in 0..<100 where model.addResult?.text.contains(text) != true || model.busy {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await Task.sleep(for: .milliseconds(200))
+            hosting.layoutSubtreeIfNeeded()
+            XCTAssertEqual(field(hosting)?.stringValue, left, text)
+        }
+        XCTAssertEqual(model.rules?.custom, ["example.com", "example.net"])
+    }
+}
+#endif

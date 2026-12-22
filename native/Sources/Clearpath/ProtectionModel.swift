@@ -32,6 +32,18 @@ final class ProtectionModel: ObservableObject {
         store = try? RuleStore(directory: RuleStore.userDirectory())
     }
 
+    #if DEBUG
+    /// A model that shows a fixed state and checks nothing, for the screenshots in `ScreenshotTests`.
+    init(showing report: ProtectionReport, browsers: [Browser: BrowserStatus], communityList: CommunityListStatus?,
+         listError: String? = nil) {
+        store = nil
+        self.report = report
+        self.browsers = browsers
+        self.communityList = communityList
+        self.listError = listError
+    }
+    #endif
+
     func start() {
         if let blockPage {
             let monitor = BrowserMonitor(decision: TabDecision(policy: .empty, blockPage: blockPage))

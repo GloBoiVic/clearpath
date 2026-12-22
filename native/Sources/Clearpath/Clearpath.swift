@@ -2,10 +2,17 @@ import AppKit
 import ClearpathBrowser
 import SwiftUI
 
+/// Whether the panel is open. Its view lives on while the panel is closed.
+@MainActor
+final class PanelVisibility: ObservableObject {
+    @Published var isOpen = false
+}
+
+/// The menu-bar panel: is it working, what needs the user, block a site, then the other windows.
 struct Panel: View {
     @ObservedObject var protection: ProtectionModel
     @ObservedObject var siteBlocks: SiteBlockModel
-    let openBlockSite: () -> Void
+    @ObservedObject var visibility: PanelVisibility
     let openBlockedSites: () -> Void
     let openPartners: () -> Void
     let openSettings: () -> Void
@@ -14,36 +21,30 @@ struct Panel: View {
     let quit: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Clearpath").font(.headline)
-            HStack(spacing: 8) {
-                Image(systemName: protection.report.isOn ? "checkmark.shield" : "exclamationmark.shield")
-                    .foregroundStyle(protection.report.isOn ? Color.green : Color.orange)
-                Text(protection.report.headline)
-            }
-            .font(.system(size: 17, weight: .semibold))
-            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
-                Text(note).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            // Outside Applications the fix is moving there, which Settings offers.
-            if protection.report.problems.contains(.notKeptRunning), quit == nil { KeepRunningButton() }
-            // Status rows are content: an inset group on a solid background inside the glass panel.
-            RowGroup {
-                ForEach(Browser.supported, id: \.bundleIdentifier) { browser in
-                    BrowserRow(browser: browser, status: protection.browsers[browser], protection: protection)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                ShieldMark(mark: .init(protection.report), visible: visibility.isOpen)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(protection.report.headline).font(.system(size: 17, weight: .semibold))
+                    if let sentence = PanelSummary.sentence(protection.report, browsers: protection.browsers) {
+                        Text(sentence).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                destination("Pending removals", icon: "tray", value: siteBlocks.pendingCount.map(String.init) ?? "Unavailable",
-                            action: openBlockedSites)
             }
-            Divider()
-            Button(action: openBlockSite) {
-                Label("Block a site", systemImage: "plus").frame(maxWidth: .infinity)
+            .accessibilityElement(children: .combine)
+            .padding(.bottom, 2)
+            ForEach(Array(protection.report.problems.enumerated()), id: \.offset) { _, problem in
+                ProblemRow(problem: problem, protection: protection, installed: quit == nil)
             }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            destination("Blocked sites", icon: "globe", action: openBlockedSites)
-            destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)
-            destination("Settings", icon: "gearshape", action: openSettings)
+            if let staleList { Text(staleList).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            // Status is content: a group on a solid background inside the glass panel.
+            RowGroup { BrowserStrip(browsers: protection.browsers) }
+            QuickBlock(model: siteBlocks)
+            VStack(spacing: 0) {
+                destination("Blocked sites", icon: "globe", pending: siteBlocks.pendingCount, action: openBlockedSites)
+                destination(PartnerCopy.bundled?[.partners] ?? "Partners", icon: "person.2", action: openPartners)
+                destination("Settings", icon: "gearshape", action: openSettings)
+            }
             if let quit {
                 Divider()
                 Button(action: quit) {
@@ -58,36 +59,36 @@ struct Panel: View {
         }
         .padding(16)
         .frame(width: 320)
+        .environment(\.onGlass, true)
     }
 
-    /// Problems the browser rows don't already show, and an old community list. That one still
-    /// blocks everything on it, so it doesn't make protection incomplete.
-    private var notes: [String] {
-        let problems = protection.report.problems.compactMap { problem in
-            switch problem {
-            case .checking, .needsPermission, .denied: return nil as String?
-            default: return problem.message
-            }
-        }
-        guard let list = protection.communityList, list.isStale(at: .now) else { return problems }
+    /// An old community list still blocks everything on it, so it doesn't make protection incomplete.
+    private var staleList: String? {
+        guard let list = protection.communityList, list.isStale(at: .now) else { return nil }
         // A date in the future comes from a clock that was wrong, so it isn't shown.
         let since = list.lastSuccess > .now ? "recently"
             : "since \(list.lastSuccess.formatted(date: .abbreviated, time: .omitted))"
-        return problems + ["The community blocklist hasn’t updated \(since). Newer sites on it aren’t blocked."]
+        return "The community blocklist hasn’t updated \(since). Newer sites on it aren’t blocked."
     }
 
-    /// A row that opens a window, with an optional trailing value before its chevron.
-    private func destination(_ title: String, icon: String, value: String? = nil,
-                             action: @escaping () -> Void) -> some View {
+    /// A row that opens a window, with the number of pending removals when there are any.
+    private func destination(_ title: String, icon: String, pending: Int? = 0, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon).frame(width: 18).foregroundStyle(.secondary)
                 Text(title)
                 Spacer()
-                if let value { Text(value).foregroundStyle(.secondary) }
+                if pending != 0 {
+                    Text(pending.map { "\($0) pending" } ?? "Unavailable")
+                        .font(.system(size: 12))
+                        .padding(.horizontal, 8).padding(.vertical, 1)
+                        .background(.quaternary, in: Capsule())
+                }
                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
-            }.contentShape(Rectangle())
+            }
+            .frame(height: 30)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

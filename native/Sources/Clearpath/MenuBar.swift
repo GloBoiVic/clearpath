@@ -1,6 +1,7 @@
 import AppKit
 import ClearpathBrowser
 import ClearpathCore
+import Combine
 import SwiftUI
 
 /// A borderless panel that closes on Escape or Cmd-W and can take keyboard focus.
@@ -40,6 +41,19 @@ final class SettingsWindow: NSWindow {
     }
 }
 
+/// Where the panel's Settings row goes.
+enum SettingsDestination: Equatable {
+    /// Leave Clearpath put the app in the Trash but left steps for the user, so nothing else is of use.
+    case leaving
+    case settings
+    /// Until setup is finished in Applications, the setup assistant is what comes next.
+    case setup
+
+    init(stepsLeft: Bool, installed: Bool, setUp: Bool) {
+        self = stepsLeft ? .leaving : installed && setUp ? .settings : .setup
+    }
+}
+
 /// Owns the shield in the menu bar, the panel it opens and the app's windows.
 /// AppKit replaces SwiftUI's MenuBarExtra, which always drops its panel straight below the icon.
 @MainActor
@@ -54,6 +68,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var statusItem: NSStatusItem!
     private var panel: MenuBarPanel!
     private var hosting: NSHostingView<Panel>!
+    private let panelVisibility = PanelVisibility()
+    private var siteBlockChanges: AnyCancellable?
     private var windows: [String: NSWindow] = [:]
     private var settings: SettingsWindowController?
     /// Whether protection was complete when it last changed, for the thread that handles the end signal.
@@ -114,14 +130,19 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         hosting = NSHostingView(rootView: Panel(
             protection: protection,
             siteBlocks: siteBlocks,
-            openBlockSite: { [unowned self] in show("block-site", "Block a site", BlockSiteView(model: siteBlocks)) },
-            openBlockedSites: { [unowned self] in show("blocked-sites", BlockedSitesView.title, BlockedSitesView(model: siteBlocks, partners: partners)) },
+            visibility: panelVisibility,
+            openBlockedSites: { [unowned self] in show("blocked-sites", BlockedSitesView.title, BlockedSitesView(model: siteBlocks, partners: partners), height: 680) },
             openPartners: { [unowned self] in showSettings(.partners) },
-            // Until setup is finished, the setup assistant is where Settings goes next.
             openSettings: { [unowned self] in
                 // A Mac whose partner service already recorded setup finished it before this version.
-                if partners.status?.setup.complete == true { SetupFlow.markFinished() }
-                if SetupInstaller.runningFromApplications, SetupFlow.finished { showSettings(.general) } else { showSetup() }
+                // Leave Clearpath deleted the preferences, so nothing is written there again.
+                if Uninstaller.stepsLeft == nil, partners.status?.setup.complete == true { SetupFlow.markFinished() }
+                switch SettingsDestination(stepsLeft: Uninstaller.stepsLeft != nil,
+                                           installed: SetupInstaller.runningFromApplications, setUp: SetupFlow.finished) {
+                case .leaving: showUninstall()
+                case .settings: showSettings(.general)
+                case .setup: showSetup()
+                }
             },
             quit: SetupInstaller.runningFromApplications ? nil : { NSApp.terminate(nil) }
         ))
@@ -134,7 +155,15 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
         panel = MenuBarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: true)
-        panel.contentView = background
+        // Glass casts a shadow of its own that shows gray in the window's square corners, so it is cut to
+        // the round shape. The window's shadow then follows that shape too.
+        let shape = NSView()
+        shape.wantsLayer = true
+        shape.layer?.cornerRadius = background.cornerRadius
+        shape.layer?.masksToBounds = true
+        shape.addSubview(background)
+        background.autoresizingMask = [.width, .height]
+        panel.contentView = shape
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -142,7 +171,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.delegate = self
-        panel.onClose = { [unowned self] in statusItem.button?.highlight(false) }
+        panel.onClose = { [unowned self] in
+            statusItem.button?.highlight(false)
+            panelVisibility.isOpen = false
+        }
+        // The answer to blocking a site changes the panel's height.
+        siteBlockChanges = siteBlocks.objectWillChange.sink { [weak self] in self?.refitPanel() }
         protection.onChange = { [weak self] in self?.protectionStateChanged() }
         protectionStateChanged()
         protection.start()
@@ -208,9 +242,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             installDone: SetupInstaller.runningFromApplications && KeepRunning.state == .on,
             browsersNeedAttention: SetupFlow.browsersNeedAttention(Browser.supported.map { protection.browsers[$0] }),
             finishedBefore: SetupFlow.finished, partnersOnly: partnersOnly)
+        let flow = SetupFlow(steps: steps)
         show("setup", SetupAssistant.title, SetupAssistant(
-            flow: SetupFlow(steps: steps), protection: protection, partners: partners, siteBlocks: siteBlocks,
-            close: { [unowned self] in windows["setup"]?.close() }))
+            flow: flow, protection: protection, partners: partners, siteBlocks: siteBlocks,
+            close: { [unowned self] in windows["setup"]?.close() })) { SetupDots.add(to: $0, flow) }
     }
 
     private func showSettings(_ tab: SettingsWindowController.Tab) {
@@ -233,11 +268,14 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     @objc private func togglePanel() {
         if panel.isVisible { panel.orderOut(nil); return }
+        // The last addition's answer doesn't wait in a panel opened again.
+        siteBlocks.clearAddResult()
         guard positionPanel() else { return }
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         panel.invalidateShadow()
         statusItem.button?.highlight(true)
+        panelVisibility.isOpen = true
         protection.refresh()
         Task { await siteBlocks.refreshRequests() }
     }
@@ -246,7 +284,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         protectionComplete.set(PartnerCheckIns.complete(protection.report))
         statusItem.button?.image = shieldImage(for: protection.report)
         statusItem.button?.setAccessibilityLabel("Clearpath. \(protection.report.headline).")
-        // SwiftUI recomputes the panel's height when a problem appears or disappears.
+        refitPanel()
+    }
+
+    /// Fits the open panel to its content again, from the menu bar down, after what it shows changed.
+    private func refitPanel() {
+        // SwiftUI recomputes the height when a row appears or disappears.
         DispatchQueue.main.async { [weak self] in
             guard let self, panel.isVisible else { return }
             _ = positionPanel()
@@ -270,7 +313,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
         if panel.attachedSheet == nil { panel.orderOut(nil) }
     }
 
-    private func show<Content: View>(_ id: String, _ title: String, _ view: Content) {
+    /// `prepare` runs once on a window that was just made.
+    private func show<Content: View>(_ id: String, _ title: String, _ view: Content, height: CGFloat = 480,
+                                     prepare: (NSWindow) -> Void = { _ in }) {
         panel.orderOut(nil)
         // A closed window is rebuilt so its view loads fresh, as SwiftUI's Window scene did.
         let window: NSWindow
@@ -278,7 +323,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSWindowDelegate
             window = open
             open.deminiaturize(nil)
         } else {
-            window = SettingsWindow.make(title, view)
+            window = SettingsWindow.make(title, view, height: height)
+            prepare(window)
             windows[id] = window
         }
         NSApp.activate(ignoringOtherApps: true)

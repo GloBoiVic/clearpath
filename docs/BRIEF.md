@@ -37,7 +37,7 @@ Clearpath is for personal use: one person, on their own Mac, who keeps their adm
 
 **Leaving.** **Leave Clearpath** asks the user to type **I understand I am removing Clearpath** and wait 60 seconds. It then removes the app, what keeps it running, its block list and its Automation permissions. No administrator password is needed. Once paired, it also tells the partner service, which emails the partners ([below](#in-development-partner-accountability)).
 
-**The app.** A menu-bar app with no Dock icon. It runs as the signed-in user. Once it is in Applications, macOS opens it at login and again within seconds whenever it is quit or stops ([#150](https://github.com/GloBoiVic/clearpath/issues/150)), with or without a partner. There is no Quit there: **Leave Clearpath** is the way out. The user can still turn this off in macOS's Login Items; Clearpath then says protection is incomplete, and why. Its panel shows status per browser, pending removals and **Block a site**. It opens windows for setup and settings, Block a site, the blocked-sites list and Leave Clearpath.
+**The app.** A menu-bar app with no Dock icon. It runs as the signed-in user. Once it is in Applications, macOS opens it at login and again within seconds whenever it is quit or stops ([#150](https://github.com/GloBoiVic/clearpath/issues/150)), with or without a partner. There is no Quit there: **Leave Clearpath** is the way out. The user can still turn this off in macOS's Login Items; Clearpath then says protection is incomplete, and why. Its panel shows whether protection is on, what needs the user, the installed browsers and pending removals, and blocks a site in place. It opens windows for setup, settings, Blocked sites and Leave Clearpath.
 
 ## In development: partner accountability
 
