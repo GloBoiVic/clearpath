@@ -1,4 +1,4 @@
-"""scripts/docs-only.sh, which lets CI skip the tests and build for documentation, on real
+""".github/workflows/docs-only.sh, which lets CI skip the tests and build for documentation, on real
 temporary git repositories."""
 
 import os
@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = ROOT / "scripts/docs-only.sh"
+SCRIPT = ROOT / ".github/workflows/docs-only.sh"
 
 
 class DocsOnlyTests(unittest.TestCase):
@@ -52,7 +52,7 @@ class DocsOnlyTests(unittest.TestCase):
 
     def test_any_other_file_is_not(self):
         for path in ("native/App.swift", "clearpath/partner-copy.json", "app/blocked.html", "build.sh",
-                     "tests/test_new.py", "scripts/docs-only.sh", ".github/workflows/ci.yml",
+                     "tests/test_new.py", ".github/workflows/docs-only.sh", ".github/workflows/ci.yml",
                      ".github/notes.md", "native/docs/notes.md", "native/Resources/copy.md"):
             with self.subTest(path=path):
                 before = self.git("rev-parse", "HEAD")
