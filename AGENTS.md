@@ -4,7 +4,7 @@ A personal macOS menu-bar app that blocks adult websites on its owner's own Mac,
 
 **The owner** is the person who owns this repository and runs Clearpath on their own Mac. Every approval in this file comes from the owner in chat.
 
-This project uses Victor-kit (`victor-kit` plugin for Claude Code and Codex). Its skills carry the workflow below; this file holds the project's own rules.
+This file holds the project's rules. The workflow is written out here, so it needs no plugin.
 
 ## Project Context
 
@@ -24,12 +24,14 @@ When documentation and implementation disagree, investigate the discrepancy. Cor
 ## Development Workflow
 
 - Work from an agreed goal or GitHub issue.
-- Use `victor-kit:vk-plan` to plan substantial work.
-- Use `victor-kit:vk-ship` to implement and deliver changes.
+- Agree on the goal, the scope and what "done" looks like before substantial work. Approval to investigate is not approval to build.
+- Before building a new screen, a redesign or another major interface change, show the owner a rendered mockup and get their approval. A material deviation from it needs approval too.
+- Work on a separate branch from an up-to-date `main`, in its own worktree when another session is active. Never change or discard another session's work. Bring in a newer `main` by merging; never rebase or force-push a pushed branch.
+- CI's result for the head commit is the record for the checks it runs. Run and record the others. When the base moves, run CI again.
+- The session that wrote a change never reviews it. A reviewer is a fresh read-only session that reads the whole change, the request and the raw check output, and does not run the project's code. Fix blocking findings and have the final commit reviewed. If a required review cannot be had, stop and report it.
+- The pull request records decisions, verification, review verdicts with the commit each covers, and known risks. Pin the merge to the reviewed commit.
 - Keep GitHub issues and pull requests accurate. Put out-of-scope problems in a new issue instead of widening the change.
 - Record consequential decisions in the relevant pull request, with the `decision` label, and state the resulting rule in the governing documentation. The pull request is the record of who decided and when: docs and code don't name who made a decision or when. Attribution and license notices stay.
-- The goal is to finish Clearpath and use it. The pull request is the record: no planning documents, status files, new milestones or a standing lead role.
-- Partner accountability is in development in the Partner accountability milestone.
 
 ## Engineering Standards
 
@@ -99,7 +101,7 @@ When the state that decides whether something is safe or authorized is unknown o
 
 Independent review is also required for material changes to governing agent instructions, permission settings, repository safeguards and verification requirements.
 
-Apply security review when required by `victor-kit:vk-security` or project-specific rules.
+Apply security review when required by project-specific rules. A security review is also required when a change materially affects authentication, authorization, credentials or secrets; external services, untrusted input or code execution; sensitive data access, storage or transmission; dependencies or the software supply chain; agent capabilities, permissions or handling of untrusted instructions; or security controls and their enforcement. It names the trust boundaries that changed, checks findings against reachable code, needs the result of every required secret and dependency scan, and never prints a secret. Unresolved material findings or missing evidence block the merge, and only the owner can accept a security risk.
 
 Changes to authorization boundaries or their enforcement require security review and explicit user approval.
 
