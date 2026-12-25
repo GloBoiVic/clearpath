@@ -120,17 +120,19 @@ Run the checks applicable to the change before declaring work complete.
 <!-- prettier-ignore -->
 | Command | When required | In CI |
 | --- | --- | --- |
-| `swift test --package-path native --scratch-path artifacts/native-build` | Every change | Yes |
-| `.venv/bin/python -m unittest discover -s tests -v` | Every change | Yes |
-| `./build.sh --build-only` | Every change | Yes |
+| `swift test --package-path native --scratch-path artifacts/native-build` | Every change except documentation only | Yes (`check`) |
+| `.venv/bin/python -m unittest discover -s tests -v` | Every change except documentation only | Yes (`check`) |
+| `./build.sh --build-only` | Every change except documentation only | Yes (`check`) |
 | `gitleaks git --redact` | Every change | Yes (`scan`) |
 | The running app in light and dark appearance, checked against `docs/DESIGN.md`, in the disposable VM unless the owner approves their Mac | Interface changes | No: record the results in the PR |
 | The real app in a disposable macOS VM (`docs/TESTING.md` → Browser blocking in the VM) | Changes to browser automation, install, uninstall or permissions | No: record the results in the PR |
+
+Documentation only means every changed file is in `docs/` or is a Markdown file in the top folder, as `scripts/docs-only.sh` decides. Required reviews still apply.
 
 Set up once with `python3 -m venv .venv`.
 
 Verify behavior at the affected boundary: real files in temp folders, real browsers in a disposable macOS VM, and the real app.
 
-CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`. The `scan` job records the tested revision and runs the secret scan. The `check` job runs the first three commands on macOS, because the repository is public. The rows CI doesn't run are recorded in the PR.
+CI (`.github/workflows/ci.yml`) runs on every pull request and on pushes to `main`. The `scan` job records the tested revision and runs the secret scan. The `check` job runs the first three commands on macOS, because the repository is public. It is skipped for a pull request that changes only documentation. The rows CI doesn't run are recorded in the PR.
 
 Report failed checks, unverified behavior and known limitations. Do not claim completion without the required evidence.
