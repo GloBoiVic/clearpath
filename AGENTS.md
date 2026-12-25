@@ -24,8 +24,8 @@ When documentation and implementation disagree, investigate the discrepancy. Cor
 ## Development Workflow
 
 - Work from an agreed goal or GitHub issue.
-- Agree on the goal, the scope and what "done" looks like before substantial work. Approval to investigate is not approval to build.
-- Before building a new screen, a redesign or another major interface change, show the owner a rendered mockup and get their approval. A material deviation from it needs approval too.
+- Agree on the goal, the scope and what "done" looks like before substantial work. Approval to investigate, or approval of a design, is not by itself approval to build.
+- Before building a new screen, a redesign or another major interface change, show the owner a rendered mockup and get their approval. Before delivery, compare the running interface with the approved mockup and record the result in the pull request. A material deviation needs approval too.
 - Work on a separate branch from an up-to-date `main`, in its own worktree when another session is active. Never change or discard another session's work. Bring in a newer `main` by merging; never rebase or force-push a pushed branch.
 - CI's result for the head commit is the record for the checks it runs. Run and record the others. When the base moves, run CI again.
 - The session that wrote a change never reviews it. A reviewer is a fresh read-only session that reads the whole change, the request and the raw check output, and does not run the project's code. Fix blocking findings and have the final commit reviewed. If a required review cannot be had, stop and report it.
