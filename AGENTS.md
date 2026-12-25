@@ -4,7 +4,7 @@ A personal macOS menu-bar app that blocks adult websites on its owner's own Mac,
 
 **The owner** is the person who owns this repository and runs Clearpath on their own Mac. Every approval in this file comes from the owner in chat.
 
-This file holds the project's rules. The workflow is written out here, so it needs no plugin.
+This file holds the project's rules.
 
 ## Project Context
 
