@@ -19,6 +19,8 @@ jobs:
   scan:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - name: Record tested revision
         env:
@@ -52,7 +54,23 @@ jobs:
           rm -f .gitleaksignore .gitleaks.toml
           "$RUNNER_TEMP/gitleaks" git --redact --no-banner --ignore-gitleaks-allow --log-opts="$range"
 
+      # Last, so nothing from the repository runs before the secret scan. Only for pull requests
+      # into main: one stacked on another branch could move to main later without a new run.
+      - name: See whether a pull request changes only documentation
+        id: changes
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          docs_only="$(sh .github/workflows/docs-only.sh "$BASE_SHA" "$HEAD_SHA")"
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
   check:
+    # Skipped only when a pull request into main is known to change nothing but documentation.
+    # It runs on every push to main, and when the scan fails or gives no answer.
+    needs: scan
+    if: ${{ !cancelled() && needs.scan.outputs.docs_only != 'true' }}
     # Intel runner: it has both Python 3.9 and the macOS 26 SDK the checks need.
     # Clearpath's minimum is macOS 26, so its tests can't run on an older runner.
     runs-on: macos-26-intel
